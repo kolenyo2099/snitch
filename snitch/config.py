@@ -22,6 +22,7 @@ PATH = os.environ.get("SNITCH_CONFIG", os.path.join(ROOT, "config.yaml"))
 
 @dataclass(frozen=True)
 class Setting:
+    label: str
     default: Any
     help: str
     #: Needed only when the default is None and so says nothing about the type.
@@ -54,111 +55,127 @@ def kind_of(value: Any) -> str:
 
 SETTINGS: dict[str, Setting] = {
     "alerts.notify_min_severity": Setting(
-        "low", "Only send notifications for changes at or above this severity. Quieter "
-               "changes still appear in Snitch.", choices=("low", "medium", "high")),
+        "Least severity to send", "low",
+        "Quieter changes are not sent. They still appear in Snitch.",
+        choices=("low", "medium", "high")),
     "alerts.notify_first_sighting": Setting(
-        "medium", "When a change has been seen only once, send a message straight away if it "
-                  "is at least this severe. Smaller ones wait until they are confirmed. "
-                  "\"never\" waits for every one.",
+        "Send at first sight from", "medium",
+        "A change that only one image shows is sent straight away if it is at least this "
+        "severe. Smaller ones wait until a second image confirms them. \"never\" waits for "
+        "every one.",
         choices=("low", "medium", "high", "never")),
     "alerts.notification_cooldown_hours": Setting(
-        24, "Least time between two notifications about the same event.", minimum=0),
+        "Hours between messages", 24, "Least time between two messages about the same event.",
+        minimum=0),
     "alerts.notify_problems": Setting(
-        True, "Also send a message when a site has gone unwatched: no usable image for "
-              "weeks, a source that is down, a check that keeps failing."),
+        "Tell me when a site is not being watched", True,
+        "Also send a message when nobody would notice a change: no usable image for weeks, a "
+        "source that is down, a check that keeps failing."),
     "alerts.cooldown_days": Setting(
-        45, "An event stays open until the site has been seen without it for this many "
-            "days. A new sighting on the same ground joins the open event.", minimum=1),
+        "Days until an event ends", 45,
+        "An event ends once the site has been seen without it for this many days. Until then, "
+        "a new sighting on the same ground belongs to the same event.", minimum=1),
 
-    "notifications.email.enabled": Setting(False, "Send alerts by email."),
-    "notifications.email.to": Setting([], "Who receives them: one address per line."),
-    "notifications.email.from": Setting(None, "Address the email is sent from.", "str"),
-    "notifications.email.smtp_host": Setting(None, "Mail server, e.g. smtp.example.org.",
-                                             "str"),
+    "notifications.email.enabled": Setting("Email", False, "Send alerts by email."),
+    "notifications.email.to": Setting("Recipients", [], "One address per line."),
+    "notifications.email.from": Setting("Sender", None, "Address the email is sent from.",
+                                        "str"),
+    "notifications.email.smtp_host": Setting("Mail server", None, "For example "
+                                             "smtp.example.org.", "str"),
     "notifications.email.smtp_port": Setting(
-        587, "587 for STARTTLS, 465 for TLS from the first byte.", minimum=1),
+        "Port", 587, "587 for STARTTLS, 465 for TLS from the first byte.", minimum=1),
     "notifications.email.smtp_user": Setting(
-        None, "Login name on the mail server, if it is not the sending address. The "
-              "password is read from the SMTP_PASSWORD environment variable.", "str"),
-    "notifications.slack.enabled": Setting(False, "Post alerts to a Slack channel."),
+        "Login name", None, "If it is not the sender's address. The password is read from the "
+                            "environment variable SMTP_PASSWORD.", "str"),
+    "notifications.slack.enabled": Setting("Slack", False, "Post alerts to a Slack channel."),
     "notifications.slack.webhook_url": Setting(
-        None, "Slack incoming-webhook address. Anyone who has it can post to your "
-              "channel, so it is never shown again once saved.", "str", secret=True,
+        "Incoming webhook", None, "Anyone who has this address can post to your channel, so it "
+                                  "is never shown again once saved.", "str", secret=True,
         outbound=True),
     "notifications.webhook.enabled": Setting(
-        False, "POST every alert as JSON to an address of your own."),
-    "notifications.webhook.url": Setting(None, "Where to POST it.", "str", outbound=True),
-    "notifications.matrix.enabled": Setting(False, "Post alerts to a Matrix room."),
+        "Webhook", False, "Post every alert as JSON to an address of your own."),
+    "notifications.webhook.url": Setting("Address", None, "Must be https.", "str",
+                                         outbound=True),
+    "notifications.matrix.enabled": Setting("Matrix", False, "Post alerts to a Matrix room."),
     "notifications.matrix.homeserver": Setting(
-        None, "Homeserver address, e.g. https://matrix.org.", "str", outbound=True),
-    "notifications.matrix.room_id": Setting(None, "Room id, e.g. !abc:matrix.org.", "str"),
+        "Homeserver", None, "For example https://matrix.org.", "str", outbound=True),
+    "notifications.matrix.room_id": Setting("Room", None, "For example !abc:matrix.org.", "str"),
     "notifications.matrix.token_env": Setting(
-        "MATRIX_TOKEN", "Name of the environment variable holding the access token."),
+        "Token variable", "MATRIX_TOKEN",
+        "Name of the environment variable that holds the access token."),
     "notifications.desktop.enabled": Setting(
-        False, "Show a notification on the computer the worker runs on (macOS, or Linux "
-               "with notify-send)."),
+        "Desktop", False, "Show a notification on the computer Snitch runs on (macOS, or Linux "
+                          "with notify-send)."),
 
     "scheduler.poll_jitter_minutes": Setting(
-        30, "Random delay added to each scheduled check, so installations do not all ask "
-            "the catalogues at the same minute.", minimum=0),
+        "Random delay of checks, in minutes", 30,
+        "Added to each scheduled check, so that installations do not all ask the image "
+        "sources in the same minute.", minimum=0),
 
     "adapters.cdse.enabled": Setting(
-        True, "Use the Copernicus Data Space for optical scenes when its credentials are "
-              "set. Off means Earth Search only."),
+        "Copernicus Data Space", True, "Optical images from the source, if its credentials are "
+                                       "set. Without it Earth Search is used."),
     "adapters.earthsearch.enabled": Setting(
-        True, "Use Earth Search, the open Sentinel-2 archive that needs no account."),
+        "Earth Search", True, "The open archive of optical Sentinel-2 images. No account "
+                              "needed."),
     "adapters.planetary.enabled": Setting(
-        True, "Use Microsoft Planetary Computer, the only source of radar scenes here."),
-    "adapters.timeout_s": Setting(60, "How long to wait for a catalogue to answer, in "
-                                      "seconds.", minimum=1),
+        "Planetary Computer", True, "The only source of radar images here. No account needed."),
+    "adapters.timeout_s": Setting("Seconds to wait for a source", 60,
+                                  "Then the next source is asked.", minimum=1),
     "adapters.max_pixels": Setting(
-        50_000_000, "Largest area one project may cover, in 10 m pixels (50 million is "
-                    "about 5,000 km²). Beyond it the worker would run out of memory.",
-        minimum=1),
+        "Largest site, in pixels", 50_000_000,
+        "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
+        "memory.", minimum=1),
     "adapters.gee.enabled": Setting(
-        False, "Allow projects to use Google Earth Engine for baselines and backtests."),
-    "adapters.gee.project_id": Setting(None, "Google Cloud project billed for it.", "str"),
+        "Google Earth Engine", False, "Let sites learn and look back in Earth Engine, and use "
+                                      "the battle damage method. Needs a Cloud project."),
+    "adapters.gee.project_id": Setting("Cloud project", None, "The one that is billed.", "str"),
     "adapters.gee.service_account_json": Setting(
-        None, "Read from the GEE_SERVICE_ACCOUNT_JSON environment variable.", "str",
+        "Service account", None, "Read from the environment variable "
+                                 "GEE_SERVICE_ACCOUNT_JSON.", "str",
         secret=True, env_only=True),
     "adapters.gee.monthly_eecu_budget": Setting(
-        100, "Compute (EECU-hours) allowed per month before jobs are refused.", minimum=0),
+        "Monthly budget", 100, "In EECU-hours. Beyond it jobs are refused.", minimum=0),
     "adapters.gee.daily_eecu_cap": Setting(
-        10, "Compute (EECU-hours) allowed per day. Match the cap in your Cloud console.",
-        minimum=0),
+        "Daily budget", 10, "In EECU-hours. Match the cap in your Cloud console.", minimum=0),
     "adapters.gee.batch_export_eecu": Setting(
-        1.0, "Jobs estimated at or above this go through a batch export, which needs the "
-             "bucket below.", minimum=0),
-    "adapters.gee.export_bucket": Setting(None, "Cloud Storage bucket for batch exports.",
-                                          "str"),
+        "Batch export from", 1.0, "Jobs estimated at this many EECU-hours or more go through a "
+                                  "batch export, which needs the bucket below.", minimum=0),
+    "adapters.gee.export_bucket": Setting("Export bucket", None,
+                                          "Cloud Storage bucket for batch exports.", "str"),
     "adapters.gee.eecu_per_megapixel": Setting(
-        0.0008, "Cost model used to estimate a job before it is submitted.", minimum=0),
+        "Estimated cost per megapixel", 0.0008,
+        "In EECU-hours, to estimate a job before it is submitted.", minimum=0),
 
     "explanations.vlm_enabled": Setting(
-        False, "Ask a vision model to describe each before/after pair. Its text is marked "
-               "as unverified and never influences whether an alert fires."),
+        "Describe pictures with a vision model", False,
+        "Its text is marked as unverified and never influences whether an alert is raised."),
     "explanations.vlm_endpoint": Setting(
-        None, "OpenAI-compatible chat endpoint of that model.", "str", outbound=True),
-    "explanations.vlm_model": Setting(None, "Model name to ask for.", "str"),
+        "Model address", None, "An OpenAI-compatible chat endpoint. Pictures of your sites are "
+                               "sent there.", "str", outbound=True),
+    "explanations.vlm_model": Setting("Model name", None, "The model to ask for.", "str"),
 
     "storage.data_dir": Setting(
-        "./data", "Where the database, imagery and logs live. Existing files do not move.",
-        restart=True),
+        "Data folder", "./data", "Holds the database, images and logs. Existing files do not "
+                                 "move along.", restart=True),
     "storage.max_artifact_gb": Setting(
-        50, "Warn when stored imagery grows past this. Nothing is deleted.", minimum=1),
+        "Warn above, in GB", 50, "When stored images take up more than this. Nothing is "
+                                 "deleted.", minimum=1),
     "storage.gc_enabled": Setting(
-        False, "Allow deleting stored files that nothing refers to any more, from this "
-               "page."),
+        "Allow cleaning up", False, "Lets this page delete stored files that nothing refers to "
+                                    "any more."),
 
     "ui.base_url": Setting(
-        None, "Address people use to open Snitch, for the links inside notifications. "
-              "Without it links point to http://localhost:8000.", "str"),
+        "Address of this installation", None,
+        "What people type to open Snitch. The links in messages point there; without it they "
+        "point to http://localhost:8000.", "str"),
     "ui.password": Setting(
-        None, "Shared password for this installation. Never shown; leave blank to keep "
-              "the current one.", "str", secret=True),
+        "Password", None, "Shared by everybody who uses this installation. Changing it signs "
+                          "everybody out.", "str", secret=True),
     "ui.trust_local": Setting(
-        True, "Let this computer in without the password. Turn off on a server, where "
-              "every visitor arrives through a proxy on the same machine."),
+        "No password on this computer", True,
+        "Turn this off on a server: there, every visitor arrives through a proxy on the same "
+        "computer."),
 }
 
 

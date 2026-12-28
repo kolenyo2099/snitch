@@ -1,6 +1,6 @@
 id: battle_damage_radar
 version: "1.0"
-display_name: "Battle damage (Pixel-Wise T-Test)"
+display_name: "Battle damage"
 plain_question: "Which buildings here have been destroyed since the fighting started?"
 sensor: S1
 detector: pwtt_damage

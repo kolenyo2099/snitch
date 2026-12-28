@@ -262,6 +262,8 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 #: Columns added after the first release, per table. New databases get them the same
 #: way old ones do, so there is one definition of each.
 _ADDED_COLUMNS = {
+    # The whole site as this image shows it: {artifact_id, corners, bands, about, covered}.
+    "observation": (("picture_json", "TEXT"),),
     "job": (("progress_done", "INTEGER NOT NULL DEFAULT 0"),
             ("progress_total", "INTEGER"), ("progress_note", "TEXT")),
     # Which scene a run attempted, and when that scene was taken. Without them a scene

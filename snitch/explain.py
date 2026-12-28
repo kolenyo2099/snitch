@@ -81,35 +81,46 @@ DIAGNOSTICS = {
 def problem_title(code: str) -> str:
     return DIAGNOSTICS[code][1] if code in DIAGNOSTICS else code.replace("_", " ").capitalize()
 
-CAVEAT_SENTENCES = {
-    "LOW_VALID_FRACTION": "Part of the area was obscured on the target date, so the "
-                          "change footprint may be incomplete.",
-    "PERSISTENT_OCCLUSION": "This site has been obscured for several consecutive "
-                            "acquisitions, so this change may have begun earlier than "
-                            "the date shown.",
-    "MISREGISTRATION": "The target image is slightly misaligned with the baseline; "
-                       "edges of features may register as false change.",
-    "BASELINE_TOO_SHORT": "The baseline has fewer observations than this method needs, "
-                          "so the score scale is less reliable than usual.",
-    "BASELINE_SPANS_CONSTELLATION_EVENT": "The baseline spans a known change in the "
-                                          "satellite constellation, which can shift "
-                                          "measured values independently of the ground.",
-    "PROVENANCE_DISCONTINUITY": "The baseline and this observation came from different "
-                                "data sources or processing levels.",
-    "ADAPTER_FALLBACK": "The primary data source was unavailable; a fallback source "
-                        "served this observation.",
-    "SATURATION": "A large share of pixels sit at the index's extreme value, which "
-                  "compresses the measured difference.",
-    "DETECTOR_ASSUMPTION": "The detection method reported an assumption it could not "
-                           "fully verify.",
-    "ORBIT_MISMATCH": "Radar geometry differs from the baseline; backscatter is "
-                      "geometry-dependent and this comparison is unreliable.",
-    "CLOUD_NEARBY": "There was cloud or cloud shadow within 200 m of this change on that "
-                    "date. A thin edge the cloud mask missed can look like a change.",
-    "CLOUD_MASK_SUBSTITUTED": "The preferred cloud layer was not available, so clouds were "
-                              "masked with Sentinel-2's coarser scene classification; a "
-                              "thin cloud may still be in the picture.",
+#: What to keep in mind about an alert: a label for lists, and the sentence behind it.
+CAVEATS = {
+    "LOW_VALID_FRACTION": ("Partly hidden", "Part of the area was obscured on the target date, "
+                           "so the change footprint may be incomplete."),
+    "PERSISTENT_OCCLUSION": ("Hidden before", "This site has been obscured for several "
+                             "consecutive acquisitions, so this change may have begun earlier "
+                             "than the date shown."),
+    "MISREGISTRATION": ("Image out of place", "The target image is slightly misaligned with the "
+                        "baseline; edges of features may register as false change."),
+    "BASELINE_TOO_SHORT": ("Short history", "The baseline has fewer observations than this "
+                           "method needs, so the score scale is less reliable than usual."),
+    "BASELINE_SPANS_CONSTELLATION_EVENT": (
+        "Satellites changed", "The baseline spans a known change in the satellite "
+        "constellation, which can shift measured values independently of the ground."),
+    "PROVENANCE_DISCONTINUITY": ("Mixed sources", "The baseline and this observation came from "
+                                 "different data sources or processing levels."),
+    "ADAPTER_FALLBACK": ("Second source", "The primary data source was unavailable; a fallback "
+                         "source served this observation."),
+    "SATURATION": ("Overexposed", "A large share of pixels sit at the index's extreme value, "
+                   "which compresses the measured difference."),
+    "DETECTOR_ASSUMPTION": ("Less sure than usual", "The detection method reported an "
+                            "assumption it could not fully verify."),
+    "ORBIT_MISMATCH": ("Different radar angle", "Radar geometry differs from the baseline; "
+                       "backscatter is geometry-dependent and this comparison is unreliable."),
+    "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "
+                     "change on that date. A thin edge the cloud mask missed can look like a "
+                     "change."),
+    "CLOUD_MASK_SUBSTITUTED": ("Simpler cloud mask", "The preferred cloud layer was not "
+                               "available, so clouds were masked with Sentinel-2's coarser "
+                               "scene classification; a thin cloud may still be in the "
+                               "picture."),
 }
+
+
+def caveats(codes: list[str]) -> list[dict]:
+    out = []
+    for code in codes:
+        label, text = CAVEATS.get(code, (code.replace("_", " ").capitalize(), ""))
+        out.append({"code": code, "label": label, "text": text})
+    return out
 
 DIRECTION_READINGS = [
     (lambda d: d.get("ndvi", 0) < -0.05 and d.get("nbr", 0) < -0.05,
@@ -228,7 +239,7 @@ def explain(*, target_date: str, baseline_desc: str, changed_area_m2: float,
         if c == "DETECTOR_ASSUMPTION" and notes:
             parts += notes
         else:
-            parts.append(CAVEAT_SENTENCES.get(c, f"Caveat: {c}."))
+            parts.append(CAVEATS[c][1] if c in CAVEATS else f"Caveat: {c}.")
     return " ".join(p for p in parts if p)
 
 

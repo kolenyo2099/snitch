@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import alerting, db, dem, worker
+from snitch import alerting, db, dem, geo, worker
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -114,6 +114,25 @@ def method(con, project):
 
 
 # --- the ordinary night ------------------------------------------------------
+
+def test_every_image_leaves_a_picture_clouds_and_all(site):
+    """"Nothing changed" and "too cloudy" are claims. Whoever doubts them can look."""
+    from snitch import artifacts, status
+    con, sky, _ = site
+    sky.cloudy = lambda day: day == str(ago(8).date())
+    p = _project(con)
+    night(con, p)
+    looked = [i for i in status.images(con, p["id"])["items"] if i["results"]]
+    assert {i["status"] for i in looked} >= {"usable"} and len(looked) >= 3
+    assert all(i["picture"] for i in looked)
+    assert looked[0]["picture"]["corners"] == geo.corners(TRANSFORM, SHAPE, "EPSG:32631")
+    stretches = {json.dumps(json.loads(r["meta_json"])["stretch"]) for r in con.execute(
+        "SELECT meta_json FROM artifact WHERE media_type='image/webp'")}
+    assert len(stretches) == 1, "or two dates could not be compared"
+    con.execute("UPDATE artifact SET created_at='2020-01-01T00:00:00+00:00'")
+    artifacts.gc(con, dry_run=False)
+    assert artifacts.read(con, looked[0]["picture"]["id"])[8:12] == b"WEBP"
+
 
 def test_a_new_monitor_learns_what_is_normal_then_looks_at_the_last_month(site):
     con, sky, _ = site

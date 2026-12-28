@@ -81,7 +81,7 @@ def test_one_method_that_fails_does_not_hide_behind_one_that_works(client, recor
         "status,baseline_error,created_at,updated_at) VALUES (?,'water_extent_optical','2.0',"
         "'{}','on','Too few images.',?,?)", (site["id"], t, t))
     level, title = state(client)
-    assert level == "attention" and "water" in title
+    assert (level, title) == ("attention", "Water extent is not working")
 
 
 def test_the_same_fault_every_night_is_one_problem_with_a_beginning(client, records):
@@ -283,6 +283,43 @@ def test_the_history_of_a_site_is_one_line_per_image(client, records):
         ("2025-05-21", "ok", 0.0), ("2025-05-31", "failed", None),
         ("2025-06-10", "ok", 100.0), ("2025-06-20", "ok", 7_000.0)]
     assert items[-1]["alert"] == alert
+
+
+def test_every_image_is_listed_with_what_came_of_it(client, records):
+    """Those that showed nothing too: left out, they would look like a quiet week."""
+    from snitch import adapters, pipeline
+    site = records.site()
+    t = db.now()
+    other = records.con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) VALUES (?,'water_extent_optical','2.0','{}','active',"
+        "?,?)", (site["id"], t, t)).lastrowid
+    records.run(site, "2025-05-01")
+    records.run({**dict(site), "mid": other}, "2025-05-01")
+    alert = records.alert(site, "2025-05-11")
+    records.con.execute("INSERT INTO run(uuid,project_id,methodology_id,kind,detector_id,"
+                        "detector_version,params_json,started_at,status,compute_backend,"
+                        "scene_id,sensed_at) VALUES ('lost',?,?,'forward','d','1','{}','x',"
+                        "'failed','local','S2_lost','2025-05-06T10:00:00Z')",
+                        (site["id"], site["mid"]))
+    scene = adapters.scene_ref({"id": "S2_half", "geometry": None, "properties": {
+        "datetime": "2025-05-16T10:00:00Z"}}, "fake")
+    pipeline._write_observation(records.con, site, scene, 0.0, {}, "rejected", "half of it")
+
+    url = f"{V1}/projects/{site['uuid']}/images"
+    items = client.get(url).json()["items"]
+    assert [(i["scene_id"], i["status"], len(i["results"])) for i in items] == [
+        ("S2_half", "rejected", 0), ("S2_2025-05-11", "usable", 1), ("S2_lost", "failed", 1),
+        ("S2_2025-05-01", "usable", 2)]
+    assert items[0]["reason"] == "half of it" and items[1]["results"][0]["alerts"] == [alert]
+
+    def shown(**query):
+        return [i["scene_id"] for i in client.get(url, params=query).json()["items"]]
+    assert shown(show="changed") == ["S2_2025-05-11"]
+    assert shown(show="unseen") == ["S2_half", "S2_lost"]
+    first = client.get(url, params={"limit": 3}).json()
+    rest = client.get(url, params={"limit": 3, "cursor": first["next_cursor"]}).json()
+    assert [len(first["items"]), len(rest["items"]), rest["next_cursor"]] == [3, 1, None]
 
 
 def test_a_result_knows_its_neighbours_and_its_successor(client, records):

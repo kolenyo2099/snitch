@@ -1,6 +1,6 @@
 id: forest_disturbance_radar
 version: "1.0"
-display_name: "All-weather forest disturbance"
+display_name: "Forest disturbance (radar)"
 plain_question: "Has forest been cut or disturbed, even under cloud?"
 sensor: S1
 detector: radd_probabilistic

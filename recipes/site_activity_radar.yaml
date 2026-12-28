@@ -1,6 +1,6 @@
 id: site_activity_radar
 version: "2.0"
-display_name: "Site activity (statistical radar monitoring)"
+display_name: "Site activity (radar)"
 plain_question: "Has anything changed at this facility, whatever it is?"
 sensor: S1
 detector: wishart_omnibus

@@ -108,11 +108,10 @@ def site(con, p, stopped: dict | None = None) -> dict:
                             (p["id"],)).fetchone()["t"]
     last_check = con.execute("SELECT MAX(updated_at) t FROM job WHERE project_id=? AND"
                              " kind='poll' AND status='done'", (p["id"],)).fetchone()["t"]
-    counts = con.execute(
-        "SELECT COALESCE(SUM(i.state='open'),0) open, COALESCE(SUM(i.user_status='new'),0)"
-        " new FROM incident i WHERE i.project_id=? AND i.state!='superseded' AND EXISTS"
-        f" (SELECT 1 FROM alert a WHERE a.incident_id=i.id AND {db.live_alert('a')})",
-        (p["id"],)).fetchone()
+    latest = con.execute(
+        "SELECT json_extract(picture_json, '$.artifact_id') id FROM observation WHERE"
+        " project_id=? AND picture_json NOT NULL AND status='usable'"
+        " ORDER BY sensed_at DESC LIMIT 1", (p["id"],)).fetchone()
     next_check = scheduler.next_poll(p["uuid"]) if p["status"] == "active" else None
     return {
         "uuid": p["uuid"], "name": p["name"], "description": p["description"],
@@ -120,8 +119,10 @@ def site(con, p, stopped: dict | None = None) -> dict:
         "center": geo.landmark(aoi), "schedule_cron": p["schedule_cron"],
         "state": _state(p, asked, wrong, busy, last_seen, stopped),
         "last_seen_at": last_seen, "last_checked_at": last_check,
-        "next_check_at": next_check, "open_events": counts["open"],
-        "to_review": counts["new"], "methods": asked, "problems": wrong, "work": busy,
+        "next_check_at": next_check, "picture": latest["id"] if latest else None,
+        "open_events": events(con, project_id=p["id"], state="open", limit=0)["total"],
+        "to_review": events(con, project_id=p["id"], review="waiting", limit=0)["total"],
+        "methods": asked, "problems": wrong, "work": busy,
     }
 
 
@@ -170,31 +171,98 @@ def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
             for r in reversed(rows)]
 
 
-def history(con, methodology_id: int) -> list[dict]:
-    """Every image this method looked at, oldest first, with the result that counts."""
-    out: dict[str, dict] = {}
+def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
+    """(method, image) -> the result that counts, for runs that meet ``condition``. A failure
+    does not undo what an earlier attempt found out."""
+    out: dict[tuple, dict] = {}
     for r in con.execute(
             "SELECT run.*, o.valid_fraction, o.platform, o.scene_id seen_scene,"
-            " (SELECT uuid FROM alert WHERE run_id=run.id ORDER BY changed_area_m2 DESC"
-            "  LIMIT 1) alert FROM run LEFT JOIN observation o"
-            " ON o.id=run.target_observation_id"
-            f" WHERE run.methodology_id=? AND {db.live_run()} ORDER BY run.id",
-            (methodology_id,)):
-        scene = r["scene_id"] or r["seen_scene"] or r["uuid"]
-        if r["status"] == "failed" and out.get(scene, {}).get("status") in ("ok", "skipped"):
-            continue                    # the result from before that failure still counts
-        s = json.loads(r["summary_json"] or "{}")
-        out[scene] = {
+            " json_extract(o.picture_json, '$.artifact_id') picture,"
+            " (SELECT json_group_array(uuid) FROM (SELECT uuid FROM alert WHERE"
+            "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts"
+            " FROM run LEFT JOIN observation o ON o.id=run.target_observation_id"
+            f" WHERE {db.live_run()} AND {condition} ORDER BY run.id", args):
+        key = r["methodology_id"], r["scene_id"] or r["seen_scene"] or r["uuid"]
+        if r["status"] == "failed" and out.get(key, {}).get("status") in ("ok", "skipped"):
+            continue
+        s, ok = json.loads(r["summary_json"] or "{}"), r["status"] == "ok"
+        alerts = json.loads(r["alerts"])
+        out[key] = {
             "run": r["uuid"], "t": r["sensed_at"], "status": r["status"], "kind": r["kind"],
             "satellite": r["platform"], "visible": r["valid_fraction"],
-            "area": s.get("changed_area_m2") if r["status"] == "ok" else None,
-            "new_area": s.get("new_area_m2") if r["status"] == "ok" else None,
+            "area": s.get("changed_area_m2") if ok else None,
+            "new_area": s.get("new_area_m2") if ok else None,
             "score": s.get("score_patch", s.get("score_headline")),
             "score_new": s.get("score_new", s.get("score_patch")),
             "threshold": s.get("threshold"), "reason": s.get("no_alert_reason"),
-            "alert": r["alert"],
+            "reason_text": s.get("no_alert_reason_text"), "picture": r["picture"],
+            "alert": alerts[0] if alerts else None, "alerts": alerts,
         }
-    return sorted((x for x in out.values() if x["t"]), key=lambda x: x["t"])
+    return out
+
+
+def history(con, methodology_id: int) -> list[dict]:
+    """Every image this method looked at, oldest first, with the result that counts."""
+    found = _results(con, "run.methodology_id=?", (methodology_id,)).values()
+    return sorted((x for x in found if x["t"]), key=lambda x: x["t"])
+
+
+def picture(stored: str | None) -> dict | None:
+    """The whole site as one image shows it, and where on the map that lies."""
+    p = json.loads(stored) if stored else None
+    return p and {"id": p["artifact_id"], "corners": p["corners"], "about": p["about"]}
+
+
+#: Which images to list: those that led to an alert, and those no method could use.
+_SHOW = {
+    None: "",
+    "changed": " AND EXISTS (SELECT 1 FROM run JOIN alert ON alert.run_id=run.id WHERE"
+               f" run.project_id=:site AND run.scene_id=s.scene_id AND {db.live_run()})",
+    "unseen": " AND NOT EXISTS (SELECT 1 FROM run WHERE run.project_id=:site AND"
+              " run.scene_id=s.scene_id AND run.status='ok') AND NOT EXISTS (SELECT 1 FROM"
+              " observation o WHERE o.project_id=:site AND o.scene_id=s.scene_id AND"
+              " o.status='usable')",
+}
+
+
+def images(con, project_id: int, *, show: str | None = None, limit: int = 60,
+           cursor: str | None = None) -> dict:
+    """Every image of a site, newest first, and what each method made of it. The ones that
+    showed nothing are listed too, with the reason. Left out, they would look like a quiet
+    week."""
+    at, _, last = (cursor or "").rpartition("|")
+    rows = con.execute(
+        "SELECT * FROM (SELECT scene_id, MAX(sensed_at) t FROM ("
+        " SELECT scene_id, sensed_at FROM observation WHERE project_id=:site UNION ALL"
+        " SELECT scene_id, sensed_at FROM run WHERE project_id=:site AND scene_id NOT NULL)"
+        " GROUP BY scene_id) s WHERE t NOT NULL" + _SHOW[show]
+        + (" AND (t, scene_id)<(:at, :last)" if cursor else "")
+        + " ORDER BY t DESC, scene_id DESC LIMIT :n",
+        {"site": project_id, "at": at, "last": last, "n": limit + 1}).fetchall()
+    page = rows[:limit]
+    names = json.dumps([r["scene_id"] for r in page])
+    seen = {o["scene_id"]: o for o in con.execute(
+        "SELECT * FROM observation WHERE project_id=? AND scene_id IN"
+        " (SELECT value FROM json_each(?))", (project_id, names))}
+    by_scene: dict[str, list] = {}
+    for (method, scene), r in _results(
+            con, "run.project_id=? AND run.scene_id IN (SELECT value FROM json_each(?))",
+            (project_id, names)).items():
+        by_scene.setdefault(scene, []).append({"method": method, **r})
+    items = []
+    for r in page:
+        o = seen.get(r["scene_id"])
+        items.append({
+            "scene_id": r["scene_id"], "t": r["t"],
+            "satellite": o["platform"] if o else None, "source": o["adapter"] if o else None,
+            "visible": o["valid_fraction"] if o else None,
+            "status": o["status"] if o else "failed",
+            "reason": o["rejection_reason"] if o else None,
+            "picture": picture(o["picture_json"]) if o else None,
+            "results": sorted(by_scene.get(r["scene_id"], []), key=lambda x: x["method"]),
+        })
+    return {"items": items, "next_cursor": (f"{page[-1]['t']}|{page[-1]['scene_id']}"
+                                            if len(rows) > limit else None)}
 
 
 # --- events ----------------------------------------------------------------
@@ -245,7 +313,7 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
         "headline": notify.headline(a), "area_m2": a["changed_area_m2"],
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
-        "n_alerts": n_alerts, "caveats": json.loads(a["caveats_json"]),
+        "n_alerts": n_alerts, "caveats": explain.caveats(json.loads(a["caveats_json"])),
         "before_chip_id": a["before_chip_id"], "after_chip_id": a["after_chip_id"],
         "overlay_chip_id": a["overlay_chip_id"],
         "location": {"lon": where[0], "lat": where[1]} if where else None,
@@ -310,7 +378,7 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     items = [_event(con, r, con.execute("SELECT * FROM alert WHERE id=?",
                                         (r["alert_id"],)).fetchone(), r["n"], geometry)
              for r in rows[:limit]]
-    more = len(rows) > limit
+    more = 0 < limit < len(rows)
     return {"items": items, "total": total,
             "next_cursor": (f"{rows[limit - 1]['latest_at']}|{rows[limit - 1]['id']}"
                             if more else None)}

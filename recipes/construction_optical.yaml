@@ -1,6 +1,6 @@
 id: construction_optical
 version: "2.0"
-display_name: "Construction and built-up expansion"
+display_name: "Construction"
 plain_question: "Is something being built here?"
 sensor: S2
 secondary_sensor: S1

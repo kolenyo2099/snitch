@@ -852,6 +852,15 @@ def history(uuid: str, methodology: int | None = None, c=Depends(con)):
     return {"methodology_id": m["id"], "items": status.history(c, m["id"])}
 
 
+@app.get(f"{V1}/projects/{{uuid}}/images")
+def images(uuid: str, c=Depends(con), show: Literal["changed", "unseen"] | None = None,
+           limit: int = 60, cursor: str | None = None):
+    """Every image of a site with its picture and what each method made of it, newest
+    first. ``show`` is changed or unseen."""
+    return status.images(c, _project(c, uuid)["id"], show=show,
+                         limit=max(1, min(limit, 500)), cursor=cursor)
+
+
 @app.get(f"{V1}/projects/{{uuid}}/observations")
 def observations(uuid: str, c=Depends(con), limit: int = 200, cursor: int | None = None):
     p = _project(c, uuid)
@@ -890,6 +899,8 @@ def run_detail(uuid: str, c=Depends(con)):
     o = c.execute("SELECT * FROM observation WHERE id=?",
                   (r["target_observation_id"],)).fetchone()
     d["image"] = _row(o) if o else None
+    if o:
+        d["image"]["picture"] = status.picture(o["picture_json"])
     learned = c.execute(
         "SELECT COUNT(*) n, MIN(sensed_at) first, MAX(sensed_at) last FROM observation"
         " WHERE id IN (SELECT value FROM json_each(?))",
@@ -1014,7 +1025,8 @@ def get_config():
             # A credential is never returned, only whether there is one.
             "value": None if hidden else value,
             "set": value not in (None, "") if hidden else None,
-            "default": None if hidden else s.default, "type": s.type, "help": s.help,
+            "default": None if hidden else s.default, "type": s.type, "label": s.label,
+            "help": s.help, "secret": s.secret,
             "choices": list(s.choices), "minimum": s.minimum, "env": env,
             "restart": s.restart, "readOnly": s.env_only or env is not None}
     return {"path": config.PATH, "keys": keys}
@@ -1176,15 +1188,10 @@ def artifact_raw(artifact_id: int, request: Request, c=Depends(con)):
 def artifact_overlay(artifact_id: int, c=Depends(con)):
     """Where on the map a stored raster belongs, and its picture."""
     import rasterio
-    from rasterio.warp import transform
     path, _ = _artifact(c, artifact_id)
     with rasterio.open(path) as src:
-        b = src.bounds
-        # The corners one by one: a UTM rectangle is slightly turned on a map.
-        lon, lat = transform(src.crs, "EPSG:4326", [b.left, b.right, b.right, b.left],
-                             [b.top, b.top, b.bottom, b.bottom])
-    return {"url": f"{V1}/artifacts/{artifact_id}/overlay.png",
-            "coordinates": [list(xy) for xy in zip(lon, lat)]}
+        corners = geo.corners(src.transform, src.shape, src.crs)
+    return {"url": f"{V1}/artifacts/{artifact_id}/overlay.png", "coordinates": corners}
 
 
 @app.get(f"{V1}/artifacts/{{artifact_id}}/overlay.png")

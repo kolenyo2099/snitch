@@ -1,6 +1,6 @@
 id: burn_severity_optical
 version: "2.0"
-display_name: "Burn extent and fire severity"
+display_name: "Fire and burnt ground"
 plain_question: "Has this area burned, and how badly?"
 sensor: S2
 detector: dnbr

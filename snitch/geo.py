@@ -158,3 +158,13 @@ def revisit_days(aoi: dict, sensor: str) -> int:
     if sensor == "S1":
         return 6
     return 5 if lat < 30 else (3 if lat < 60 else 2)
+
+
+def corners(transform, shape: tuple, crs) -> list[list[float]]:
+    """Where a grid lies on a map: its corners as lon/lat, clockwise from the north-west.
+    One by one, because a rectangle in UTM is slightly turned there."""
+    from rasterio.transform import xy
+    from rasterio.warp import transform as warp
+    h, w = shape
+    xs, ys = xy(transform, [0, 0, h, h], [0, w, w, 0], offset="ul")
+    return [[round(x, 6), round(y, 6)] for x, y in zip(*warp(crs, "EPSG:4326", xs, ys))]

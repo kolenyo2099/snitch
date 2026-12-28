@@ -51,7 +51,8 @@ measured, how the threshold was chosen, and what the method cannot tell.
 - `recipes.json`: the full definition of each method.
 - `diagnostics.json`: problems that were noted on the way.
 - `rasters/`: score and visible-ground rasters (GeoTIFF).
-- `chips/`: before, after and outlined pictures, all in the same colours.
+- `chips/`: before, after and outlined pictures of each change, all in the same colours.
+- `pictures/`: the whole site as each image showed it, clouds included.
 - `manifest.json`: SHA-256 of every file here, to show that nothing was changed since.
 
 Scores are in the units given in `method.md`. They are not percentages of certainty.
@@ -258,6 +259,10 @@ def _write(con, path, scope, site, alert, runs, alerts, events, observations, di
             for column, name in (("score_raster_id", "score"), ("mask_raster_id", "mask")):
                 if r[column]:
                     add_file(f"rasters/{r['uuid']}_{name}.tif", r[column])
+        for o in observations:
+            if o["picture_json"]:
+                add_file(f"pictures/{o['sensed_at'][:10]}_{o['scene_id']}.webp",
+                         json.loads(o["picture_json"])["artifact_id"])
         for a in alerts:
             for column, name in (("before_chip_id", "before"), ("after_chip_id", "after"),
                                  ("overlay_chip_id", "overlay")):

@@ -49,7 +49,7 @@ def test_a_whole_site_says_what_counts_and_leaves_nothing_out_silently(told):
     files = opened(client.get(f"{V1}/projects/{site['uuid']}/export"))
     method = files["method.md"].decode()
     assert "Río Ñ" in method, "names are not mangled"
-    assert "## Vegetation loss" in method and "## Seasonal water extent change" in method
+    assert "## Vegetation loss" in method and "## Water extent" in method
     runs = json.loads(files["runs.json"])
     assert len(runs) == 5
     old, new = [r for r in runs if r["sensed_at"].startswith("2025-05-06")]
@@ -73,7 +73,7 @@ def test_one_alert_is_about_that_alert(told):
     assert [a["uuid"] for a in json.loads(files["alerts.json"])] == [second]
     assert len(json.loads(files["runs.json"])) == 1
     assert "## What was claimed" in files["method.md"].decode()
-    assert "## Seasonal water" not in files["method.md"].decode(), "not the method behind it"
+    assert "## Water extent" not in files["method.md"].decode(), "not the method behind it"
     assert f"chips/{second}_after.png" in files and f"chips/{first}_after.png" not in files
 
 

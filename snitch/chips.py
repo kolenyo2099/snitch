@@ -16,6 +16,8 @@ RADAR = ("VV", "VH")
 #: both have to be recognisable in one picture.
 GAMMA = 1.5
 MIN_PX, MAX_PX = 512, 1024
+#: Longest side of a picture of the whole site: 16 km at 10 m without leaving anything out.
+SITE_PX = 1600
 #: A change is shown with its surroundings, never less than about a kilometre across at
 #: 10 m: without a road or a field edge nearby nobody can tell what they are looking at.
 CONTEXT_PX = 96
@@ -148,7 +150,7 @@ def _captioned(img: Image.Image, title: str, detail: str) -> bytes:
     return buf.getvalue()
 
 
-def _describe(bands, stretch: dict) -> str:
+def describe(bands, stretch: dict) -> str:
     """What the colours are, and the range drawn, for the line under the picture."""
     used = list(dict.fromkeys(bands))
     limits = {b: stretch[b] for b in used if b in stretch}
@@ -161,6 +163,22 @@ def _describe(bands, stretch: dict) -> str:
     shown = ranges.pop() if len(ranges) == 1 else "  ".join(
         f"{b} {lo:g} to {hi:g}" for b, (lo, hi) in limits.items())
     return f"{name}, reflectance {shown}, gamma {GAMMA:g}"
+
+
+def site_view(data: dict, stretch: dict, bands=RGB) -> bytes:
+    """The whole site as one image shows it. Nothing is written on it, because it is laid on
+    the map and held against other dates; its date and colours are kept beside it."""
+    a = _rgb(_thinned(data), stretch, bands)
+    buf = io.BytesIO()
+    Image.fromarray(a).save(buf, "WEBP", quality=88, method=4)
+    return buf.getvalue()
+
+
+def _thinned(data: dict) -> dict:
+    """Every second pixel, or third, of a site too large to be drawn whole."""
+    planes = {k: v for k, v in data.items() if not k.startswith("_")}
+    step = -(-max(next(iter(planes.values())).shape) // SITE_PX)
+    return {k: v[::step, ::step] for k, v in planes.items()}
 
 
 def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: dict,
@@ -177,7 +195,7 @@ def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: d
 
     mask = change_mask[window]
     km = mask.shape[1] * resolution_m / 1000
-    detail = f"{km:.1f} km across · {_describe(bands, stretch)}"
+    detail = f"{km:.1f} km across · {describe(bands, stretch)}"
     now = picture(after)
     out = {"after": _captioned(now, f"After · {after_date}", detail),
            "overlay": _captioned(_outline(now, mask), f"Change outlined · {after_date}",

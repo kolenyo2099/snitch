@@ -1,6 +1,6 @@
 id: flood_radar
 version: "2.0"
-display_name: "Flooding and surface water"
+display_name: "Flooding"
 plain_question: "Is this area flooded?"
 sensor: S1
 detector: s1_ratio_flood

@@ -1,6 +1,6 @@
 id: water_extent_optical
 version: "2.0"
-display_name: "Seasonal water extent change"
+display_name: "Water extent"
 plain_question: "Is this lake, reservoir, river, or pond changing size?"
 sensor: S2
 detector: mndwi_extent

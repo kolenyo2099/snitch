@@ -295,7 +295,7 @@ _RANK = "CASE {}status WHEN 'usable' THEN 2 WHEN 'partial' THEN 1 ELSE 0 END"
 
 
 def _write_observation(con, project, scene, valid_fraction, mask_summary, status,
-                       rejection_reason=None, adapter_name=None):
+                       rejection_reason=None, adapter_name=None, picture=None):
     """One row per image and project. A second look at the same image can only improve
     it: more of the site covered once the neighbouring tile is out, or seen by a method
     with fewer masks."""
@@ -317,9 +317,13 @@ def _write_observation(con, project, scene, valid_fraction, mask_summary, status
          scene.relative_orbit, scene.pass_direction, valid_fraction,
          scene.cloud_cover, json.dumps(mask_summary), status, rejection_reason,
          scene.source_uri, json.dumps(scene.item))).fetchone()
-    return (row or con.execute(
+    obs_id = (row or con.execute(
         "SELECT id FROM observation WHERE project_id=? AND scene_id=?",
         (project["id"], scene.scene_id)).fetchone())["id"]
+    if picture:
+        con.execute("UPDATE observation SET picture_json=? WHERE id=?",
+                    (json.dumps(picture), obs_id))
+    return obs_id
 
 
 # --- can the site be seen? ---------------------------------------------------
@@ -391,6 +395,7 @@ class Look:
     invalid: np.ndarray | None = None
     masked: dict = field(default_factory=dict)  #: pixels each mask removed; None if it could not run
     valid_fraction: float = 0.0
+    picture: dict | None = None     #: the whole site, if this image needs one stored
 
 
 def _read(project, recipe, adapter, scene) -> Look:
@@ -1234,6 +1239,7 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
             if base and _lacks_sky(recipe, base["meta"]):
                 _request_baseline(con, p, m, before=base["meta"]["fitted_to"],
                                   blocked=False)
+        look.picture = _site_picture(con, p, recipe, params, look)
         if look.valid_fraction < _floor(recipe):
             return _record_blind(con, p, m, recipe, det, params, look, row)
         scored = _score(con, p, m, recipe, det, params, look, base, kind)
@@ -1276,7 +1282,7 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
         obs_id = _write_observation(
             con, p, scene, vf, look.masked, "partial" if vf > 0 else "rejected",
             rejection_reason=f"valid fraction {vf:.0%} below the {floor:.0%} gate",
-            adapter_name=look.adapter)
+            adapter_name=look.adapter, picture=look.picture)
         _insert_run(con, {**row, "status": "skipped", "skip_reason": "gated",
                           "target_observation_id": obs_id, "mask_raster_id": mask_id,
                           "summary_json": json.dumps(summary)})
@@ -1363,7 +1369,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     # change nobody hears about, and it would never be looked at again.
     with db.transaction(con):
         obs_id = _write_observation(con, p, scene, look.valid_fraction, look.masked,
-                                    "usable", adapter_name=look.adapter)
+                                    "usable", adapter_name=look.adapter, picture=look.picture)
         run_id = _insert_run(con, {
             **row, "status": "ok", "skip_reason": reason, "target_observation_id": obs_id,
             "reference_observation_ids": json.dumps(
@@ -1436,13 +1442,48 @@ def _before_frame(con, project, recipe, bands, before: str, like: Look, recent):
     return None
 
 
+def _stretch(params, look: Look, bands) -> dict:
+    """The same range of values for every picture of a site. Only a site that has not learned
+    one yet takes it from the image."""
+    stored = params.get("_stretch")
+    return (stored if chips.usable_stretch(stored, bands) else
+            chips.stretch_from(look.data, bands))
+
+
+def _site_picture(con, project, recipe, params, look: Look) -> dict | None:
+    """The whole site as this image shows it, whether or not anything came of it. "Nothing
+    changed" and "too cloudy" are claims, and here is what they were made from.
+
+    One per image, however many methods look at it: true colour if any of them loads the
+    bands for it, and drawn again when more of the site has come in."""
+    bands = chips.display_bands(recipe)
+    if not all(b in look.shown for b in bands):
+        return None
+    covered = round(float(np.isfinite(look.shown[bands[0]]).mean()), 3)
+    had = con.execute("SELECT picture_json FROM observation WHERE project_id=? AND scene_id=?"
+                      " AND picture_json IS NOT NULL",
+                      (project["id"], look.scene.scene_id)).fetchone()
+    if had:
+        old = json.loads(had["picture_json"])
+        if (tuple(old["bands"]) == chips.RGB, old["covered"]) >= (bands == chips.RGB, covered):
+            return None
+    stretch = _stretch(params, look, bands)
+    artifact_id = artifacts.put_bytes(
+        con, chips.site_view(look.shown, stretch, bands), "image/webp",
+        {"kind": "site_picture", "scene": look.scene.scene_id, "stretch": stretch})
+    artifacts.link_project(con, artifact_id, project["id"], "pictures",
+                           f"{look.scene.datetime[:10]}_{look.scene.scene_id}.webp")
+    return {"artifact_id": artifact_id, "bands": bands, "covered": covered,
+            "about": chips.describe(bands, stretch),
+            "corners": geo.corners(look.data["_transform"], look.shown[bands[0]].shape,
+                                   look.data["_crs"])}
+
+
 def _render_chips(con, project, recipe, adapter, look: Look, mask, params, recent,
                   before: str) -> dict:
     """Before frame is the last usable pre-event observation, same stretch as after."""
     bands = chips.display_bands(recipe)
-    stretch = params.get("_stretch")
-    if not chips.usable_stretch(stretch, bands):
-        stretch = chips.stretch_from(look.data, bands)
+    stretch = _stretch(params, look, bands)
     frame = _before_frame(con, project, recipe, bands, before, look, recent)
     # As recorded, clouds included: whoever judges the change should see what the satellite
     # saw, not a picture with holes in it.

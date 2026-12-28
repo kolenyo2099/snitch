@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import alerting, db, dem, explain, geo, worker
+from snitch import adapters, alerting, db, dem, explain, geo, worker
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -530,9 +530,11 @@ def test_the_pictures_of_an_alert_say_when_they_were_taken(site):
 def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
     """The flood method averages over 50 m, so it reads its images with a margin around the
     site. The picture from before was read without one, did not fit, and was left out without
-    a word: no flood alert ever showed what the place looks like dry."""
+    a word: no flood alert ever showed what the place looks like dry. By the end of the night
+    there are photographs of it as well, for those who cannot read a radar picture."""
     from affine import Affine
     from snitch import status
+    from test_photographs import Archive
     from snitch.recipes import REGISTRY
     con, sky, _ = site
     margins, plain = [], sky.load
@@ -548,6 +550,9 @@ def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
                     "_transform": Affine(10.0, 0, TRANSFORM.c - 10 * buffer_px,
                                          0, -10.0, TRANSFORM.f + 10 * buffer_px)}
     sky.load, sky.orbits = load, (110,)
+    archive = Archive()
+    monkeypatch.setattr(adapters, "first_healthy",
+                        lambda prefs, sensor=None: archive if sensor == "S2" else sky)
     p = _project(con)
     recipe = REGISTRY["flood_radar"]
     margin = 5
@@ -563,6 +568,7 @@ def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
     assert set(margins) == {margin}, "every image of a site is read the same way"
     assert e["pictures"]["before"]["taken"] < changed <= e["pictures"]["after"]["taken"]
     assert e["pictures"]["before"]["size"] == e["pictures"]["after"]["size"]
+    assert e["photographs"]["before"]["taken"] < changed <= e["photographs"]["after"]["taken"]
 
 
 def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):

@@ -99,6 +99,8 @@ export interface Chip {
   id: number; taken: string | null; about: string | null; size: [number, number] | null;
 }
 
+export interface Pictures { before: Chip | null; after: Chip | null; outlined: Chip | null }
+
 export interface SiteEvent {
   id: number;
   state: "open" | "closed";
@@ -124,7 +126,12 @@ export interface SiteEvent {
   reason: string;
   n_alerts: number;
   caveats: Caveat[];
-  pictures: { before: Chip | null; after: Chip | null; outlined: Chip | null };
+  pictures: Pictures;
+  /** Only for what radar found, whose own pictures are hard to read. Whether Snitch is
+   *  looking for some right now is said for a single event, not in lists. */
+  photographs: (Pictures & {
+    looked_at: string | null; error: string | null; looking?: boolean;
+  }) | null;
   location: { lon: number; lat: number } | null;
   part: string | null;
   site: Named;

@@ -94,7 +94,7 @@ export function EventItem({ e, verdict, onDecide, withSite = true, picked, onPic
           <Icon name="undo" size={15} />Undo</button>
       </li>
     );
-  const { before, after, outlined } = e.pictures;
+  const { before, after, outlined } = e.photographs?.after ? e.photographs : e.pictures;
   return (
     <li className={`event${picked ? " picked" : ""}`}>
       {onPick && (

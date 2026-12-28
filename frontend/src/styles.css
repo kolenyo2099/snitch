@@ -376,7 +376,8 @@ tr:not(.news) td { color: var(--dim); }
 .chart { margin-top: 12px; }
 .overtime { margin-top: 30px; } .overtime > .panel { margin-top: 12px; }
 .scroll { max-height: 380px; overflow: auto; overscroll-behavior: contain; }
-.scroll table { margin: 0; } .scroll th { position: sticky; top: 0; background: var(--panel); }
+.scroll table { margin: 0; } .scroll th { position: sticky; top: 0; background: var(--bg); }
+.panel .scroll th { background: var(--panel); }
 .scroll td, .scroll th { font-size: 14px; line-height: 19px; }
 .scroll td:first-child { white-space: nowrap; } .scroll td:last-child { min-width: 210px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--dim); font-size: 13px;
@@ -468,6 +469,8 @@ span.dot.hit { background: var(--orange); }
 .split section + section, .split .facts { margin-top: 18px; }
 .eventpage section:not(.decide) > h2 { margin-top: 26px; } .imagepage section > h2 { margin-top: 20px; }
 figure.look figcaption { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; }
+figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { margin-top: 8px; }
+.photographs p { font-size: 15px; }
 .explain { margin-top: 16px; }
 .links { margin-top: 8px; }
 .links a { display: inline-flex; align-items: center; gap: 4px; }

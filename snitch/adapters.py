@@ -27,6 +27,9 @@ ENDPOINTS = {
 
 SAR_COLLECTIONS = {"sentinel-1-rtc", "sentinel-1-grd"}
 
+#: Whom to ask for each kind of image unless a site says otherwise, the best first.
+SOURCES = {"S2": ["cdse", "earthsearch"], "S1": ["planetary"]}
+
 #: Default ceiling on one analysis grid. AOI size is otherwise only warned about
 #: (a large backtest is slow, not wrong), but past this point slow becomes an
 #: out-of-memory crash that takes the worker down. Overridable per installation

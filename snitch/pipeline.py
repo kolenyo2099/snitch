@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
-               gee, explain, geo, masks, notify, seasons, vlm, worker)
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, db,
+               gee, explain, geo, masks, notify, photographs, seasons, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -222,6 +222,8 @@ def _poll_one(con, job, project_id: int, methodology_id: int) -> int:
         n += 1
     if not n:           # otherwise the new images answer the question themselves
         _check_overdue(con, p, recipe)
+    if recipe["sensor"] == "S1" and (n or photographs.wanted(con, p["id"])):
+        photographs.queue(con, p["id"])     # its turn comes when they have been scored
     return n
 
 
@@ -1614,7 +1616,7 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
 
 def _yield_to_live_work(con) -> None:
     """A rehearsal takes minutes to hours; tonight's images do not wait for it."""
-    while worker.run_one(con, kinds=db.LIVE_KINDS):
+    while worker.run_one(con, kinds=db.SOON_KINDS):
         pass
 
 

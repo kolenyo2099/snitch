@@ -123,7 +123,7 @@ function Head({ s, onChange, reload }: {
 const DOING: Record<string, string> = {
   poll: "Looking for new images", run: "Scoring a new image",
   baseline: "Learning what is normal here", backtest: "Looking back at past images",
-  reanalyse: "Scoring past images again",
+  reanalyse: "Scoring past images again", photographs: "Looking for photographs of a change",
 };
 
 /** What the worker is doing for this site. It waits its turn like everybody else. */

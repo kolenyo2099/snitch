@@ -119,6 +119,7 @@ export const api = {
   alert: (uuid: string) => get<AlertDetail>(`/alerts/${uuid}`),
   annotate: (uuid: string, body: { user_status?: Verdict; user_note?: string }) =>
     patch<AlertDetail>(`/alerts/${uuid}`, body),
+  findPhotographs: (uuid: string) => post<AlertDetail>(`/alerts/${uuid}/photographs`),
   run: (uuid: string) => get<RunDetail>(`/runs/${uuid}`),
 
   preview: (aoi_geojson: unknown, signal?: AbortSignal) =>

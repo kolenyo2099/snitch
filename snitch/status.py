@@ -279,19 +279,23 @@ def _firm() -> str:
             f" ({','.join(at_once)})))")
 
 
-def _pictures(con, alert) -> dict:
-    """The pictures of an alert and the day each was taken. That need not be the day of the
-    alert: what radar found is shown on photographs from around that time. Pictures from
-    before Snitch wrote this down come without it."""
+def _pictures(con, before: int | None, after: int | None, outlined: int | None) -> dict:
+    """Three pictures of a change, each with the day it was taken, what its colours are and
+    its size. Pictures from before Snitch wrote this down come without it."""
     facts = {r["id"]: json.loads(r["meta_json"] or "{}") for r in con.execute(
-        "SELECT id, meta_json FROM artifact WHERE id IN (?,?,?)",
-        [alert[f"{k}_chip_id"] for k in ("before", "after", "overlay")])}
-
-    def chip(name):
-        i = alert[f"{name}_chip_id"]
-        return {"id": i, **{k: facts[i].get(k) for k in ("taken", "about", "size")}} \
+        "SELECT id, meta_json FROM artifact WHERE id IN (?,?,?)", (before, after, outlined))}
+    return {name: {"id": i, **{k: facts[i].get(k) for k in ("taken", "about", "size")}}
             if i in facts else None
-    return {"before": chip("before"), "after": chip("after"), "outlined": chip("overlay")}
+            for name, i in (("before", before), ("after", after), ("outlined", outlined))}
+
+
+def _photographs(con, alert) -> dict:
+    """The photographs of a change that radar found (see ``photographs``), and whether
+    anybody has looked for some yet."""
+    found = json.loads(alert["photographs_json"] or "{}")
+    ids = [(found.get(k) or {}).get("artifact_id") for k in ("before", "after", "overlay")]
+    return {**_pictures(con, *ids), "looked_at": found.get("looked_at"),
+            "error": found.get("error")}
 
 
 #: alert uuid -> a point on its ground. An outline can run to hundreds of kilobytes, the
@@ -334,7 +338,9 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
         "n_alerts": n_alerts, "caveats": explain.caveats(json.loads(a["caveats_json"])),
-        "pictures": _pictures(con, a),
+        "pictures": _pictures(con, a["before_chip_id"], a["after_chip_id"],
+                              a["overlay_chip_id"]),
+        "photographs": _photographs(con, a) if recipe.get("sensor") == "S1" else None,
         "location": {"lon": where[0], "lat": where[1]} if where else None,
         "part": geo.part_of(json.loads(p["aoi_geojson"]), where) if where else None,
         "site": {"uuid": p["uuid"], "name": p["name"]},
@@ -408,7 +414,7 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
                             if more else None)}
 
 
-def _not_yet(con, incident, first) -> dict | None:
+def not_yet(con, incident, first) -> dict | None:
     """The last image that showed this ground clearly, before the change was on it. The
     change happened between then and the first sighting. None where that is not known, or
     where the ground looked changed already."""
@@ -439,16 +445,19 @@ def _not_yet(con, incident, first) -> dict | None:
     return None
 
 
+def alerts_of(con, incident_id: int) -> list:
+    """The alerts of an event, oldest first: those that count, or all of them once every one
+    has been replaced by newer results."""
+    alerts = "SELECT * FROM alert WHERE incident_id=? {} ORDER BY sensed_at, id"
+    return (con.execute(alerts.format(f"AND {db.live_alert()}"), (incident_id,)).fetchall()
+            or con.execute(alerts.format(""), (incident_id,)).fetchall())
+
+
 def event(con, incident_id: int) -> dict:
     """The whole story of one event: every alert, every later look at the same ground, and
     who was told."""
     incident = con.execute("SELECT * FROM incident WHERE id=?", (incident_id,)).fetchone()
-    alerts = con.execute(
-        f"SELECT * FROM alert WHERE incident_id=? AND {db.live_alert()}"
-        " ORDER BY sensed_at, id", (incident_id,)).fetchall()
-    if not alerts:                      # all replaced by newer results
-        alerts = con.execute("SELECT * FROM alert WHERE incident_id=? ORDER BY sensed_at, id",
-                             (incident_id,)).fetchall()
+    alerts = alerts_of(con, incident_id)
     told: dict[int, list[dict]] = {}
     marks = ",".join("?" * len(alerts))
     for n in con.execute("SELECT alert_id, channel, status, reason, error, at FROM"
@@ -457,7 +466,11 @@ def event(con, incident_id: int) -> dict:
         told.setdefault(n["alert_id"], []).append({k: n[k] for k in n.keys()
                                                    if k != "alert_id"})
     out = _event(con, incident, alerts[-1], len(alerts))
-    out["not_yet"] = _not_yet(con, incident, alerts[0])
+    out["not_yet"] = not_yet(con, incident, alerts[0])
+    if out["photographs"]:
+        out["photographs"]["looking"] = any(
+            db.pending(con, "photographs", incident["project_id"], alert_id=i)
+            for i in (None, alerts[-1]["id"]))
     out["alerts"] = [{
         "uuid": a["uuid"], "sensed_at": a["sensed_at"], "raised_at": a["raised_at"],
         "headline": notify.headline(dict(a)), "reason": a["reason"],

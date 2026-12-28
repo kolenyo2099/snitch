@@ -272,7 +272,9 @@ _ADDED_COLUMNS = {
     "run": (("scene_id", "TEXT"), ("sensed_at", "TEXT")),
     # Ground this alert covers that no earlier alert of its event did, why it was raised
     # (opened, confirmed, grew, stronger), and what its severity was judged against.
-    "alert": (("new_area_m2", "REAL"), ("severity_basis", "TEXT"), ("reason", "TEXT")),
+    # Photographs for an alert that came from radar (see ``photographs``).
+    "alert": (("new_area_m2", "REAL"), ("severity_basis", "TEXT"), ("reason", "TEXT"),
+              ("photographs_json", "TEXT")),
     # What the person decided about the event as a whole, and what each notification
     # channel last said about it.
     "incident": (("user_status", "TEXT NOT NULL DEFAULT 'new'"), ("user_note", "TEXT"),
@@ -411,6 +413,8 @@ def pending(con, kind: str, project_id: int | None = None, besides=None, **match
 #: Work that watches a site or tells someone about it goes ahead of work that studies
 #: the past: a three-year backtest must not delay tonight's alert.
 LIVE_KINDS = ("notify", "run", "poll", "baseline")
+#: Comes after all of that and before any study of the past: somebody may be waiting for it.
+SOON_KINDS = (*LIVE_KINDS, "photographs")
 
 
 def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None):
@@ -434,8 +438,9 @@ def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None
             "    AND busy.id!=j.id AND busy.status='leased' AND busy.lease_expires_at>=?)"
             + only +
             f"  ORDER BY j.kind NOT IN ({','.join('?' * len(LIVE_KINDS))}),"
+            f"  j.kind NOT IN ({','.join('?' * len(SOON_KINDS))}),"
             "  j.available_at, j.id LIMIT 1) RETURNING *",
-            (expires, t, t, t, t, *(kinds or ()), *LIVE_KINDS)).fetchone()
+            (expires, t, t, t, t, *(kinds or ()), *LIVE_KINDS, *SOON_KINDS)).fetchone()
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")

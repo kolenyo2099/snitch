@@ -181,12 +181,12 @@ def _thinned(data: dict) -> dict:
     return {k: v[::step, ::step] for k, v in planes.items()}
 
 
-def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: dict,
-           before_date: str | None, after_date: str, bands=RGB,
+def render(before: dict | None, after: dict | None, change_mask: np.ndarray, stretch: dict,
+           before_date: str | None, after_date: str | None, bands=RGB,
            resolution_m: float = 10.0) -> dict[str, tuple[bytes, dict]]:
     """Returns {'before', 'after', 'overlay'}: a PNG each, and what is on it. One stretch,
-    both frames, one window. Without a before frame there is no 'before' key: a copy of the
-    after frame under an earlier date would be a false statement about the ground."""
+    both frames, one window. A frame there is none of has no key: a copy of the other under
+    its date would be a false statement about the ground. The outline goes on the later one."""
     window = focus(change_mask)
 
     def picture(data):
@@ -201,9 +201,10 @@ def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: d
         # The size is that of the picture itself, without the caption below it.
         return (_captioned(img, f"{title} · {taken}", detail),
                 {"taken": taken, "about": detail, "size": list(img.size)})
-    now = picture(after)
-    out = {"after": chip(now, "After", after_date),
-           "overlay": chip(_outline(now, mask), "Change outlined", after_date)}
-    if before is not None:
-        out["before"] = chip(picture(before), "Before", before_date)
+    out, latest = {}, None
+    for name, data, taken in (("before", before, before_date), ("after", after, after_date)):
+        if data is not None:
+            latest = picture(data), taken
+            out[name] = chip(latest[0], name.capitalize(), taken)
+    out["overlay"] = chip(_outline(latest[0], mask), "Change outlined", latest[1])
     return out

@@ -1,11 +1,11 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { api, download, file } from "../api";
 import { eventName, place, Tags, Verdicts } from "../components/Events";
 import { ChipPicture, chipLabel, colours, Compare } from "../components/Pictures";
 import { About } from "../components/Recipes";
 import {
-  Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Spinner, Switch,
+  Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Segmented, Spinner, Switch,
 } from "../components/ui";
 import {
   area, capital, CHANNEL, coordinates, dates, day, moment, percent, relative, score, SEVERITY,
@@ -18,7 +18,10 @@ import type { AlertDetail, Message, Now } from "../types";
 /** One change: what it looks like, where it is, how sure that is, and what became of it. */
 export default function EventPage() {
   const { uuid = "" } = useParams();
-  const { data: a, error, reload, put } = useApi(() => api.alert(uuid), [uuid], 120);
+  const [soon, setSoon] = useState(false);
+  const { data: a, error, reload, put } = useApi(() => api.alert(uuid), [uuid], soon ? 4 : 120);
+  const looking = !!a?.event?.photographs?.looking;
+  useEffect(() => setSoon(looking), [looking]);
   useTitle(a && `${a.event ? eventName(a.event) : "Event"}, ${a.site.name}`);
   if (!a || a.uuid !== uuid)
     return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
@@ -75,7 +78,9 @@ function Inside({ a, e, onChange }: { a: AlertDetail; e: Event; onChange: (a: Al
       </section>
       <div className="split">
         <div>
-          <Look e={e} />
+          <Look e={e} looking={busy === "photographs" || !!e.photographs?.looking}
+                onLook={() => run("photographs", async () =>
+                  onChange(await api.findPhotographs(a.uuid)))} />
           <p className="explain">{dates(a.explanation_text)}</p>
           {a.explanation_llm && (
             <Notice icon="info" title="A vision model describes it like this (unverified)">
@@ -132,19 +137,26 @@ function NoteForm({ note, busy, onSave, onClose }: {
   );
 }
 
-function Look({ e }: { e: Event }) {
-  const { before, after, outlined } = e.pictures;
+function Look({ e, looking, onLook }: { e: Event; looking: boolean; onLook: () => void }) {
+  const photos = e.photographs;
+  const [kind, setKind] = useState<"photos" | "radar">("photos");
   const [marked, setMarked] = useRemembered("outline", "yes");
-  const now = (marked === "yes" ? outlined : after) ?? outlined ?? after;
+  const { before, after, outlined } = photos?.outlined && kind === "photos" ? photos : e.pictures;
+  const plain = after ?? before;
+  const now = marked === "yes" ? outlined ?? plain : plain ?? outlined;
   const what = now?.about ? colours(now.about) : null;
   if (!now) return <ChipPicture chip={null} alt="" />;
   return (
     <figure className="look">
-      {before
+      {photos?.outlined && (
+        <Segmented label="Pictures" value={kind} onChange={setKind} options={[
+          { value: "photos", label: "Photographs" }, { value: "radar", label: "Radar" }]} />)}
+      {before && after
         ? <Compare before={file(before.id)} after={file(now.id)} alt={eventName(e)}
                    ratio={now.size ? now.size[0] / now.size[1] : undefined}
                    labels={[chipLabel("Before", before), chipLabel("After", now)]} />
-        : <ChipPicture chip={now} alt={`${eventName(e)}, ${chipLabel("after", now)}`} />}
+        : <ChipPicture chip={now}
+                       alt={`${eventName(e)}, ${chipLabel(after ? "after" : "before", now)}`} />}
       <figcaption>
         <Switch checked={marked === "yes"} label="Outline the change"
                 onChange={(on) => setMarked(on ? "yes" : "no")} />
@@ -152,8 +164,36 @@ function Look({ e }: { e: Event }) {
           {!before && "There is no clear picture from before. "}
           {what && <span title={what.scale}>{capital(what.plain)}.</span>}</span>
       </figcaption>
+      {photos && <Photographs of={photos} looking={looking} onLook={onLook} />}
     </figure>
   );
+}
+
+/** Radar finds things under cloud, but its pictures take training to read. This says what
+ *  there is to look at instead, and offers to look for more. */
+function Photographs({ of: p, looking, onLook }: {
+  of: NonNullable<Event["photographs"]>; looking: boolean; onLook: () => void;
+}) {
+  if (p.before && p.after)
+    return <p className="dim small">Radar found this change. The photographs are the last clear
+      one from before it and the first clear one after.</p>;
+  const ask = (label: string) => (
+    <button type="button" className="btn small" onClick={onLook}>
+      <Icon name="image" size={16} />{label}</button>);
+  const say = (text: ReactNode, button?: ReactNode) => (
+    <div className="row wrap photographs" role="status"><p className="grow">{text}</p>{button}</div>);
+  if (looking) return say(<><Spinner /> Looking for clear photographs of this place…</>);
+  if (p.error)
+    return say(`The archive of photographs could not be asked (${p.error}).`, ask("Try again"));
+  if (p.after) return null;
+  if (p.before)
+    return say(`No clear photograph has been taken since. This one is from ${
+      day(p.before.taken)}, before the change, and shows what kind of place it is.`,
+      ask("Look again"));
+  return p.looked_at
+    ? say("There is no clear photograph of this place from around that time.", ask("Look again"))
+    : say("Radar found this change, and its pictures are hard to read.",
+          ask("Look for photographs"));
 }
 
 function Where({ a, e }: { a: AlertDetail; e: Event }) {
@@ -181,7 +221,7 @@ function Where({ a, e }: { a: AlertDetail; e: Event }) {
 
 const LATEST: Record<Now, string> = {
   seen: "The change is there", faint: "The change is fading",
-  hidden: "This ground was hidden, under cloud for instance", gone: "The change is not visible",
+  hidden: "This ground could not be seen", gone: "The change is not visible",
 };
 
 function Numbers({ e }: { e: Event }) {
@@ -195,7 +235,7 @@ function Numbers({ e }: { e: Event }) {
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
         && <span className="dim">, {area(e.largest_area_m2)} at its largest</span>}</>],
       [SEVERITY[e.severity], e.severity_basis],
-      ["Certainty", e.confidence === "confirmed" ? "Confirmed: enough clear images show it"
+      ["Certainty", e.confidence === "confirmed" ? "Confirmed: enough images in a row show it"
         : "Seen once. A second image has to confirm it"],
       ["State", e.state === "closed" ? `Ended on ${day(e.closed_at)}` : "Going on"],
     ]} />

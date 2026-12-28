@@ -52,6 +52,9 @@ measured, how the threshold was chosen, and what the method cannot tell.
 - `diagnostics.json`: problems that were noted on the way.
 - `rasters/`: score and visible-ground rasters (GeoTIFF).
 - `chips/`: before, after and outlined pictures of each change, all in the same colours.
+- `photographs/`: for changes that radar found, clear photographs of the place from before
+  and after. They are for the eye; nothing was measured on them. `alerts.json` names the
+  images they come from.
 - `pictures/`: the whole site as each image showed it, clouds included.
 - `manifest.json`: SHA-256 of every file here, to show that nothing was changed since.
 
@@ -268,6 +271,11 @@ def _write(con, path, scope, site, alert, runs, alerts, events, observations, di
                                  ("overlay_chip_id", "overlay")):
                 if a[column]:
                     add_file(f"chips/{a['uuid']}_{name}.png", a[column])
+            found = json.loads(a["photographs_json"] or "{}")
+            for name in ("before", "after", "overlay"):
+                if found.get(name):
+                    add_file(f"photographs/{a['uuid']}_{name}.png",
+                             found[name]["artifact_id"])
         add("manifest.json", {
             "schema_version": SCHEMA_VERSION, "exported_at": db.now(),
             "git_commit": _commit(), "scope": scope, "site": site["uuid"], "files": dict(sorted(files.items())),

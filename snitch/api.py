@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import (adapters, alerting, artifacts, auth, config, db, gee, geo, masks, notify,
-               pwtt, recipes, scheduler, status)
+               photographs, pwtt, recipes, scheduler, status)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -30,7 +30,6 @@ from .recipes import REGISTRY as RECIPES
 V1 = auth.V1
 
 #: Where images come from unless a site says otherwise, per sensor.
-SOURCES = {"S2": ["cdse", "earthsearch"], "S1": ["planetary"]}
 #: A look back over more ground than this takes hours, and says so.
 SLOW_KM2 = 500.0
 
@@ -178,7 +177,7 @@ def _cron(text: Any) -> str:
 def _sources(chosen: Any, sensors: set[str]) -> list[str]:
     """The sources to ask, in order. A list somebody chose has to serve every sensor."""
     if not chosen:
-        return [name for s in ("S2", "S1") if s in sensors for name in SOURCES[s]]
+        return [name for s in ("S2", "S1") if s in sensors for name in adapters.SOURCES[s]]
     if not isinstance(chosen, list):
         raise ValueError("adapter_preference must be a list of source names")
     unknown = [n for n in chosen if n not in adapters.ENDPOINTS]
@@ -301,6 +300,19 @@ def triage(uuid: str, body: TriageIn, c=Depends(con)):
     return alert_detail(uuid, c)
 
 
+@app.post(f"{V1}/alerts/{{uuid}}/photographs", status_code=202)
+def look_for_photographs(uuid: str, c=Depends(con)):
+    """Search the archive of photographs for a change that radar found. New alerts are
+    looked up on their own; this is for older ones, and for asking again."""
+    a = _find(c, "alert", uuid, "alert")
+    m = db.methodology(c, a["project_id"], a["methodology_id"])
+    if RECIPES.get(m["recipe_id"], {}).get("sensor") != "S1" or not a["incident_id"]:
+        raise HTTPException(409, "This change was found on photographs, and its page shows "
+                                 "them.")
+    photographs.queue(c, a["project_id"], a["id"])
+    return alert_detail(uuid, c)
+
+
 class BulkTriageIn(BaseModel):
     uuids: list[str] = Field(max_length=500)
     user_status: Literal["new", "acknowledged", "true", "false", "unclear"]
@@ -350,7 +362,7 @@ def aoi_supply(body: AoiIn):
 
 def _optical_supply(aoi: dict) -> dict:
     end = datetime.now(timezone.utc)
-    source = adapters.first_healthy(SOURCES["S2"], "S2")
+    source = adapters.first_healthy(adapters.SOURCES["S2"], "S2")
     looks = adapters.acquisitions(
         source.search(aoi, end - timedelta(days=365), end, max_cloud=100), aoi)
     # The cloud figure is for a tile of 110 km, so this is an estimate for the site.

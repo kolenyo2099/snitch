@@ -117,7 +117,8 @@ _REFERENCES = {
     "run": ("score_raster_id", "mask_raster_id"),
     "alert": ("before_chip_id", "after_chip_id", "overlay_chip_id")}
 _IN_JSON = {"project": ("params_json",), "project_methodology": ("params_json",),
-            "run": ("params_json", "summary_json"), "observation": ("picture_json",)}
+            "run": ("params_json", "summary_json"), "observation": ("picture_json",),
+            "alert": ("photographs_json",)}
 
 
 def _ids(value, named: bool = False):

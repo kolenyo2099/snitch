@@ -56,12 +56,12 @@ def handler(kind: str):
 
 @handler("noop")
 def _noop(con, job, payload):
-    """Exists so the queue is demonstrable without any imagery (spec §17.1)."""
+    """Shows that the queue works, without any imagery."""
     return {"echo": payload}
 
 
 def _load_handlers():
-    from . import notify, pipeline
+    from . import notify, photographs, pipeline
     HANDLERS.update({
         "poll": pipeline.poll,
         "baseline": pipeline.fit_baseline,
@@ -69,6 +69,7 @@ def _load_handlers():
         "backtest": pipeline.backtest,
         "reanalyse": pipeline.reanalyse,
         "notify": notify.deliver,
+        "photographs": photographs.find,
     })
 
 
@@ -122,6 +123,7 @@ def doing(kind: str, payload: dict) -> str:
     return {"poll": "Checking for new images", "baseline": "Learning what is normal",
             "backtest": "Looking back at past images",
             "reanalyse": "Scoring past images again",
+            "photographs": "Looking for photographs",
             "notify": "Sending a notification"}.get(kind, f"Job {kind}")
 
 

@@ -374,7 +374,11 @@ tr:not(.news) td { color: var(--dim); }
 /* --- charts --------------------------------------------------------------------------------------- */
 
 .chart { margin-top: 12px; }
-.chart-controls { justify-content: space-between; } .chart-controls:empty { display: none; }
+.overtime { margin-top: 30px; } .overtime > .panel { margin-top: 12px; }
+.scroll { max-height: 380px; overflow: auto; overscroll-behavior: contain; }
+.scroll table { margin: 0; } .scroll th { position: sticky; top: 0; background: var(--panel); }
+.scroll td, .scroll th { font-size: 14px; line-height: 19px; }
+.scroll td:first-child { white-space: nowrap; } .scroll td:last-child { min-width: 210px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--dim); font-size: 13px;
           margin: 12px 0 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }

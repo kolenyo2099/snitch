@@ -183,13 +183,16 @@ export function Switch({ checked, onChange, label, disabled }: {
 }
 
 export function Fold({ title, children, open, count }: {
-  title: ReactNode; children: ReactNode; open?: boolean; count?: number;
+  title: ReactNode; open?: boolean; count?: number;
+  /** As a function: made only once somebody opens the fold, for what is long. */
+  children: ReactNode | (() => ReactNode);
 }) {
+  const [seen, setSeen] = useState(!!open);
   return (
-    <details className="fold" open={open}>
+    <details className="fold" open={open} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
       <summary><Icon name="right" size={16} />{title}
         {count !== undefined && <span className="count">{count}</span>}</summary>
-      <div className="inside">{children}</div>
+      <div className="inside">{typeof children !== "function" ? children : seen && children()}</div>
     </details>
   );
 }

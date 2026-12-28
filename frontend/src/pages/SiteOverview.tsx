@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../api";
-import { Chart } from "../components/Chart";
+import { Chart, usePeriod, type Measure } from "../components/Chart";
 import { eventName } from "../components/Events";
 import { Problems } from "../components/Problems";
-import { ErrorBox, Icon, Loading, Tag, useArrows } from "../components/ui";
+import { ErrorBox, Icon, Loading, Segmented, Tag, useArrows } from "../components/ui";
 import { area, capital, day, percent, story } from "../format";
 import { useApi } from "../hooks";
 import { SiteMap } from "../map";
-import type { Method, SatelliteImage, SiteDetail, SiteEvent } from "../types";
+import type { SatelliteImage, SiteDetail, SiteEvent } from "../types";
 
 /** The place itself: what it looks like, what changed on it, and how that went over time. */
 export default function SiteOverview({ s, reload }: { s: SiteDetail; reload: () => void }) {
@@ -30,8 +30,7 @@ export default function SiteOverview({ s, reload }: { s: SiteDetail; reload: () 
             : !events.error && <Loading />}
         </section>
       </div>
-      {s.methods.filter((m) => m.state !== "off").map((m) => (
-        <MethodPanel key={m.id} s={s} m={m} stamp={stamp} />))}
+      <OverTime s={s} stamp={stamp} />
     </>
   );
 }
@@ -110,22 +109,45 @@ function Look({ s, images, events }: {
   );
 }
 
-function MethodPanel({ s, m, stamp }: { s: SiteDetail; m: Method; stamp: string }) {
-  const { data, error, reload } = useApi(() => api.history(s.uuid, m.id), [m.id, stamp]);
+/** One chart per method. They share the buttons and the time axis, so that what one method saw
+ *  can be looked up in the others. */
+function OverTime({ s, stamp }: { s: SiteDetail; stamp: string }) {
+  const methods = s.methods.filter((m) => m.state !== "off");
+  const { data, error, reload } = useApi(async () => Object.fromEntries(await Promise.all(
+    methods.map(async (m) => [m.id, (await api.history(s.uuid, m.id)).items] as const))),
+    [methods.map((m) => m.id).join(), stamp]);
+  const all = useMemo(() => Object.values(data ?? {}).flat(), [data]);
+  const [measure, setMeasure] = useState<Measure>("area");
+  const { since, until, buttons } = usePeriod(all);
   return (
-    <section className="panel" aria-label={m.name}>
-      <div className="row between top">
-        <div className="grow"><h2>{m.name}</h2><p className="dim">{m.question}</p></div>
-        <Link className="btn quiet small" to={`/projects/${s.uuid}/settings`}>
-          <Icon name="sliders" size={16} />Adjust</Link>
+    <section className="overtime" aria-labelledby="overtime">
+      <div className="row wrap between">
+        <h2 id="overtime">Over time</h2>
+        {all.length > 0 && <div className="row wrap">
+          <Segmented label="What to show" value={measure} onChange={setMeasure} options={[
+            { value: "area", label: "Changed area" }, { value: "score", label: "Strength" }]} />
+          {buttons}</div>}
       </div>
-      {m.state === "failed" && <ErrorBox error={m.error ?? "This method is not working."} />}
       {error && <ErrorBox error={error} retry={reload} />}
-      {!data ? !error && <Loading />
-        : data.items.length ? <Chart method={m} items={data.items} />
-        : <p className="dim">{m.state === "learning"
-          ? "Still learning from past images what is normal here. The first results follow."
-          : "No image has been scored yet."}</p>}
+      {methods.map((m) => {
+        const items = data?.[m.id];
+        return (
+          <section key={m.id} className="panel" aria-label={m.name}>
+            <div className="row between top">
+              <div className="grow"><h3>{m.name}</h3><p className="dim">{m.question}</p></div>
+              <Link className="btn quiet small" to={`/projects/${s.uuid}/settings`}>
+                <Icon name="sliders" size={16} />Adjust</Link>
+            </div>
+            {m.state === "failed" && <ErrorBox error={m.error ?? "This method is not working."} />}
+            {!items ? !error && <Loading />
+              : items.length ? <Chart method={m} items={items} measure={measure} since={since}
+                                      until={until} table />
+              : <p className="dim">{m.state === "learning"
+                ? "Still learning from past images what is normal here. The first results follow."
+                : "No image has been scored yet."}</p>}
+          </section>
+        );
+      })}
     </section>
   );
 }

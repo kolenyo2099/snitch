@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, type MethodChange } from "../api";
-import { Chart } from "../components/Chart";
+import { Chart, usePeriod } from "../components/Chart";
 import { inWords, MethodFields, useDraft, type Draft } from "../components/MethodFields";
 import { About, Sees } from "../components/Recipes";
 import { OrbitField, ScheduleField, type Pass } from "../components/SiteFields";
@@ -10,7 +10,7 @@ import {
 import { day, plural } from "../format";
 import { useAction, useApi } from "../hooks";
 import type {
-  Method, Recipe, Rehearsal as Rehearsed, Result, SiteDetail, Values,
+  Method, Recipe, Rehearsal as Rehearsed, Result, SiteDetail, Supply, Values,
 } from "../types";
 
 type Props = { s: SiteDetail; onChange: (s: SiteDetail) => void; reload: () => void };
@@ -63,7 +63,7 @@ function Basics({ s, byId, onChange }: {
   const [saved, setSaved] = useState(false);
   const radar = s.methods.some((m) => byId[m.recipe_id]?.needs_orbit);
   const supply = useAction();
-  const [orbits, setOrbits] = useState<Awaited<ReturnType<typeof api.supply>>["radar"]>();
+  const [found, setFound] = useState<Supply>();
   const health = useApi(api.health, []);
   const moved = pass.orbit !== s.s1_relative_orbit;
   const changes: Values = {
@@ -95,14 +95,10 @@ function Basics({ s, byId, onChange }: {
       </Field>
       <ScheduleField value={cron} onChange={setCron} />
       {radar && <>
-        <OrbitField value={pass} onChange={setPass}
-                    orbits={orbits?.orbits.length ? orbits.orbits : undefined} />
-        {!orbits && <p><button type="button" className="btn small" disabled={!!supply.busy}
-          onClick={() => supply.run("orbits", async () => {
-            const got = await api.supply(s.aoi);
-            if (!got.radar) throw new Error(got.errors.radar ?? "The radar archive did not answer.");
-            setOrbits(got.radar);
-          })}>{supply.busy && <Spinner />}See which orbits pass here</button></p>}
+        <OrbitField value={pass} onChange={setPass} found={found} />
+        {!found?.radar && <p><button type="button" className="btn small" disabled={!!supply.busy}
+          onClick={() => supply.run("orbits", async () => setFound(await api.supply(s.aoi)))}>
+          {supply.busy && <Spinner />}See which orbits pass here</button></p>}
         {supply.error && <ErrorBox error={supply.error} />}
         {moved && <Notice tone="warn">The radar methods of this site will learn afresh what is
           normal, because images from the old orbit do not compare with those from the new
@@ -255,6 +251,7 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
   const limit = (draft.values.threshold as number | undefined) ?? m.threshold;
   const shown = useMemo(() => ({ ...m, threshold: limit }), [m, limit]);
   const scored = useMemo(() => items.filter((i) => i.status === "ok" && i.score !== null), [items]);
+  const { since, until, buttons } = usePeriod(items);
   if (!scored.length || limit === null) return null;
   const over = scored.filter((i) => m.polarity === "lower_is_more_change"
     ? i.score! < limit : i.score! > limit).length;
@@ -266,7 +263,9 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
     <div className="rehearsal">
       <p>{over} of the {plural(scored.length, "image")} scored so far{" "}
         {over === 1 ? "shows" : "show"} a change stronger than {isNew ? "this" : "the"} threshold.</p>
-      <Chart method={shown} items={items} only="score" told={got?.then.told} />
+      {buttons}
+      <Chart method={shown} items={items} measure="score" since={since} until={until}
+             told={got?.then.told} />
       <div className="row wrap">
         <button type="button" className="btn" disabled={!!busy || Object.keys(draft.errors).length > 0}
                 onClick={() => run("try", async () =>
@@ -360,8 +359,9 @@ function AddMethod({ s, recipe, onClose, onDone }: {
         && "It first learns on its own what is normal here; the other methods carry on."}</p>
       <MethodFields recipe={recipe} draft={draft} show={tried} />
       {wants && (supply.loading ? <Loading what="Looking up the radar orbits" />
-        : <OrbitField value={now} onChange={setPass} orbits={supply.data?.radar?.orbits}
+        : <OrbitField value={now} onChange={setPass} found={supply.data}
                       error={tried && !now.orbit ? "Radar needs an orbit." : undefined} />)}
+      {supply.error && <ErrorBox error={supply.error} retry={supply.reload} />}
       {error && <ErrorBox error={error} />}
       <Fold title="How it works and what it cannot do"><About recipe={recipe} /></Fold>
     </Dialog>

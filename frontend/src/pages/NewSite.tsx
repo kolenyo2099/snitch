@@ -97,7 +97,7 @@ export default function NewSite() {
         </Field>
         <ScheduleField value={cron} onChange={setCron} />
         {radar && (asking ? <Loading what="Looking up the radar orbits" />
-          : <OrbitField value={pass} onChange={setPicked} orbits={supply?.radar?.orbits}
+          : <OrbitField value={pass} onChange={setPicked} found={supply}
                         error={tried && !pass.orbit ? "Radar needs an orbit." : undefined} />)}
       </Step>
 

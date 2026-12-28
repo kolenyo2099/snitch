@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { capital, percent, plural, schedule } from "../format";
-import type { Orbit } from "../types";
-import { Field } from "./ui";
+import type { Orbit, Supply } from "../types";
+import { Field, Notice } from "./ui";
 
 export const DAILY = "23 3 * * *";
 const PRESETS = [DAILY, "23 */6 * * *", "23 3 * * 1"];
@@ -44,9 +44,12 @@ const describe = (o: Orbit) => `Orbit ${o.relative_orbit}, ${o.pass_direction.to
   + (o.covers < 0.95 ? `, but it sees only ${percent(o.covers)} of the site` : "");
 
 /** From which side radar looks at the site. Images from different orbits cannot be compared. */
-export function OrbitField({ value, onChange, orbits, error }: {
-  value: Pass; onChange: (p: Pass) => void; orbits?: Orbit[]; error?: string;
+export function OrbitField({ value, onChange, found, error }: {
+  value: Pass; onChange: (p: Pass) => void; error?: string;
+  /** What looking up the orbits has brought, once it has. */
+  found?: Supply | null;
 }) {
+  const orbits = found?.radar?.orbits;
   const help = "Radar looks at the ground from the side. Only images taken from the same orbit "
     + "can be compared, so one is used throughout.";
   if (orbits?.length) {
@@ -68,7 +71,13 @@ export function OrbitField({ value, onChange, orbits, error }: {
       </Field>
     );
   }
-  return (
+  return (<>
+    {found && <Notice tone="warn" title={orbits ? "Radar has not seen this place lately"
+      : "The orbits could not be looked up"}>
+      <p>{orbits ? "The archive has no radar image of it from the last 90 days. Radar methods will "
+        + "have nothing to look at here."
+        : `The radar archive did not answer (${found.errors.radar ?? "no reason given"}). Try again `
+        + "later, or fill in the orbit yourself if you know it."}</p></Notice>}
     <div className="fields">
       <Field label="Radar orbit" hint="1 to 175" help={help} error={error}>
         {(ids) => <input type="number" min={1} max={175} {...ids} value={value.orbit ?? ""}
@@ -84,5 +93,5 @@ export function OrbitField({ value, onChange, orbits, error }: {
           </select>)}
       </Field>
     </div>
-  );
+  </>);
 }

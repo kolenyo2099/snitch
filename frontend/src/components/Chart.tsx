@@ -1,44 +1,60 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { useNavigate } from "react-router";
-import { area, day, percent, score } from "../format";
+import { Link, useNavigate } from "react-router";
+import { area, day, LEAST_P, percent, score } from "../format";
 import { useWidth } from "../hooks";
 import type { Method, Result } from "../types";
-import { Segmented } from "./ui";
+import { Fold, Segmented } from "./ui";
 
 const DAY = 86_400_000;
 const HEIGHT = 230, TOP = 16, BOTTOM = 40, LEFT = 52, RIGHT = 14;
-/** Chances smaller than this are all drawn at the top: they say the same thing. */
-const LEAST_P = 1e-12;
 
-type Measure = "area" | "score";
+export type Measure = "area" | "score";
 type Mark = Result & { ms: number; x: number; y: number | null };
 
-/** What came of one image, in a line. */
+/** What came of one image, in a line. How much of it could be seen stands beside it wherever
+ *  this is shown. */
 export function outcome(r: Result): string {
   if (r.status === "failed") return "Could not be read";
-  if (r.status === "skipped") return r.reason_text ?? "Not scored: too much was hidden";
+  if (r.status === "skipped") return "Not scored, too much was hidden";
   if (r.alerts.length > 1) return `${r.alerts.length} alerts`;
   if (r.alerts.length) return "1 alert";
   return r.reason_text ?? (r.new_area ? "Would have been reported" : "Nothing new");
 }
 
+/** Which part of the time line is on show, and the buttons to choose it. Charts that share one
+ *  have the same axis, so that they can be read together. */
+export function usePeriod(items: Result[]) {
+  const [chosen, setChosen] = useState<string>();
+  const [first, last] = useMemo(() => items.reduce(([a, b], i) => {
+    const t = Date.parse(i.t);
+    return [Math.min(a, t), Math.max(b, t)];
+  }, [Infinity, -Infinity]), [items]);
+  const days = (last - first) / DAY, period = chosen ?? (days > 500 ? "365" : "all");
+  return {
+    since: period === "all" ? first : Math.max(first, last - Number(period) * DAY), until: last,
+    buttons: days > 120 && (
+      <Segmented label="Period" value={period} onChange={setChosen} options={[
+        { value: "92", label: "3 months" },
+        ...(days > 400 ? [{ value: "365", label: "1 year" }] : []),
+        { value: "all", label: "All" }]} />),
+  };
+}
+
 /** Every image a method looked at, on a time line: how much of the site differed from normal,
  *  or how strongly. Images that showed nothing usable are marked too, because a gap would
  *  look like a quiet time. */
-export function Chart({ method, items, only, told }: {
-  method: Method; items: Result[]; only?: Measure;
+export function Chart({ method, items, measure, since, until, told, table }: {
+  method: Method; items: Result[]; measure: Measure; since: number; until: number;
   /** Dates that other settings would have reported something on, in place of the alerts. */
   told?: string[];
+  table?: boolean;
 }) {
-  const [measure, setMeasure] = useState<Measure>(only ?? "area");
-  const span = items.length ? Date.parse(items.at(-1)!.t) - Date.parse(items[0].t) : 0;
-  const [range, setRange] = useState(span > 500 * DAY ? "365" : "all");
   const [box, width] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number>();
   const go = useNavigate();
 
-  const plot = useMemo(() => layout(items, method, measure, range, width),
-                       [items, method, measure, range, width]);
+  const plot = useMemo(() => layout(items, method, measure, since, until, width),
+                       [items, method, measure, since, until, width]);
   const marks = plot.marks;
   const shown = at === undefined ? undefined : marks[Math.min(at, marks.length - 1)];
 
@@ -60,15 +76,6 @@ export function Chart({ method, items, only, told }: {
   const base = HEIGHT - BOTTOM;
   return (
     <div className="chart">
-      <div className="row wrap chart-controls">
-        {!only && <Segmented label="What to show" value={measure} onChange={setMeasure} options={[
-          { value: "area", label: "Changed area" }, { value: "score", label: "Strength" }]} />}
-        {span > 120 * DAY && <Segmented label="Period" value={range}
-          onChange={(v) => { setRange(v); setAt(undefined); }} options={[
-            { value: "92", label: "3 months" },
-            ...(span > 400 * DAY ? [{ value: "365", label: "1 year" }] : []),
-            { value: "all", label: "All" }]} />}
-      </div>
       <p className="legend">
         <span><i className="key" />{measure === "area" ? "Ground that differs from normal"
           : "The strongest change on the image"}</span>
@@ -122,6 +129,29 @@ export function Chart({ method, items, only, told }: {
           ? outcome(shown) : told.includes(shown.t) ? "Would have been reported"
           : "Nothing to report"} />}
       </div>
+      {width > 0 && !marks.length && <p className="dim">No image in this period.</p>}
+      {table && marks.length > 0 && (
+        <Fold title="The same as a table">{() => <Numbers marks={marks} method={method} />}</Fold>)}
+    </div>
+  );
+}
+
+/** What the chart draws, to look up and to copy. */
+function Numbers({ marks, method }: { marks: Mark[]; method: Method }) {
+  return (
+    <div className="scroll">
+      <table>
+        <thead><tr><th>Image</th><th className="num">Visible</th><th className="num">Changed</th>
+          <th className="num">Strength</th><th>Result</th></tr></thead>
+        <tbody>{[...marks].reverse().map((m) => (
+          <tr key={m.run} className={m.status === "ok" ? "news" : ""}>
+            <td><Link to={`/runs/${m.run}`}>{day(m.t)}</Link></td>
+            <td className="num">{m.visible === null ? "–" : percent(m.visible)}</td>
+            <td className="num">{m.status === "ok" ? area(m.area) : "–"}</td>
+            <td className="num">{m.status === "ok" ? score(m.score, method.polarity) : "–"}</td>
+            <td>{outcome(m)}</td>
+          </tr>))}</tbody>
+      </table>
     </div>
   );
 }
@@ -136,8 +166,7 @@ function Tip({ m, method, width, said }: {
       <strong>{day(m.t)}</strong>
       {m.status === "ok" && <span>{area(m.area)} differ from normal</span>}
       {m.status === "ok" && m.score !== null
-        && <span>Strength {m.score < LEAST_P && method.polarity === "lower_is_more_change"
-          ? "under 10⁻¹²" : score(m.score, method.polarity)}</span>}
+        && <span>Strength {score(m.score, method.polarity)}</span>}
       <span>{said}</span>
       {m.visible !== null && <span className="dim">{percent(m.visible)} of the site visible</span>}
       {m.kind === "backtest" && <span className="dim">From looking back: nobody was told</span>}
@@ -152,16 +181,14 @@ function column(x: number, y: number, w: number, h: number): string {
     + `Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
-function layout(items: Result[], method: Method, measure: Measure, range: string,
-                width: number) {
-  const last = items.length ? Date.parse(items.at(-1)!.t) : 0;
-  const from = range === "all" ? -Infinity : last - Number(range) * DAY;
-  const some = items.filter((r) => Date.parse(r.t) >= from);
+function layout(items: Result[], method: Method, measure: Measure, since: number,
+                until: number, width: number) {
+  const some = items.filter((r) => Date.parse(r.t) >= since && Date.parse(r.t) <= until);
   const name = `Threshold ${score(method.threshold, method.polarity)}`;
   const none = { marks: [] as Mark[], yTicks: [], xTicks: [], line: "", limit: null, bar: 4,
                  name, named: {} };
   if (!some.length || !width) return none;
-  const t0 = Date.parse(some[0].t), t1 = Math.max(Date.parse(some.at(-1)!.t), t0 + 20 * DAY);
+  const t0 = since, t1 = Math.max(until, since + 20 * DAY);
   const inner = width - LEFT - RIGHT, pad = 12;
   const x = (ms: number) => LEFT + pad + ((ms - t0) / (t1 - t0)) * (inner - 2 * pad);
 

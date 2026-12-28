@@ -83,13 +83,17 @@ const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const power = (n: number) =>
   `10${n < 0 ? "⁻" : ""}${[...String(Math.abs(n))].map((c) => SUPER[+c]).join("")}`;
 
+/** Probabilities below this are only told apart by how the computer rounds. */
+export const LEAST_P = 1e-12;
+
 /** A score in the units of its method. A probability of one in a million must not turn
  *  into "0.00". */
 export function score(v: number | null | undefined, polarity?: Polarity | null): string {
   if (v == null || !Number.isFinite(v)) return "–";
   if (polarity === "lower_is_more_change") {
     if (v >= 0.001) return String(+v.toPrecision(2));
-    const e = Math.floor(Math.log10(Math.max(v, 1e-300)));
+    if (v < LEAST_P) return "under 10⁻¹²";
+    const e = Math.floor(Math.log10(v));
     const m = Math.round(v / 10 ** e);
     return m === 1 ? power(e) : m === 10 ? power(e + 1) : `${m} × ${power(e)}`;
   }

@@ -98,7 +98,7 @@ def test_a_channel_can_be_tried_before_it_matters(client, path, monkeypatch):
     assert got == ["Test message"]
 
     r = client.post(f"{V1}/notifications/webhook/test").json()
-    assert r["ok"] is False and "url" in r["error"]
+    assert r == {"ok": False, "error": "not filled in: Address"}
     assert client.post(f"{V1}/notifications/pigeon/test").status_code == 404
 
 

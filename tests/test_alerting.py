@@ -56,11 +56,11 @@ class Site:
         after = [self.scores[t] for t in sorted(self.scores) if t > at]
         self.scores[at] = power
         sightings = alerting.judge(
-            before=before, after=after if kind == "forward" else (),
-            con=self.con, methodology_id=self.methodology, sensed_at=at, power=power,
-            level=level, exit_at=exit_at, smallest=smallest, crs=CRS, transform=GRID,
-            needed=self.needed,
-            aoi_area_m2=AOI_M2, polarity=self.polarity, late=kind == "forward",
+            alerting.open_events(self.con, self.methodology, at, CRS, GRID, SHAPE,
+                                 late=kind == "forward"),
+            at, before=before, after=after if kind == "forward" else (), power=power,
+            level=level, exit_at=exit_at, smallest=smallest, transform=GRID,
+            needed=self.needed, aoi_area_m2=AOI_M2, polarity=self.polarity,
             past=alerting.history(self.con, self.methodology, at))
         best = alerting.patch_score(power, smallest)
         drafts = {i: Draft(geo.vectorise(s.mask, GRID, CRS), "text")
@@ -199,9 +199,9 @@ def test_the_same_ground_has_to_be_seen_again(con):
 def test_a_method_can_confirm_by_its_own_rule(con):
     site = Site(con, needed=3)
     s = alerting.judge(
-        con, site.methodology, "2025-01-01T00:00:00Z",
+        [], "2025-01-01T00:00:00Z",
         power=alerting.strength(site.scene((HERE, 5.0)), HIGHER), level=3.0, exit_at=2.1,
-        smallest=10, crs=CRS, transform=GRID, needed=3, aoi_area_m2=AOI_M2, past=[],
+        smallest=10, transform=GRID, needed=3, aoi_area_m2=AOI_M2, past=[],
         polarity=HIGHER, confirms=lambda mask: bool(mask.any()))
     assert s[0].confidence == "confirmed"
 
@@ -329,6 +329,75 @@ def test_an_image_that_arrives_late_joins_the_event_it_belongs_to(con):
     # and one from before it began says nothing about it at all
     site.see("2025-01-01", site.scene())
     assert con.execute("SELECT COUNT(*) n FROM sighting").fetchone()["n"] == 2
+
+
+def test_an_event_keeps_its_worst_severity_and_explains_it_with_the_numbers_of_that_day(con):
+    """The explanation stands beside the size of the change. It must not quote an older one
+    while the severity is the same, nor today's when today is less severe."""
+    site = Site(con, needed=2)
+    small, large = np.s_[10:30, 10:30], np.s_[10:50, 10:50]     # 11.1% and 44.4%: both high
+    site.see("2026-06-01", site.scene((small, 5.0)))
+    site.see("2026-06-02", site.scene((large, 5.0)))
+    assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
+    site.see("2026-06-03", site.scene((np.s_[10:16, 10:20], 5.0)))          # 1.7%: low
+    assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
+
+
+# --- the same rules, played over stored scores -----------------------------------------
+
+def _rehearse(site, threshold=None, needed=None):
+    """What the scores this site has seen would have led to with other settings."""
+    level = float(alerting.strength(threshold or site.threshold, site.polarity))
+    leave = alerting.exit_level(threshold or site.threshold, site.exit_ratio, site.polarity)
+    bars = {"level": level, "exit_at": float(alerting.strength(leave, site.polarity)),
+            "smallest": alerting.min_pixels(site.mmu, 100.0)}
+    return alerting.rehearse(
+        ((at, {"power": site.scores[at], **bars}) for at in sorted(site.scores)),
+        alerting.history(site.con, site.methodology, "9999"), needed=needed or site.needed,
+        polarity=site.polarity, transform=GRID, aoi_area_m2=AOI_M2)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_rehearsal_finds_exactly_what_monitoring_reported(con, seed):
+    """Both apply the same rules, one to live images and one to stored scores. If they ever
+    differ, the settings page promises something that monitoring does not do."""
+    rng = np.random.default_rng(seed)
+    site = Site(con, needed=1 + seed % 3)
+    # Four places, far enough apart to be four events. Each comes, grows, shifts about,
+    # fades and goes, and then comes back after its event is over.
+    corners = [(4, 4), (4, 40), (40, 4), (40, 40)]
+    starts, lasts = rng.integers(0, 6, 4), rng.integers(3, 12, 4)
+    day = datetime(2025, 1, 1, 10, tzinfo=timezone.utc)
+    for n in range(45):
+        there = []
+        for (y, x), start, last in zip(corners, starts, lasts):
+            age = int(n - start) % 26
+            if n >= start and age < last:
+                size, shift = 5 + min(5, age // 2), int(rng.choice([0, 0, 6]))
+                there.append((np.s_[y:y + size, x + shift:x + shift + size],
+                              rng.choice([5.0, 5.0, 8.0, 2.5, 0.0])))
+        cloud = [np.s_[:, 30:]] if rng.random() < 0.2 else []
+        site.see(f"{day:%Y-%m-%dT%H:%M:%SZ}", site.scene(*there, hidden=cloud))
+        day += timedelta(days=5)
+    found = _rehearse(site)
+    alerts = con.execute("SELECT incident_id, sensed_at, confidence FROM alert").fetchall()
+    assert len(found) == len(site.events()) > 4
+    assert sum(r.event.confidence == "confirmed" for r in found) == len(
+        {a["incident_id"] for a in alerts if a["confidence"] == "confirmed"})
+    assert sorted(at for r in found for at in r.told) == sorted(a["sensed_at"] for a in alerts)
+
+
+def test_a_rehearsal_shows_what_other_settings_would_have_done(con):
+    site = Site(con, needed=2)
+    for n in range(4):
+        site.see(f"2025-01-{1 + 5 * n:02d}", site.scene((HERE, 4.0), (THERE, 9.0)))
+    before = con.total_changes
+    assert [r.event.confidence for r in _rehearse(site)] == ["confirmed"] * 2
+    only, = _rehearse(site, threshold=6.0)
+    assert only.event.ground[THERE].all() and not only.event.ground[HERE].any()
+    assert only.told == ["2025-01-01T10:30:00Z", "2025-01-06T10:30:00Z"]
+    assert {r.event.confidence for r in _rehearse(site, needed=5)} == {"provisional"}
+    assert con.total_changes == before, "a rehearsal writes nothing"
 
 
 # --- rule 6: severity ------------------------------------------------------------------

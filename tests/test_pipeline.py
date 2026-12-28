@@ -4,6 +4,7 @@ Runs entirely against a synthetic adapter, so it is a regression suite that need
 no network. Real cached-scene golden fixtures land in P8.
 """
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -189,6 +190,40 @@ def test_clearing_raises_one_explained_alert(env):
     s = json.loads(run["summary_json"])
     assert {"score_p50", "score_p99", "changed_area_m2", "n_components",
             "largest_component_m2", "direction", "notes", "valid_fraction"} <= s.keys()
+
+
+def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
+    """Counting threshold crossings is not enough: a clearing is one event, however many
+    images show it, and the answer has to be the one the alerts would have given."""
+    con, fake, _ = env
+    fake.event_date = (datetime.now(timezone.utc) - timedelta(days=25)).strftime("%Y-%m-%d")
+    p = _project(con)
+    db.enqueue(con, "baseline", {"project_id": p["id"], "then_poll": True}, p["id"])
+    _drain(con)
+    m = db.methodology(con, p["id"])
+    url = f"/api/v1/projects/{p['uuid']}/methodologies/{m['id']}/rehearse"
+    counts = [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in ("run", "alert", "incident", "sighting", "job")]
+
+    got = client.post(url, json={"params": {"threshold": 9000}}).json()
+    assert got["images"] == con.execute(
+        "SELECT COUNT(*) FROM run WHERE status='ok'").fetchone()[0] >= 2
+    told = [r[0] for r in con.execute("SELECT DISTINCT sensed_at FROM alert")]
+    assert got["now"] == {"events": 1, "confirmed": 1, "told": told}
+    assert got["then"] == {"events": 0, "confirmed": 0, "told": []}
+    assert got["not_shown"] == []
+
+    got = client.post(url, json={"params": {"harmonics": 3}}).json()
+    assert got["then"] == got["now"] and len(got["not_shown"]) == 1
+    assert client.post(url, json={"params": {"threshold": -1}}).status_code == 400
+
+    for (raster,) in con.execute("SELECT DISTINCT score_raster_id FROM run"
+                                 " WHERE score_raster_id IS NOT NULL").fetchall():
+        os.unlink(artifacts.local_path(con, raster))
+    gone = client.post(url, json={"params": {}}).json()
+    assert (gone["images"], gone["from"], gone["now"]["events"]) == (0, None, 0)
+    assert counts == [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                      for t in ("run", "alert", "incident", "sighting", "job")]
 
 
 def test_quiet_scene_records_why_no_alert(env):

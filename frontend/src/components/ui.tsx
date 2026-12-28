@@ -209,16 +209,17 @@ export function Dialog({ title, onClose, children, actions, wide }: {
   );
 }
 
-/** Asks before something that cannot be undone, with the action named on the button. */
+/** Asks before something that cannot be undone, with the action named on the button.
+    Without an action there is nothing to decide, only something to read. */
 export function Confirm({ title, action, danger, busy, error, onConfirm, onClose, children }: {
-  title: string; action: string; danger?: boolean; busy?: boolean; error?: string;
+  title: string; action?: string; danger?: boolean; busy?: boolean; error?: string;
   onConfirm: () => void; onClose: () => void; children: ReactNode;
 }) {
   return (
     <Dialog title={title} onClose={onClose} actions={<>
-      <button type="button" className="btn" onClick={onClose}>Cancel</button>
-      <button type="button" className={`btn ${danger ? "danger" : "primary"}`} disabled={busy}
-              onClick={onConfirm}>{busy && <Spinner />}{action}</button>
+      <button type="button" className="btn" onClick={onClose}>{action ? "Cancel" : "Close"}</button>
+      {action && <button type="button" className={`btn ${danger ? "danger" : "primary"}`}
+                         disabled={busy} onClick={onConfirm}>{busy && <Spinner />}{action}</button>}
     </>}>
       {children}
       {error && <ErrorBox error={error} />}

@@ -238,7 +238,7 @@ def test_email_checks_the_certificate_before_sending_the_password(monkeypatch, p
 def test_an_unfinished_channel_says_what_is_missing(con, monkeypatch):  # noqa: F811
     monkeypatch.setattr(notify.config, "get", lambda k, d=None: {"email": {"to": ["a@x"]}}
                         if k == "notifications" else d)
-    assert notify.test(con, "email") == "from and smtp_host not filled in"
+    assert notify.test(con, "email") == "not filled in: Sender, Mail server"
 
 
 # --- when Snitch itself is the problem --------------------------------------------

@@ -93,8 +93,9 @@ SETTINGS: dict[str, Setting] = {
         outbound=True),
     "notifications.webhook.enabled": Setting(
         "Webhook", False, "Post every alert as JSON to an address of your own."),
-    "notifications.webhook.url": Setting("Address", None, "Must be https.", "str",
-                                         outbound=True),
+    "notifications.webhook.url": Setting(
+        "Address", None, "It has to be https, except on this computer.", "str",
+        outbound=True),
     "notifications.matrix.enabled": Setting("Matrix", False, "Post alerts to a Matrix room."),
     "notifications.matrix.homeserver": Setting(
         "Homeserver", None, "For example https://matrix.org.", "str", outbound=True),

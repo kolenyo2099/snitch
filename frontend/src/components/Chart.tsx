@@ -25,8 +25,10 @@ export function outcome(r: Result): string {
 /** Every image a method looked at, on a time line: how much of the site differed from normal,
  *  or how strongly. Images that showed nothing usable are marked too, because a gap would
  *  look like a quiet time. */
-export function Chart({ method, items, only }: {
+export function Chart({ method, items, only, told }: {
   method: Method; items: Result[]; only?: Measure;
+  /** Dates that other settings would have reported something on, in place of the alerts. */
+  told?: string[];
 }) {
   const [measure, setMeasure] = useState<Measure>(only ?? "area");
   const span = items.length ? Date.parse(items.at(-1)!.t) - Date.parse(items[0].t) : 0;
@@ -70,7 +72,8 @@ export function Chart({ method, items, only }: {
       <p className="legend">
         <span><i className="key" />{measure === "area" ? "Ground that differs from normal"
           : "The strongest change on the image"}</span>
-        <span><i className="key hit" />An alert was raised</span>
+        <span><i className="key hit" />{told ? "Would have been reported"
+          : "An alert was raised"}</span>
         <span><i className="key off" />Could not be used</span>
       </p>
       <div ref={box} className="plot" tabIndex={0} role="group" onKeyDown={key}
@@ -94,7 +97,8 @@ export function Chart({ method, items, only }: {
             {shown && <line className="cross" x1={shown.x} x2={shown.x} y1={TOP} y2={base} />}
             {measure === "score" && plot.line && <path className="line" d={plot.line} />}
             {marks.map((m, i) => {
-              const on = i === at ? " on" : "", hit = m.alerts.length ? " hit" : "";
+              const on = i === at ? " on" : "";
+              const hit = (told ? told.includes(m.t) : m.alerts.length) ? " hit" : "";
               if (m.y === null)
                 return <line key={m.run} className={`off${on}`} x1={m.x} x2={m.x}
                              y1={base + 5} y2={base + 13} />;
@@ -115,13 +119,17 @@ export function Chart({ method, items, only }: {
             </>}
           </svg>
         )}
-        {shown && <Tip m={shown} method={method} width={width} />}
+        {shown && <Tip m={shown} method={method} width={width} said={!told || shown.status !== "ok"
+          ? outcome(shown) : told.includes(shown.t) ? "Would have been reported"
+          : "Nothing to report"} />}
       </div>
     </div>
   );
 }
 
-function Tip({ m, method, width }: { m: Mark; method: Method; width: number }) {
+function Tip({ m, method, width, said }: {
+  m: Mark; method: Method; width: number; said: string;
+}) {
   const left = m.x > width / 2;
   return (
     <div className="tip-box" aria-live="polite" style={{ top: 8,
@@ -131,7 +139,7 @@ function Tip({ m, method, width }: { m: Mark; method: Method; width: number }) {
       {m.status === "ok" && m.score !== null
         && <span>Strength {m.score < LEAST_P && method.polarity === "lower_is_more_change"
           ? "under 10⁻¹²" : score(m.score, method.polarity)}</span>}
-      <span>{outcome(m)}</span>
+      <span>{said}</span>
       {m.visible !== null && <span className="dim">{percent(m.visible)} of the site visible</span>}
       {m.kind === "backtest" && <span className="dim">From looking back: nobody was told</span>}
     </div>

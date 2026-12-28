@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, type MethodChange } from "../api";
 import { Chart } from "../components/Chart";
-import { inWords, MethodFields, useDraft } from "../components/MethodFields";
+import { inWords, MethodFields, useDraft, type Draft } from "../components/MethodFields";
 import { About, Sees } from "../components/Recipes";
 import { OrbitField, ScheduleField, type Pass } from "../components/SiteFields";
 import {
@@ -9,7 +9,9 @@ import {
 } from "../components/ui";
 import { day, plural } from "../format";
 import { useAction, useApi } from "../hooks";
-import type { Method, Recipe, SiteDetail, Values } from "../types";
+import type {
+  Method, Recipe, Rehearsal as Rehearsed, Result, SiteDetail, Values,
+} from "../types";
 
 type Props = { s: SiteDetail; onChange: (s: SiteDetail) => void; reload: () => void };
 
@@ -143,6 +145,7 @@ function MethodCard({ s, m, recipe, reload }: {
   const [rescore, setRescore] = useState(false);
   const [asking, setAsking] = useState<"learn" | "remove">();
   const [note, setNote] = useState<string>();
+  const [tried, setTried] = useState<Tried>();
   const items = history.data?.items ?? [];
   const past = items.filter((i) => i.status !== "failed").length;
   const wrong = Object.keys(draft.errors).length > 0;
@@ -184,7 +187,7 @@ function MethodCard({ s, m, recipe, reload }: {
           keeps false alarms down.</p></Notice>}
 
       <MethodFields recipe={recipe} draft={draft} />
-      <Rehearsal m={m} items={items} draft={draft.values.threshold as number | undefined} />
+      <Rehearsal key={m.id} s={s} m={m} items={items} draft={draft} tried={tried} onTried={setTried} />
 
       {(draft.changed || rescore) && past > 0 && (
         <label className="row top"><input type="checkbox" checked={rescore}
@@ -196,7 +199,8 @@ function MethodCard({ s, m, recipe, reload }: {
       {error && <ErrorBox error={error} />}
       <div className="row wrap">
         <button type="button" className="btn primary" disabled={!draft.changed || wrong || !!busy}
-                onClick={() => change("save", { params: draft.values, rescore }, "Saved.")}>
+                onClick={() => change("save", { params: draft.values, rescore,
+                  source: tried?.key === keyOf(draft) ? "calibrated" : "manual" }, "Saved.")}>
           {busy === "save" && <Spinner />}Save</button>
         {draft.changed && <button type="button" className="btn quiet" onClick={() => { draft.reset(); setRescore(false); }}>
           Discard</button>}
@@ -237,24 +241,56 @@ function MethodCard({ s, m, recipe, reload }: {
   );
 }
 
-/** What a threshold would have reported so far: the only way to judge a number like 3.0. */
-function Rehearsal({ m, items, draft }: {
-  m: Method; items: Awaited<ReturnType<typeof api.history>>["items"]; draft?: number;
+type Tried = { key: string; result: Rehearsed };
+const keyOf = (draft: Draft) => JSON.stringify(draft.values);
+
+/** What the settings do, on the images scored so far: the only way to judge a number like
+ *  3.0. The line moves with the draft; the events are counted on the server, by the rules
+ *  that raise the alerts. */
+function Rehearsal({ s, m, items, draft, tried, onTried }: {
+  s: SiteDetail; m: Method; items: Result[]; draft: Draft; tried?: Tried;
+  onTried: (t: Tried) => void;
 }) {
-  const scored = useMemo(() => items.filter((i) => i.status === "ok" && i.score_new !== null),
-                         [items]);
-  const flagged = (limit: number | null) => limit === null ? 0 : scored.filter((i) =>
-    m.polarity === "lower_is_more_change" ? i.score_new! < limit : i.score_new! > limit).length;
-  const shown = useMemo(() => ({ ...m, threshold: draft ?? m.threshold }), [m, draft]);
-  if (scored.length < 3) return null;
-  const now = flagged(m.threshold), then = draft === undefined ? now : flagged(draft);
+  const { busy, error, run } = useAction();
+  const limit = (draft.values.threshold as number | undefined) ?? m.threshold;
+  const shown = useMemo(() => ({ ...m, threshold: limit }), [m, limit]);
+  const scored = useMemo(() => items.filter((i) => i.status === "ok" && i.score !== null), [items]);
+  if (!scored.length || limit === null) return null;
+  const over = scored.filter((i) => m.polarity === "lower_is_more_change"
+    ? i.score! < limit : i.score! > limit).length;
+  const key = keyOf(draft), got = tried?.key === key ? tried.result : undefined;
+  const isNew = Object.keys(draft.values).length > 0;
   return (
     <div className="rehearsal">
-      <p role="status"><strong>{draft === undefined ? "This threshold" : "The new threshold"} would
-        have shown a new change on {then} of the {scored.length} images</strong> scored so far
-        {draft !== undefined && <>, instead of {now}</>}.</p>
-      <Chart method={shown} items={items} only="score" />
+      <p>{over} of the {plural(scored.length, "image")} scored so far{" "}
+        {over === 1 ? "shows" : "show"} a change stronger than {isNew ? "this" : "the"} threshold.</p>
+      <Chart method={shown} items={items} only="score" told={got?.then.told} />
+      <div className="row wrap">
+        <button type="button" className="btn" disabled={!!busy || Object.keys(draft.errors).length > 0}
+                onClick={() => run("try", async () =>
+                  onTried({ key, result: await api.rehearse(s.uuid, m.id, draft.values) }))}>
+          {busy && <Spinner />}How many events would that be?</button>
+        <span className="grow" role="status">{got && <Verdict got={got} isNew={isNew} />}</span>
+      </div>
+      {error && <ErrorBox error={error} />}
     </div>
+  );
+}
+
+function Verdict({ got, isNew }: { got: Rehearsed; isNew: boolean }) {
+  const { now, then } = got;
+  if (!got.from) return <>The scores of these images are no longer on the disk.</>;
+  return (
+    <>
+      <strong>{plural(then.events, "event")}</strong>
+      {isNew && then.events !== now.events && ` instead of ${now.events}`} on the{" "}
+      {plural(got.images, "image")} since {day(got.from)}
+      {isNew && then.events === now.events && ", as many as with the current settings"}.
+      {then.events > 0 && ` ${then.confirmed === then.events ? "All" : then.confirmed || "None"
+        } confirmed.`}
+      {got.not_shown.length > 0 && <> This leaves out “{got.not_shown.join("”, “")}”: only scoring
+        the past images again shows what that does.</>}
+    </>
   );
 }
 
@@ -266,10 +302,10 @@ function LookBack({ s, m, reload, found }: {
   const { busy, error, run } = useAction();
   const at = s.work?.kind === "backtest" && s.work.methodology_id === m.id;
   return (
-    <Fold title="Try it on past images" count={found || undefined}>
+    <Fold title="Look back at earlier years" count={found || undefined}>
       <p>Snitch scores the images of past years as if it had been watching then. The results show
-        up in the chart above and help to find a good threshold. Nobody is notified.</p>
-      <div className="row wrap">
+        up in the chart above and count as images scored so far. Nobody is notified.</p>
+      <div className="row wrap end">
         <label className="pickone"><span>Look back</span>
           <select value={years} onChange={(e) => setYears(+e.target.value)}>
             {[1, 2, 3, 5].map((n) => <option key={n} value={n}>{plural(n, "year")}</option>)}

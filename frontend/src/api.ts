@@ -1,5 +1,6 @@
 import type {
-  AlertDetail, AreaPreview, Channel, Health, Method, Overview, Page, Problem, Recipe, Result,
+  AlertDetail, AreaPreview, Channel, Health, Method, Overview, Page, Problem, Recipe,
+  Rehearsal, Result,
   RunDetail, SatelliteImage, Settings, Shape, SiteDetail, SiteEvent, Supply, Values, Verdict,
 } from "./types";
 
@@ -116,6 +117,8 @@ export const api = {
     post<Method>(`${site(uuid)}/methodologies`, body),
   changeMethod: (uuid: string, id: number, body: MethodChange) =>
     patch<Method & { job_id: number | null; relearning: boolean }>(method(uuid, id), body),
+  rehearse: (uuid: string, id: number, params: Values) =>
+    post<Rehearsal>(`${method(uuid, id)}/rehearse`, { params }),
   removeMethod: (uuid: string, id: number) => del(method(uuid, id)),
   relearn: (uuid: string, id: number) => post<void>(`${method(uuid, id)}/relearn`),
   lookBack: (uuid: string, id: number, years: number) =>

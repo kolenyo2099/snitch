@@ -133,7 +133,8 @@ export function Progress({ work: w, s }: { work: Work; s: SiteDetail }) {
     <div className="progress" role="status">
       <div className="row"><Spinner />
         <span className="grow"><strong>{DOING[w.kind] ?? "Working"}{method ? `: ${method}` : ""}</strong>
-          {" "}<span className="dim">{w.running ? w.note : "Waiting for the worker"}</span></span>
+          {" "}<span className="dim">{!w.running ? "Waiting for the worker"
+            : w.note && dates(w.note)}</span></span>
         {w.running && !!w.total && <span className="dim">{w.done ?? 0} of {w.total}</span>}
       </div>
       {share !== undefined && w.running

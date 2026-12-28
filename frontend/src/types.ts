@@ -174,7 +174,6 @@ export interface Summary {
   changed_area_m2?: number;
   new_area_m2?: number;
   score_patch?: number;
-  score_new?: number;
   threshold?: number;
   valid_fraction?: number;
   n_components?: number;
@@ -233,6 +232,15 @@ export interface RunDetail extends Run {
 }
 
 /** What one method made of one image. */
+/** What the alert rules make of the stored scores, with nothing written. */
+export interface Rehearsal {
+  images: number; from: string | null; to: string | null;
+  now: Rehearsed; then: Rehearsed;
+  /** Changed settings that this leaves out, because they change the scores themselves. */
+  not_shown: string[];
+}
+export interface Rehearsed { events: number; confirmed: number; told: string[] }
+
 export interface Result {
   run: string;
   t: string;
@@ -243,7 +251,6 @@ export interface Result {
   area: number | null;
   new_area: number | null;
   score: number | null;
-  score_new: number | null;
   threshold: number | null;
   reason: string | null;
   reason_text: string | null;

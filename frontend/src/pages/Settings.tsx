@@ -66,12 +66,15 @@ export default function Settings() {
     e.preventDefault();
     void run("save", async () => {
       const { applied, rejected } = await api.saveSettings(changes);
+      // First the new values, then away with what was typed: the other way round, the old
+      // values would show for a moment, next to the word "Saved".
+      await reload();
       setErrors(rejected);
       setEdits(Object.fromEntries(Object.entries(edits).filter(([k]) => k in rejected)));
       setNote(Object.keys(rejected).length ? undefined
         : Object.values(applied).includes("restart") ? "Saved. Restart Snitch for all of it to count."
         : "Saved");
-      await Promise.all([reload(), channels.reload(), health.reload()]);
+      await Promise.all([channels.reload(), health.reload()]);
     });
   };
   const shown = new Set([...RULES, ...ACCESS, ...STORAGE, ...SOURCES.map((s) => `adapters.${s}.enabled`),
@@ -303,11 +306,10 @@ function Storage({ form, health, reload }: { form: Form; health?: Health; reload
       </div>
       {error && !found && <ErrorBox error={error} />}
       {found && (
-        <Confirm title="Clean up" action={allowed ? "Delete them" : "Close"} danger={allowed}
+        <Confirm title="Clean up" action={allowed ? "Delete them" : undefined} danger
                  busy={busy === "clean"} error={error}
                  onClose={() => { setFound(undefined); clear(); }}
                  onConfirm={async () => {
-                   if (!allowed) { setFound(undefined); return; }
                    if (await run("clean", async () => {
                      const got = await api.cleanUp(false);
                      setNote(`${plural(got.count, "file")} deleted, ${bytes(got.bytes)} freed.`);

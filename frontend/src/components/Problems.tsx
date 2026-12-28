@@ -5,7 +5,8 @@ import { dates, relative } from "../format";
 import type { Problem } from "../types";
 import { ErrorBox, Icon, Spinner } from "./ui";
 
-/** What is wrong and what to do about it. Those that could hide a change stand out. */
+/** What is wrong and what to do about it. Those that could hide a change stand out, and those
+ *  that need nothing done take one quiet line. */
 export function Problems({ items, onChange, withSite }: {
   items: Problem[]; onChange: () => void; withSite?: boolean;
 }) {
@@ -15,15 +16,16 @@ export function Problems({ items, onChange, withSite }: {
       <ul className="problems">
         {items.map((p) => {
           const key = p.ids.join();
+          const minor = !p.blocking && p.severity === "info";
           return (
-            <li key={key} className={p.blocking ? "blocking" : ""}>
-              <Icon name={p.blocking ? "warning" : "info"} size={20} />
+            <li key={key} className={p.blocking ? "blocking" : minor ? "minor" : ""}>
+              <Icon name={p.blocking ? "warning" : "info"} size={minor ? 16 : 20} />
               <div className="grow">
                 <h3>{p.title}{withSite && p.site
                   && <> · <Link to={`/projects/${p.site.uuid}`}>{p.site.name}</Link></>}</h3>
                 <p>{dates(p.message)}</p>
                 {p.remedy && <p className="remedy"><Commands text={p.remedy} /></p>}
-                <p className="small dim">Started {relative(p.since)}</p>
+                {!minor && <p className="small dim">Started {relative(p.since)}</p>}
               </div>
               <button type="button" className="btn quiet small" disabled={busy === key}
                       aria-label={`Dismiss: ${p.title}`}

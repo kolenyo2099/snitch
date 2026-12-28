@@ -208,7 +208,7 @@ def _poll_one(con, job, project_id: int, methodology_id: int) -> int:
                        ).fetchone()["t"]
     if last:
         start = min(start, max(_dt(last), end - CATCH_UP))
-    db.progress(con, job, 0, None, "Checking for new images…")
+    db.progress(con, job, 0)
     # Every scene, however cloudy the whole tile: the cloud may be elsewhere, and a week
     # of cloud over the site is something to report, not something to filter out.
     adapter, scenes = _search(con, p, recipe, start, end, max_cloud=100)
@@ -682,6 +682,59 @@ def _nearby_scores(con, methodology_id: int, sensed_at: str, transform, shape,
                 yield src.read(1).astype("float32")
 
 
+#: The settings that decide what to report. All others change the scores themselves.
+RULES = ("threshold", "min_mapping_unit_m2", "consecutive_confirmations", "exit_ratio")
+#: How many pixels a rehearsal looks at before it leaves the oldest dates out. Somebody is
+#: waiting for it: this takes about ten seconds.
+REHEARSED_PX = 40e6
+
+
+def rehearse(con, p, m, *versions: dict) -> dict:
+    """What a method would have reported on the images it has scored so far, for each of
+    these settings: the alert rules played over the stored scores. Only :data:`RULES` make a
+    difference here. A look at past years counts too, which is what it is for."""
+    import rasterio
+    recipe = RECIPES[m["recipe_id"]]
+    det = DETECTORS[recipe["detector"]]
+    polarity, looks, grid = det.spec.score_polarity, [], None
+    for r in con.execute(
+            "SELECT sensed_at, score_raster_id, summary_json FROM run WHERE methodology_id=?"
+            f" AND status='ok' AND score_raster_id IS NOT NULL AND {db.live_run()}"
+            " ORDER BY sensed_at DESC", (m["id"],)):
+        path = artifacts.local_path(con, r["score_raster_id"])
+        if not path or not os.path.exists(path):
+            continue
+        with rasterio.open(path) as src:
+            grid = grid or (src.shape, src.transform)
+            if src.shape != grid[0] or not src.transform.almost_equals(grid[1], 1e-3):
+                continue
+            aux = json.loads(r["summary_json"] or "{}").get("aux", {})
+            looks.append((r["sensed_at"], src.read(1).astype("float32"), aux))
+        if (len(looks) + 1) * looks[0][1].size > REHEARSED_PX:
+            break
+    looks.reverse()
+    out = {"images": len(looks), "from": looks[0][0] if looks else None,
+           "to": looks[-1][0] if looks else None, "results": []}
+    past = alerting.history(con, m["id"], "9999")
+    for params in versions:
+        def dates():
+            for at, score, aux in looks:
+                threshold = float(aux.get("derived_threshold")
+                                  or params.get("threshold", det.spec.default_threshold))
+                yield at, {"power": alerting.strength(score, polarity),
+                           "confirms": _own_rule(det, score, aux, {}),
+                           **_bars(threshold, params, polarity, geo.pixel_area_m2(grid[1]))}
+        found = alerting.rehearse(
+            dates(), past, transform=grid and grid[1], polarity=polarity,
+            needed=int(params.get("consecutive_confirmations", 1)),
+            aoi_area_m2=p["aoi_area_km2"] * 1e6)
+        out["results"].append({
+            "events": len(found),
+            "confirmed": sum(r.event.confidence == "confirmed" for r in found),
+            "told": sorted({at for r in found for at in r.told})})
+    return out
+
+
 def _prior_probability(con, methodology_id: int, sensed_at: str, transform, shape,
                        default: float) -> np.ndarray | None:
     """Where a sequential method had got to at each pixel. Ground hidden on the last date
@@ -809,8 +862,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         found, matched = found + len(scenes), matched + len(looks)
         for i, (s, look, error) in enumerate(_ahead(
                 looks, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
-            db.progress(con, job, i, len(looks), f"Learning what is normal: "
-                        f"{s.datetime[:10]} ({i + 1} of {len(looks)})")
+            db.progress(con, job, i, len(looks), f"Image of {s.datetime[:10]}")
             if error is not None:
                 unread, why_unread = unread + 1, error
                 log.warning("baseline scene skipped", extra={"extra": {
@@ -832,7 +884,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
     sky = None
     if knows_sky and len(stack) >= clearsky.MIN_DATES:
         db.progress(con, job, len(stack), len(stack),
-                    "Learning what this site looks like in clear weather…")
+                    "Working out what clear weather looks like here…")
         sky = _learn_sky(stack, looks_in, last)
     clear = [x for x in looks_in if x.valid_fraction >= _floor(recipe)]
     items = [x.scene for x in clear]
@@ -855,7 +907,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"], key=key)
         stack.close()
         return {"fitted": False, "observations": len(clear), "reason": reason}
-    db.progress(con, job, len(stack), len(stack), "Learning what is normal: fitting…")
+    db.progress(con, job, len(stack), len(stack), "Working out what is normal in each season…")
     crs, transform = last.data["_crs"], last.data["_transform"]
     whole = {"_levels": det.levels(stack.sample(), params)} if hasattr(det, "levels") else {}
     fitted = bl.fit(lambda scenes: det.fit_baseline(scenes, {**params, **whole}), stack,
@@ -1084,13 +1136,10 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     polarity = det.spec.score_polarity
     threshold = float(result.aux.get("derived_threshold")
                       or params.get("threshold", det.spec.default_threshold))
-    ratio = float(params.get("exit_ratio", 0.7))
-    power = alerting.strength(score, polarity)
-    level = float(alerting.strength(threshold, polarity))
-    px_area = geo.pixel_area_m2(transform)
-    smallest = alerting.min_pixels(params.get("min_mapping_unit_m2", 0), px_area)
-    crossing = power >= level
-    labels, sizes = alerting.patches(crossing, smallest)
+    power, px_area = alerting.strength(score, polarity), geo.pixel_area_m2(transform)
+    bars = _bars(threshold, params, polarity, px_area)
+    crossing = power >= bars["level"]
+    labels, sizes = alerting.patches(crossing, bars["smallest"])
 
     saturated, clipped = _saturation(
         data, float(params.get("saturation_fraction_threshold", 0.05)))
@@ -1115,10 +1164,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
         aux["radar_scene"] = radar
     kept = labels > 0
     scored = Scored(
-        score=score, threshold=threshold, power=power, level=level, smallest=smallest,
-        exit_at=float(alerting.strength(
-            alerting.exit_level(threshold, ratio, polarity), polarity)),
-        crossing=crossing, kept=kept, areas=[float(n) * px_area for n in sizes],
+        score=score, threshold=threshold, power=power, **bars, crossing=crossing, kept=kept,
+        areas=[float(n) * px_area for n in sizes],
         direction=result.direction, aux=aux, notes=list(result.notes), caveats=caveats,
         layers=layers)
     scored.direction = _direction(scored, kept)
@@ -1126,6 +1173,14 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
         aux["cross_stream_agreement_fraction"] = _share_of(
             layers["_cross_stream_agreement"], kept)
     return scored
+
+
+def _bars(threshold: float, params: dict, polarity: str, px_area: float) -> dict:
+    """What a patch has to clear to count, and what an event must stay above to go on."""
+    leave = alerting.exit_level(threshold, float(params.get("exit_ratio", 0.7)), polarity)
+    return {"level": float(alerting.strength(threshold, polarity)),
+            "exit_at": float(alerting.strength(leave, polarity)),
+            "smallest": alerting.min_pixels(params.get("min_mapping_unit_m2", 0), px_area)}
 
 
 def _share_of(layer: np.ndarray, mask: np.ndarray) -> float:
@@ -1149,13 +1204,13 @@ def _direction(scored: Scored, mask: np.ndarray) -> dict | None:
     return scored.direction
 
 
-def _own_rule(det, scored: Scored):
+def _own_rule(det, score: np.ndarray, aux: dict, layers: dict):
     """How a method that publishes its own confirmation rule decides, per footprint."""
     if det.spec.id == "radd_probabilistic":
-        certain = float(scored.aux.get("confirmation_probability", 0.975))
-        accumulated = bool(scored.aux.get("previous_probability_used"))
-        return lambda mask: accumulated and float(np.nanmax(scored.score[mask])) >= certain
-    agreement = scored.layers.get("_cross_stream_agreement")
+        certain = float(aux.get("confirmation_probability", 0.975))
+        accumulated = bool(aux.get("previous_probability_used"))
+        return lambda mask: accumulated and float(np.nanmax(score[mask])) >= certain
+    agreement = layers.get("_cross_stream_agreement")
     if agreement is not None:
         return lambda mask: True if _share_of(agreement, mask) > 0.6 else None
     return lambda mask: None
@@ -1317,11 +1372,13 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     sightings: list[alerting.Sighting] = []
     if kind != "backtest":              # a rehearsal opens no events and alerts nobody
         past = alerting.history(con, m["id"], scene.datetime)
+        events = alerting.open_events(con, m["id"], scene.datetime, crs, transform, grid,
+                                      late=kind == "forward")
         sightings = alerting.judge(
-            con, m["id"], scene.datetime, power=scored.power, level=scored.level,
-            exit_at=scored.exit_at, smallest=scored.smallest, crs=crs, transform=transform,
+            events, scene.datetime, power=scored.power, level=scored.level,
+            exit_at=scored.exit_at, smallest=scored.smallest, transform=transform,
             needed=needed, aoi_area_m2=aoi_area_m2, past=past, polarity=polarity,
-            confirms=_own_rule(det, scored), late=kind == "forward",
+            confirms=_own_rule(det, scored.score, scored.aux, scored.layers),
             before=neighbours(), after=neighbours(later=True) if kind == "forward" else ())
         reason = alerting.quiet_reason(sightings, bool(scored.crossing.any()))
     else:
@@ -1586,7 +1643,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
     for i, (s, look, error) in enumerate(_ahead(
             todo, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
         db.progress(con, job, i, len(todo),
-                    f"Scoring {s.datetime[:10]} ({i + 1} of {len(todo)})")
+                    f"Image of {s.datetime[:10]}")
         try:
             if error is not None:
                 raise error
@@ -1623,7 +1680,7 @@ def reanalyse(con, job, payload):
     since = job["created_at"] if job is not None else "9999"
     rows = [r for r in con.execute(
         "SELECT run.id, run.kind, run.started_at, run.supersedes_run_id, run.summary_json,"
-        " o.stac_item_json, o.adapter, o.scene_id FROM run"
+        " o.stac_item_json, o.adapter, o.scene_id, o.sensed_at FROM run"
         " JOIN observation o ON o.id=run.target_observation_id WHERE run.methodology_id=?"
         f" AND run.status IN ('ok','skipped') AND {db.live_run()} ORDER BY o.sensed_at",
         (m["id"],))
@@ -1642,7 +1699,7 @@ def reanalyse(con, job, payload):
     n = failures = 0
     for r in rows:
         db.progress(con, job, n + failures, len(rows),
-                    f"Re-scoring history ({n + failures + 1} of {len(rows)})")
+                    f"Image of {r['sensed_at'][:10]}")
         used = json.loads(r["summary_json"] or "{}").get("baseline_artifact_id")
         try:
             run_scene(con, None, {

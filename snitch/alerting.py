@@ -18,8 +18,10 @@ Everything is scoped to one methodology: two of them measure different quantitie
 different scales, and pooling them would make every comparison below meaningless."""
 from __future__ import annotations
 import json
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from typing import Callable, Iterable
 
 import numpy as np
@@ -118,7 +120,13 @@ def widen(mask: np.ndarray, pixels: int = EDGE_PX) -> np.ndarray:
     from scipy.ndimage import binary_dilation
     if not mask.any():
         return mask
-    return binary_dilation(mask, structure=np.ones((3, 3), bool), iterations=pixels)
+    # Only around what is there: an event is a small spot on a large image.
+    box = tuple(slice(max(int(at[0]) - pixels, 0), int(at[-1]) + pixels + 1)
+                for at in (np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))))
+    out = np.zeros_like(mask)
+    out[box] = binary_dilation(mask[box], structure=np.ones((3, 3), bool),
+                               iterations=pixels)
+    return out
 
 
 def exit_level(threshold: float, ratio: float, polarity: str) -> float:
@@ -137,14 +145,14 @@ def history(con, methodology_id: int, before: str) -> list[dict]:
     again, the next one would look ordinary beside it."""
     out = []
     for r in con.execute(
-            "SELECT summary_json FROM run WHERE methodology_id=? AND status='ok'"
-            f" AND sensed_at<? AND {db.live_run()}", (methodology_id, before)):
+            "SELECT sensed_at, summary_json FROM run WHERE methodology_id=? AND"
+            f" status='ok' AND sensed_at<? AND {db.live_run()}", (methodology_id, before)):
         s = json.loads(r["summary_json"] or "{}")
         # Results from before patch scores existed hold a single-pixel extreme, which is
         # not comparable with a patch.
         score = s.get("score_new", s.get("score_patch"))
         if score is not None:
-            out.append({"score": score,
+            out.append({"at": r["sensed_at"], "score": score,
                         "area_m2": s.get("new_area_m2", s.get("changed_area_m2")) or 0.0})
     return out
 
@@ -183,6 +191,11 @@ class Event:
     severity: str
     severity_basis: str
     opened_at: str
+
+    @cached_property
+    def near(self) -> np.ndarray:
+        """Its ground, and the edge around it that flickers from date to date."""
+        return widen(self.ground)
 
 
 @dataclass
@@ -236,7 +249,8 @@ def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
                 settled |= shown
         if not ground.any():
             continue
-        worst = max(rows, key=lambda a: LEVELS.get(a["severity"], 0))
+        # The latest of the worst: its explanation speaks of the change as it is now.
+        worst = max(reversed(rows), key=lambda a: LEVELS.get(a["severity"], 0))
         out.append(Event(
             id=incident_id, ground=ground, settled=settled,
             opened_at=rows[0]["opened_at"],
@@ -314,13 +328,13 @@ def _own(labels: np.ndarray, n: int, events: list[Event], near: list[np.ndarray]
     return owner
 
 
-def judge(con, methodology_id: int, sensed_at: str, *, power: np.ndarray,
-          level: float, exit_at: float, smallest: int, crs: str, transform,
-          needed: int, aoi_area_m2: float, past: list[dict], polarity: str,
+def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: float,
+          exit_at: float, smallest: int, transform, needed: int, aoi_area_m2: float,
+          past: list[dict], polarity: str,
           confirms: Callable[[np.ndarray], bool | None] = lambda mask: None,
-          before: Iterable[np.ndarray] = (), after: Iterable[np.ndarray] = (),
-          late: bool = False) -> list[Sighting]:
-    """Compare one scored date with the open events (rules 1 to 4 and 6). Reads only.
+          before: Iterable[np.ndarray] = (), after: Iterable[np.ndarray] = ()
+          ) -> list[Sighting]:
+    """Compare one scored date with the open events (rules 1 to 4 and 6). Stores nothing.
 
     ``power``, ``level`` and ``exit_at`` run upwards towards more change; see
     :func:`strength`. So do ``before`` and ``after``, the scores of the neighbouring dates,
@@ -328,11 +342,10 @@ def judge(con, methodology_id: int, sensed_at: str, *, power: np.ndarray,
     ``confirms`` lets a method decide confirmation by its own published rule for a given
     footprint; None leaves it to counting dates."""
     px = geo.pixel_area_m2(transform)
-    events = open_events(con, methodology_id, sensed_at, crs, transform, power.shape, late)
     labels, sizes = patches(power >= level, smallest)
     n = len(sizes)
     faint = patches(power >= exit_at, smallest)[0] > 0 if events else None
-    near = [widen(e.ground) for e in events]
+    near = [e.near for e in events]
     owner = _own(labels, n, events, near, max(1, round(PLACE_M / px ** 0.5)))
     of_pixel = owner[labels]
     dates = np.zeros(power.shape, "int16")
@@ -394,11 +407,11 @@ def _news(s: Sighting, firm: np.ndarray, reported: np.ndarray | None, smallest: 
         if grew:
             s.reasons.append("grew")
         s.confidence = "confirmed"
-    if LEVELS[s.severity] > LEVELS.get(event.severity, 0):
-        if s.severity == "high":
-            s.reasons.append("stronger")
-    else:                                   # an event keeps the worst it has been
+    was = LEVELS.get(event.severity, 0)
+    if LEVELS[s.severity] < was:            # an event keeps the worst it has been
         s.severity, s.severity_basis = event.severity, event.severity_basis
+    elif LEVELS[s.severity] > was and s.severity == "high":
+        s.reasons.append("stronger")
 
 
 def _not_seen(event: Event, near: np.ndarray, kept: np.ndarray, faint: np.ndarray,
@@ -410,6 +423,64 @@ def _not_seen(event: Event, near: np.ndarray, kept: np.ndarray, faint: np.ndarra
         return Sighting("faint", event, areas=[float((faint & near).sum()) * px])
     visible = float(np.isfinite(power[event.ground]).mean())
     return Sighting("hidden" if visible < MIN_VISIBLE else "gone", event)
+
+
+def _over(sensed_at: str, last: str | None, gone: int, confirmed: bool,
+          needed: int) -> bool:
+    """Has the ground of an event looked normal for long enough? ``gone`` is on how many
+    dates in a row.
+
+    One that was never confirmed has less to lose: as many normal dates in a row as it
+    would have taken to confirm it, and it was nothing, or it is over."""
+    days = float(config.get("alerts.cooldown_days", 45))
+    return bool(last) and _dt(sensed_at) - _dt(last) >= timedelta(days=days) or (
+        not confirmed and gone >= max(2, needed))
+
+
+@dataclass
+class Rehearsed:
+    """An event as it would have been."""
+    event: Event
+    last: str
+    #: The dates on which there would have been something to tell.
+    told: list[str] = field(default_factory=list)
+    gone: int = 0
+
+
+def rehearse(dates: Iterable[tuple[str, dict]], past: list[dict], *, needed: int,
+             **rules) -> list[Rehearsed]:
+    """What would have been reported on these dates, oldest first: the same rules played
+    over scores that exist already, with nothing stored and nobody told. ``dates`` pairs
+    each date with what :func:`judge` has to know about it."""
+    found: list[Rehearsed] = []
+    going: dict[int, Rehearsed] = {}
+    before: deque = deque(maxlen=needed + 5)
+    for at, date in dates:
+        for s in judge([r.event for r in going.values()], at, before=before, needed=needed,
+                       past=[h for h in past if h["at"] < at], **date, **rules):
+            if s.event is None:
+                blank = np.zeros_like(s.mask)
+                r = Rehearsed(Event(len(found), blank, blank, s.confidence, s.severity,
+                                    s.severity_basis, opened_at=at), last=at)
+                found.append(r)
+                going[r.event.id] = r
+            else:
+                r = going[s.event.id]
+            if s.reasons:
+                e, firm = r.event, s.confidence == "confirmed"
+                r.told.append(at)
+                r.event = replace(
+                    e, ground=e.ground | s.mask, settled=e.settled | s.mask if firm else
+                    e.settled, confidence="confirmed" if firm else e.confidence,
+                    severity=s.severity, severity_basis=s.severity_basis)
+            if s.state in ("seen", "faint"):
+                r.last, r.gone = at, 0
+            elif s.state == "gone":
+                r.gone += 1
+                if _over(at, r.last, r.gone, r.event.confidence == "confirmed", needed):
+                    del going[r.event.id]
+        before.appendleft(date["power"])
+    return found
 
 
 def quiet_reason(sightings: list[Sighting], any_crossing: bool) -> str | None:
@@ -535,10 +606,7 @@ def _inherit(con, incident_id: int, methodology_id: int, geometry: dict,
 def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
            polarity: str, needed: int = 1) -> None:
     """Note what this date showed at the event's place, and close the event if its ground
-    has now looked normal for long enough.
-
-    One that was never confirmed has less to lose: as many normal dates in a row as it
-    would have taken to confirm it, and it was nothing, or it is over."""
+    has now looked normal for long enough."""
     con.execute("INSERT OR REPLACE INTO sighting(incident_id,run_id,state,area_m2,score)"
                 " VALUES (?,?,?,?,?)", (incident_id, run_id, s.state, s.area_m2, s.score))
     if s.state == "seen" and s.score is not None:
@@ -548,12 +616,9 @@ def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
                     " opened_at=MIN(opened_at,?) WHERE id=?",
                     (s.score, s.area_m2, sensed_at, incident_id))
     elif s.state == "gone":
-        last = last_seen(con, incident_id)
-        days = float(config.get("alerts.cooldown_days", 45))
-        over = bool(last) and _dt(sensed_at) - _dt(last) >= timedelta(days=days)
-        if not over and s.event.confidence != "confirmed":
-            over = _gone_in_a_row(con, incident_id, sensed_at) >= max(2, needed)
-        if over:
+        if _over(sensed_at, last_seen(con, incident_id),
+                 _gone_in_a_row(con, incident_id, sensed_at),
+                 s.event.confidence == "confirmed", needed):
             con.execute("UPDATE incident SET state='closed', closed_at=? WHERE id=?",
                         (sensed_at, incident_id))
 

@@ -70,22 +70,23 @@ def enabled() -> dict[str, dict]:
             if (settings.get(name) or {}).get("enabled")}
 
 
-def _need(cfg: dict, *keys: str) -> None:
-    missing = [k for k in keys if not cfg.get(k)]
+def _need(name: str, cfg: dict, *keys: str) -> None:
+    missing = [config.SETTINGS[f"notifications.{name}.{k}"].label for k in keys
+               if not cfg.get(k)]
     if missing:
-        raise ValueError(f"{' and '.join(missing)} not filled in")
+        raise ValueError(f"not filled in: {', '.join(missing)}")
 
 
 @channel("webhook")
 def _webhook(m: Message, cfg):
-    _need(cfg, "url")
+    _need("webhook", cfg, "url")
     httpx.post(cfg["url"], json={"id": m.id, "title": m.title, **m.data, "url": m.url},
                timeout=20).raise_for_status()
 
 
 @channel("slack")
 def _slack(m: Message, cfg):
-    _need(cfg, "webhook_url")
+    _need("slack", cfg, "webhook_url")
     # Slack reads <, > and & as markup, and place names may hold any of them.
     text = f"*{m.title}*\n{m.text}"
     for char, code in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):
@@ -96,7 +97,7 @@ def _slack(m: Message, cfg):
 
 @channel("matrix")
 def _matrix(m: Message, cfg):
-    _need(cfg, "homeserver", "room_id")
+    _need("matrix", cfg, "homeserver", "room_id")
     name = cfg.get("token_env") or "MATRIX_TOKEN"
     if not os.environ.get(name):
         raise ValueError(f"the environment variable {name} is not set")
@@ -111,7 +112,7 @@ def _matrix(m: Message, cfg):
 
 @channel("email")
 def _email(m: Message, cfg):
-    _need(cfg, "to", "from", "smtp_host")
+    _need("email", cfg, "to", "from", "smtp_host")
     msg = EmailMessage()
     msg["Subject"] = f"[Snitch] {' '.join(m.title.split())}"
     msg["From"], msg["To"] = cfg["from"], ", ".join(cfg["to"])

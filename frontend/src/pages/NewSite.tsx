@@ -167,15 +167,18 @@ function Seen({ area, supply, asking, optical }: {
       <p><strong>{km2(area.area_km2)}</strong>{area.slow
         && ". That is large: learning and looking back will take hours."}</p>
       {asking && <Loading what="Asking the archives how often this place is seen" />}
-      {o && <p>Photographs: about {plural(o.images_per_year, "image")} a year,{" "}
-        {o.clear_per_year} of them mostly free of cloud.</p>}
+      {o && <p>Photographs: {o.images_per_year
+        ? <>about {plural(o.images_per_year, "image")} a year, {o.clear_per_year} of them mostly free
+            of cloud.</>
+        : "none. The satellite does not cover this place, so methods that need clear sky will not work here."
+      }</p>}
       {r && <p>Radar: {r.orbits.length
         ? `${plural(r.orbits[0].images_per_90_days, "image")} in the last 90 days from the best orbit.`
         : "no image in the last 90 days. Radar methods will not work here."}</p>}
       {supply && Object.entries(supply.errors).map(([what, why]) => (
         <p key={what} className="dim">{what === "radar" ? "Radar" : "Photographs"}: the archive did
           not answer ({why}). You can go on.</p>))}
-      {o && optical && o.clear_per_year < 15 && (
+      {o && optical && o.images_per_year > 0 && o.clear_per_year < 15 && (
         <Notice tone="warn" title="Clouds will often hide this place">
           <p>A change may only be seen weeks later. Methods marked “Sees through cloud” work here
             all year.</p></Notice>)}

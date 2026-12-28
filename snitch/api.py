@@ -742,6 +742,28 @@ def _rescore(c, p, m, params: dict) -> int:
                                        "params": params}, p["id"])
 
 
+class RehearseIn(BaseModel):
+    params: dict = Field(default_factory=dict)
+
+
+@app.post(f"{V1}/projects/{{uuid}}/methodologies/{{methodology_id}}/rehearse")
+def rehearse(uuid: str, methodology_id: int, body: RehearseIn, c=Depends(con)):
+    """How many events other settings would have reported on the images scored so far, beside
+    the current ones. The alert rules run over the stored scores; nothing is written and
+    nobody is told."""
+    from . import pipeline
+    p = _project(c, uuid)
+    m = _methodology(c, p, methodology_id)
+    recipe, now = RECIPES[m["recipe_id"]], json.loads(m["params_json"])
+    given = _asked(recipes.check, recipe, body.params, p["aoi_area_km2"] * 1e6)
+    changed = {k: v for k, v in given.items() if now.get(k) != v}
+    rules = {k: v for k, v in changed.items() if k in pipeline.RULES}
+    out = pipeline.rehearse(c, p, m, now, *([{**now, **rules}] if rules else []))
+    results = out.pop("results")
+    return {**out, "now": results[0], "then": results[-1], "not_shown": [
+        s["label"] for s in recipes.settings(recipe) if s["key"] in changed.keys() - rules]}
+
+
 @app.delete(f"{V1}/projects/{{uuid}}/methodologies/{{methodology_id}}", status_code=204)
 def remove_methodology(uuid: str, methodology_id: int, c=Depends(con)):
     p = _project(c, uuid)

@@ -198,7 +198,6 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
             "area": s.get("changed_area_m2") if ok else None,
             "new_area": s.get("new_area_m2") if ok else None,
             "score": s.get("score_patch", s.get("score_headline")),
-            "score_new": s.get("score_new", s.get("score_patch")),
             "threshold": s.get("threshold"), "reason": s.get("no_alert_reason"),
             "reason_text": s.get("no_alert_reason_text"), "picture": r["picture"],
             "alert": alerts[0] if alerts else None, "alerts": alerts,

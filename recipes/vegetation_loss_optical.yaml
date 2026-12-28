@@ -1,5 +1,5 @@
 id: vegetation_loss_optical
-version: "1.0"
+version: "1.1"
 display_name: "Vegetation loss or land clearing"
 plain_question: "Has vegetation been cleared or damaged here?"
 sensor: S2

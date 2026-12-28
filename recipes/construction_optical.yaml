@@ -1,5 +1,5 @@
 id: construction_optical
-version: "1.0"
+version: "2.0"
 display_name: "Construction and built-up expansion"
 plain_question: "Is something being built here?"
 sensor: S2
@@ -12,27 +12,28 @@ indices: [NDBI, brightness]
 mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
-  strategy: robust_median
+  strategy: seasonal_curve
   min_years: 1
   min_observations: 12
 defaults:
   cloudscore_threshold: 0.60
   s2cloudless_threshold: 0.40
-  threshold: 2.5
-  optical_z_threshold: 2.5
-  radar_z_threshold: 2.5
-  radar_alpha: 0.01
+  threshold: 3.0
+  optical_z_threshold: 3.0
+  radar_z_threshold: 3.0
   enl: 4.4
-  min_mapping_unit_m2: 1000
+  min_mapping_unit_m2: 2500
   consecutive_confirmations: 3
   exit_ratio: 0.7
+upgrade:
+  note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
+  reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
 default_provenance:
   cloudscore_threshold: literature
   s2cloudless_threshold: literature
   threshold: heuristic
   optical_z_threshold: heuristic
   radar_z_threshold: heuristic
-  radar_alpha: statistical
   enl: literature
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic
@@ -40,7 +41,7 @@ default_provenance:
 reference:
   citation: "Zha, Y., Gao, J. & Ni, S. (2003). Use of normalized difference built-up index in automatically mapping urban areas. International Journal of Remote Sensing 24(3), 583-594."
   url: "https://doi.org/10.1080/01431160304987"
-  note: "Optical NDBI/brightness and same-orbit VV evidence are scored independently. Agreement confirms immediately; one stream requires three observations."
+  note: "The built-up index with visible brightness, and same-orbit radar, are scored independently. Agreement confirms immediately; one stream requires three observations."
 limitations:
   - "At 10 m, Sentinel data cannot reliably detect individual buildings."
   - "This detects site-scale activity such as clearing, foundation work, hardstanding, and large structures."

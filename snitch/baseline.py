@@ -78,23 +78,49 @@ class Stack:
         planes = {b: self._unpack(self._open(b)[:, rows]) for b in only or self._files}
         return [(self.days[i], {b: v[i] for b, v in planes.items()}) for i in self.order()]
 
+    def sample(self, block: int = 5, most: int = 40_000) -> list[tuple[float, dict]]:
+        """Every scene in coarse, as the means of blocks of pixels: enough to judge scenes
+        as a whole. Blocks and not single pixels, which are mostly noise in a radar image. On
+        a large site only every n-th block is used."""
+        rows, cols = (max(1, n // block) for n in self.shape)
+        high, wide = min(block, self.shape[0]), min(block, self.shape[1])
+        step = max(1, int(np.ceil(np.sqrt(rows * cols / most))))
+        out = []
+        for i in self.order():
+            coarse = {}
+            for band, plane in self.scene(i).items():
+                blocks = plane[:rows * high, :cols * wide].reshape(rows, high, cols, wide)
+                blocks = blocks[::step, :, ::step]
+                seen = np.isfinite(blocks)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    coarse[band] = (np.where(seen, blocks, 0).sum(axis=(1, 3))
+                                    / seen.sum(axis=(1, 3))).astype("float32")
+            out.append((self.days[i], coarse))
+        return out
+
     def close(self) -> None:
         for f in self._files.values():
             f.close()
 
 
-def fit(fitter, stack: Stack, budget: int = 128 << 20, by_pixel: bool = True,
-        only=None) -> dict:
+def fit(fitter, stack: Stack, budget: int = 128 << 20, only=None, reach: int = 0) -> dict:
     """Run ``fitter(scenes)`` over the stack, a strip of rows at a time.
 
-    Almost every method learns each pixel on its own, so strips give the same answer as the
-    whole. One that looks at a scene as a whole must say so with ``by_pixel=False``.
+    Methods learn each pixel on its own, so strips give the same answer as the whole. One
+    that also looks at the surroundings says how many pixels far with ``reach``, and one that
+    needs something about whole scenes takes it from ``stack.sample()`` beforehand.
     ``only`` names the bands it needs, if not all."""
     height, width = stack.shape
     row_bytes = len(stack) * width * 4 * len(only or stack._files)
-    step = max(1, budget // row_bytes) if by_pixel else height
-    parts = [fitter(stack.read(slice(top, top + step), only))
-             for top in range(0, height, step)]
+    step = max(1, budget // row_bytes)
+    parts = []
+    for top in range(0, height, step):
+        above = min(reach, top)
+        part = fitter(stack.read(slice(top - above, top + step + reach), only))
+        rows = slice(above, above + step)
+        for group in ("coef", "sigma"):
+            part[group] = {name: plane[..., rows, :] for name, plane in part[group].items()}
+        parts.append(part)
     out = parts[0]
     for group in ("coef", "sigma"):
         out[group] = {name: np.concatenate([p[group][name] for p in parts], axis=-2)

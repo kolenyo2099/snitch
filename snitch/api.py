@@ -1072,7 +1072,7 @@ def health(c=Depends(con), check_adapters: bool = False):
             "adapters": ad,
             "credentials": config.credential_status(),
             "gee": {"configured": gee.configured(), **gee.quota(c)},
-            "storage": {**artifacts.usage(),
+            "storage": {**artifacts.usage(c),
                         "gc_enabled": bool(config.get("storage.gc_enabled", False))},
             "projects": c.execute(
                 "SELECT COUNT(*) n FROM project WHERE status='active'").fetchone()["n"]}

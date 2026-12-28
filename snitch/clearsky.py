@@ -20,6 +20,9 @@ from typing import Callable, Iterable
 
 import numpy as np
 
+from . import seasons
+from .seasons import MIN_DATES
+
 #: Which recorded band plays which part. The first one present is used.
 BANDS = {"blue": ("B02",), "red": ("B04",), "nir": ("B08", "B8A"), "swir": ("B11", "B12")}
 
@@ -38,8 +41,6 @@ CLEAR_DAY = 0.5
 SHADE = 0.65
 #: Clouds that cast a shadow worth finding are below this height.
 CLOUD_TOP_M = 5000
-#: Fewer clear dates than this say nothing about what is normal.
-MIN_DATES = 5
 
 
 def planes(data: dict) -> dict | None:
@@ -53,36 +54,10 @@ def planes(data: dict) -> dict | None:
     return out
 
 
-def _season(days) -> np.ndarray:
-    turn = 2 * np.pi * np.asarray(days, "float64") / 365.25
-    return np.stack([np.ones_like(turn), np.cos(turn), np.sin(turn)], axis=1)
-
-
-def _quantile(values: np.ndarray, q: float) -> np.ndarray:
-    """Along the dates, ignoring gaps. NumPy's own version does this one pixel at a time."""
-    ordered = np.sort(values, axis=0)               # gaps go last
-    count = np.isfinite(values).sum(axis=0)
-    at = np.clip(np.round(q * (count - 1)).astype(int), 0, None)
-    return np.take_along_axis(ordered, at[None], axis=0)[0]
-
-
-def _curves(X: np.ndarray, series: list[np.ndarray], keep: np.ndarray) -> np.ndarray:
-    """One seasonal curve per pixel and series, over the dates in ``keep``: coefficients as
-    (series, terms, pixels)."""
-    terms, used = X.shape[1], keep.astype("float32")
-    squares = np.einsum("ti,tj->ijt", X, X).reshape(terms * terms, -1).astype("float32")
-    left = (squares @ used).T.reshape(-1, terms, terms)
-    # The seasonal terms stay near zero unless enough dates speak for them: a site only ever
-    # seen in summer says nothing about its winter.
-    left = left + np.diag([1e-6, 0.5, 0.5]).astype("float32")
-    right = np.stack([X.T.astype("float32") @ np.where(keep, y, 0) for y in series], -1)
-    return np.linalg.solve(left, right.transpose(1, 0, 2)).transpose(2, 1, 0)
-
-
 def fit(scenes: list[tuple[float, dict]]) -> dict:
     """Learn the normal look of every pixel. ``scenes`` are unmasked; their band ``hidden``
     says where a classifier saw cloud. Works on any strip of rows."""
-    X = _season([d for d, _ in scenes])
+    X = seasons.basis([d for d, _ in scenes])
     parts = [planes(data) for _, data in scenes]
     shape = parts[0]["blue"].shape
     dates = len(scenes)
@@ -95,16 +70,16 @@ def fit(scenes: list[tuple[float, dict]]) -> dict:
     seen = np.isfinite(blue) & np.isfinite(red) & np.isfinite(nir) & np.isfinite(swir) \
         & ~hidden
     keep = seen & np.nan_to_num(
-        blue <= _quantile(np.where(seen, blue, np.nan), 0.6) + RISE, nan=False)
+        blue <= seasons.quantile(np.where(seen, blue, np.nan), 0.6) + RISE, nan=False)
     at = X.astype("float32")
     for _ in range(4):
-        curves = _curves(X, [blue, red], keep)
+        curves = seasons.curves(X, [blue, red], keep)
         with np.errstate(invalid="ignore"):
             rise, reddening = blue - at @ curves[0], red - at @ curves[1]
             cloudy = (rise > RISE * 2 / 3) & (reddening < REDDENING * rise)
             keep = seen & ~cloudy & (rise > -0.04)
-    spread = 1.4826 * _quantile(np.where(keep, np.abs(rise), np.nan), 0.5)
-    curves = np.concatenate([curves, _curves(X, [nir, swir], keep)])
+    spread = 1.4826 * seasons.quantile(np.where(keep, np.abs(rise), np.nan), 0.5)
+    curves = np.concatenate([curves, seasons.curves(X, [nir, swir], keep)])
     unknown = keep.sum(axis=0) < MIN_DATES
     curves[..., unknown], spread[unknown] = np.nan, np.nan
     return {"coef": {k: curves[i].reshape(-1, *shape).astype("float32")
@@ -114,8 +89,7 @@ def fit(scenes: list[tuple[float, dict]]) -> dict:
 
 def normal(sky: dict, day: float) -> dict:
     """The look to expect on a given day, with ``spread``: how much blue varies here."""
-    x = _season([day])[0].astype("float32")
-    return {**{k: np.einsum("i,ihw->hw", x, v) for k, v in sky["coef"].items()},
+    return {**{k: seasons.expected(v, day) for k, v in sky["coef"].items()},
             "spread": sky["sigma"]["blue"]}
 
 
@@ -139,6 +113,7 @@ def _unchanged(seen: dict, usual: dict, earlier: Iterable[dict]) -> np.ndarray:
     """Ground that has changed since the baseline, and already looked like this on an
     earlier image. Smoke that lingers for a week is not that: it leaves the infrared as it
     was, and the ground underneath with it."""
+    from scipy.ndimage import binary_propagation
     changed = ~_near(seen["swir"], usual["swir"], 0.04) | ~_near(seen["nir"], usual["nir"],
                                                                  0.06)
     out = np.zeros(changed.shape, bool)
@@ -147,7 +122,9 @@ def _unchanged(seen: dict, usual: dict, earlier: Iterable[dict]) -> np.ndarray:
         for part in ("blue", "red", "swir"):
             same &= _near(seen[part], look[part],
                           np.maximum(0.02, 0.15 * np.abs(look[part])))
-        out |= _mostly(same)
+        # From where most of the surroundings agree, out to the edge of what agrees: a rim
+        # left in doubt would hide a small building for good.
+        out |= binary_propagation(_mostly(same) & same, mask=same) | _mostly(same)
     return out
 
 

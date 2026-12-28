@@ -1,43 +1,39 @@
 id: general_change_optical
-version: "1.0"
-display_name: "General unsupervised change"
+version: "2.0"
+display_name: "General change"
 plain_question: "Has anything at all changed here?"
 sensor: S2
-detector: irmad_cva
+detector: seasonal_distance
 resolution_m: 10
 bands: [B02, B03, B04, B08, B11, B12, SCL]
 indices: [NDVI, NBR]
 mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
-  strategy: robust_median
-  min_years: 1
-  min_observations: 2
+  strategy: seasonal_curve
+  min_years: 2            # after one year, an ordinary dry month looked like a change
+  min_observations: 12
 defaults:
   cloudscore_threshold: 0.60
   s2cloudless_threshold: 0.40
-  threshold: 0.05
-  max_iterations: 50
-  convergence: 0.001
-  same_season_window_days: 45
-  min_mapping_unit_m2: 1000
-  consecutive_confirmations: 1
-  exit_ratio: 1.0
+  threshold: 3.0
+  min_mapping_unit_m2: 2500
+  consecutive_confirmations: 2
+  exit_ratio: 0.7
+upgrade:
+  note: "Every image is now compared with what this ground looks like at that time of year. Comparing two dates, as before, marked most of the site as changed on every image."
+  reset: [threshold, min_mapping_unit_m2, consecutive_confirmations, exit_ratio]
 default_provenance:
   cloudscore_threshold: literature
   s2cloudless_threshold: literature
-  threshold: statistical
-  max_iterations: literature
-  convergence: heuristic
-  same_season_window_days: heuristic
+  threshold: heuristic
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic
-  exit_ratio: statistical
+  exit_ratio: heuristic
 reference:
-  citation: "Nielsen, A.A. (2007). The regularized iteratively reweighted MAD method for change detection. IEEE Transactions on Image Processing 16(2), 463-478."
-  url: "https://doi.org/10.1109/TIP.2006.888195"
-  note: "The local path iterates regularised IR-MAD to convergence or 50 iterations and reports CVA direction in NDVI/NBR space."
+  citation: "Zhu, Z., Zhang, J., Yang, Z., Aljaddani, A.H., Cohen, W.B., Qiu, S. & Zhou, C. (2020). Continuous monitoring of land disturbance based on Landsat time series. Remote Sensing of Environment 238, 111116."
+  url: "https://doi.org/10.1016/j.rse.2019.03.009"
+  note: "Six bands are compared with a seasonal curve for each pixel, each in units of its own normal spread, and combined. A single band cannot raise an alert by itself, and neither can a shadow, which darkens all bands alike."
 limitations:
-  - "This is bitemporal and has no inherent notion of seasonality. Phenology can look like change."
-  - "Season matching narrows the comparison to the same calendar month; it constrains the baseline reference, not which scenes are admitted. The all-season fallback and any explicit override are recorded on every run."
-  - "Use a specific recipe whenever you know what kind of change matters."
+  - "It says that something changed, not what. Use a specific method whenever you know what kind of change matters."
+  - "An unusually wet or dry season is a change too, and shows up in fields and grassland."

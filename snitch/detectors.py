@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-YEAR = 365.25
+from . import seasons
+
+YEAR = seasons.YEAR
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,8 @@ class HarmonicResidual:
             coef = _least_squares(X, np.where(good, Yf, 0.0), good).astype("float32")
             resid = Yf - X @ coef
             resid[~good] = np.nan
-            mad = np.nanmedian(np.abs(resid - np.nanmedian(resid, 0)), 0)
+            with _quiet():
+                mad = np.nanmedian(np.abs(resid - np.nanmedian(resid, 0)), 0)
             sigma = np.where(np.isfinite(mad) & (mad > 0), 1.4826 * mad, np.nan)
             out["coef"][name] = coef.reshape((X.shape[1], ny, nx))
             out["sigma"][name] = sigma.reshape(ny, nx).astype("float32")
@@ -155,10 +158,13 @@ class HarmonicResidual:
 
 # --- radar detectors -------------------------------------------------------
 #
-# Both take **linear gamma0 power** as loaded by the RTC adapter. Neither speckle
-# filters: the ratio detector gains little from it once an MMU is applied, and the
-# Wishart test is invalid on filtered data because filtering destroys the very
-# per-pixel statistics the likelihood ratio is built on (spec §8, R7 limitations).
+# All take **linear gamma0 power** as loaded by the RTC adapter. The Wishart test must see it
+# unfiltered, because filtering destroys the per-pixel statistics that the likelihood ratio
+# is built on (spec §8, R7 limitations). The flood method averages over 50 m, as published.
+
+#: Frozen, dry or soaked ground shifts the return of a whole scene by up to about this many
+#: decibels. More than that is not weather.
+WEATHER_DB = 4.0
 
 
 @contextmanager
@@ -175,23 +181,50 @@ def _pols(params: dict, default: str) -> tuple[str, ...]:
     return tuple(x.strip().upper() for x in (p if isinstance(p, list) else [p]))
 
 
-def _median_baseline(stack, pols) -> dict:
-    """Per-pixel temporal median of linear power. Median, not mean, because a single
-    flooded or wind-roughened date in the reference window must not move the
-    reference it is later compared against."""
-    out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-           "coef": {}, "sigma": {}}
-    for pol in pols:
-        Y = np.stack([d[pol] for _, d in stack])
-        with _quiet():
-            out["coef"][pol] = np.nanmedian(Y, axis=0)[None].astype("float32")
-            out["sigma"][pol] = np.nanstd(Y, axis=0).astype("float32")
-    return out
-
-
 def _db(x):
     with np.errstate(invalid="ignore", divide="ignore"):
         return 10.0 * np.log10(np.where(np.asarray(x) > 0, x, np.nan))
+
+
+def _shifts(sample, pols) -> dict[str, np.ndarray]:
+    """How far each whole scene lies above or below the usual, in decibels. ``sample`` is a
+    coarse copy of every scene, so this also works for sites read in strips."""
+    out = {}
+    for pol in pols:
+        y = np.stack([_db(d[pol]) for _, d in sample])
+        with _quiet():
+            off = np.nanmedian((y - np.nanmedian(y, axis=0)).reshape(len(y), -1), axis=1)
+        out[pol] = np.clip(np.nan_to_num(off), -WEATHER_DB, WEATHER_DB)
+    return out
+
+
+def _shift(now_db: np.ndarray, usual_db: np.ndarray) -> float:
+    """The same for one new scene, both averaged over their surroundings. Between single
+    pixels the noise is as wide as the changes, and a flood over a third of the site would
+    pull the median along and hide part of itself."""
+    off = now_db - usual_db
+    off = off[np.isfinite(off)]
+    return float(np.clip(np.median(off), -WEATHER_DB, WEATHER_DB)) if off.size else 0.0
+
+
+def _average(power: np.ndarray, radius: int) -> np.ndarray:
+    """Mean over a disc of so many pixels, leaving gaps out and leaving them gaps."""
+    from scipy.ndimage import convolve1d
+    seen = np.isfinite(power)
+    filled = np.where(seen, power, 0.0).astype("float32")
+    r = np.arange(-radius, radius + 1)
+    total, count = np.zeros_like(filled), np.zeros_like(filled)
+    # A disc is a stack of rows, and a row is a running mean.
+    for dy in r:
+        half = int(np.sqrt(radius ** 2 - dy ** 2))
+        line = np.ones(2 * half + 1, "float32")
+        down = np.zeros(2 * radius + 1, "float32")
+        down[radius + dy] = 1.0
+        for field_, into in ((filled, total), (seen.astype("float32"), count)):
+            into += convolve1d(convolve1d(field_, line, axis=1, mode="constant"),
+                               down, axis=0, mode="constant")
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(seen, total / count, np.nan).astype("float32")
 
 
 def _otsu(values: np.ndarray, bins: int = 256) -> float | None:
@@ -214,68 +247,29 @@ def _otsu(values: np.ndarray, bins: int = 256) -> float | None:
     return float(centres[int(np.argmax(between))])
 
 
-def _otsu_bimodal(values: np.ndarray) -> float | None:
-    """Return an Otsu cut only when it separates two materially distinct groups."""
-    t = _otsu(values)
-    v = values[np.isfinite(values)]
-    if t is None:
-        return None
-    left, right = v[v <= t], v[v > t]
-    if min(left.size, right.size) < max(16, int(0.02 * v.size)):
-        return None
-    separation = float(right.mean() - left.mean())
-    within = float(np.sqrt((left.var() + right.var()) / 2.0))
-    return t if separation > max(3.0 * within, 0.05) else None
-
-
-def _robust_baseline(stack, variables: dict[str, callable]) -> dict:
-    """Store a per-pixel median and MAD scale for each derived variable."""
-    out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-           "coef": {}, "sigma": {}}
-    for name, fn in variables.items():
-        Y = np.stack([fn(d) for _, d in stack])
-        with _quiet():
-            med = np.nanmedian(Y, axis=0)
-            mad = np.nanmedian(np.abs(Y - med), axis=0)
-        out["coef"][name] = med[None].astype("float32")
-        out["sigma"][name] = np.where(mad > 1e-6, 1.4826 * mad, np.nan).astype(
-            "float32")
+def _seasonal_normal(stack, quantities: dict[str, callable]) -> dict:
+    """What each quantity normally is on every day of the year, pixel by pixel, and how far
+    clear dates stray from it."""
+    days = [day for day, _ in stack]
+    out = {"harmonics": 0, "n_obs": len(stack), "day0": days[0], "coef": {}, "sigma": {}}
+    for name, of in quantities.items():
+        out["coef"][name], out["sigma"][name] = seasons.learn(
+            days, np.stack([of(data) for _, data in stack]))
     return out
 
 
-def _seasonal_baseline(stack, variables: dict[str, callable]) -> dict:
-    """Twelve monthly robust medians plus an all-season fallback plane."""
-    out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-           "coef": {}, "sigma": {}}
-    month_ids = np.array([int((day % YEAR) // (YEAR / 12)) for day, _ in stack])
-    shape = next(v.shape for k, v in stack[0][1].items() if not k.startswith("_"))
-    counts = np.bincount(month_ids, minlength=12).astype("float32")
-    out["coef"]["_SEASON_COUNT"] = np.stack(
-        [np.full(shape, n, "float32") for n in counts])
-    out["sigma"]["_SEASON_COUNT"] = np.zeros(shape, "float32")
-    for name, fn in variables.items():
-        Y = np.stack([fn(data) for _, data in stack])
-        with _quiet():
-            global_med = np.nanmedian(Y, axis=0)
-            mad = np.nanmedian(np.abs(Y - global_med), axis=0)
-        planes = []
-        for month in range(12):
-            selected = Y[month_ids == month]
-            with _quiet():
-                planes.append(np.nanmedian(selected, axis=0)
-                              if len(selected) else global_med)
-        planes.extend([global_med, Y[-1]])  # all-season fallback, then latest clear
-        out["coef"][name] = np.stack(planes).astype("float32")
-        out["sigma"][name] = np.where(mad > 1e-6, 1.4826 * mad, np.nan).astype(
-            "float32")
-    return out
+def _odds(value, usual, spread, least: float):
+    """Distance from normal, in normal spreads. ``least`` keeps ground that hardly varied
+    from turning the noise of one image into an event."""
+    with np.errstate(invalid="ignore"):
+        return (value - usual) / np.maximum(spread, least)
 
 
-def _season_plane(baseline: dict, day: float, allow_mismatch: bool = False):
-    month = int((day % YEAR) // (YEAR / 12))
-    counts = baseline["coef"].get("_SEASON_COUNT")
-    available = counts is not None and float(counts[month, 0, 0]) > 0
-    return (12 if allow_mismatch or not available else month), month, available
+def _too_short(baseline: dict, spec: DetectorSpec) -> list[str]:
+    if baseline["n_obs"] >= spec.min_baseline_observations:
+        return []
+    return [f"BASELINE_TOO_SHORT: what is normal here was learned from {baseline['n_obs']} "
+            f"images; {spec.min_baseline_observations} are recommended."]
 
 
 def _gaussian_pdf(x, mean, sigma):
@@ -387,15 +381,19 @@ class RaddProbabilistic:
 
 
 class DNBR:
-    """Key & Benson scaled differenced Normalized Burn Ratio."""
+    """Key & Benson's scaled differenced Normalized Burn Ratio, kept to ground that also
+    looks burnt. The ratio alone cannot tell fire from a vineyard drying out in August, and
+    over water it means nothing at all."""
 
     spec = DetectorSpec(
-        id="dnbr", version="1.0", display_name="Burn extent and dNBR severity",
-        sensor="S2", required_bands=["B8A", "B12"], needs_baseline=True,
+        id="dnbr", version="2.0", display_name="Burn extent and dNBR severity",
+        sensor="S2", required_bands=["B03", "B8A", "B12"], needs_baseline=True,
         min_baseline_observations=6, score_units="scaled_dNBR",
         score_polarity="higher_is_more_change", default_threshold=100.0,
-        threshold_semantics=("Pre-fire minus post-fire NBR, multiplied by 1000. "
-                             "100 is the published low-severity boundary."),
+        threshold_semantics=("Usual minus current burn ratio, times 1000. 100 is the "
+                             "published boundary of low severity. Ground scores zero "
+                             "unless it also lost a fifth of its near-infrared and lies "
+                             "three times its normal spread below its seasonal normal."),
         reference={"citation": "Key & Benson (2006), FIREMON RMRS-GTR-164-CD.",
                    "url": "https://www.fs.usda.gov/research/treesearch/24066"},
         param_schema={"threshold": {"type": "number", "default": 100.0}},
@@ -405,133 +403,134 @@ class DNBR:
                (-100, 100, "unburned"), (100, 270, "low"),
                (270, 440, "moderate_low"), (440, 660, "moderate_high"),
                (660, np.inf, "high")]
+    #: Char swallows near-infrared; grass that only dries keeps most of it.
+    DARKENING = 0.20
+    SPREADS = 3.0
+    #: Unburnt ground drifts with the season. What it drifts by is taken off, up to the
+    #: range that Key & Benson call unburnt.
+    DRIFT = 100.0
 
     @staticmethod
     def _nbr(data):
         return index(data, "B8A", "B12")
 
     def fit_baseline(self, stack, params):
-        return _seasonal_baseline(stack, {"NBR": self._nbr})
+        return _seasonal_normal(stack, {"NBR": self._nbr, "NIR": lambda d: d["B8A"],
+                                        "GREEN": lambda d: d["B03"]})
 
     def alignment_pair(self, target, baseline):
-        return baseline["coef"]["NBR"][12], self._nbr(target)
+        return baseline["coef"]["NBR"][0], self._nbr(target)
 
     def score(self, day, target, baseline, params):
-        plane, month, available = _season_plane(baseline, day)
-        if not available:
-            plane = 13
-        dnbr = 1000.0 * (baseline["coef"]["NBR"][plane] - self._nbr(target))
+        usual = {k: seasons.expected(v, day) for k, v in baseline["coef"].items()}
+        dnbr = 1000.0 * (usual["NBR"] - self._nbr(target))
         valid = np.isfinite(dnbr)
+        with np.errstate(invalid="ignore"):
+            water = (target["B03"] > target["B8A"]) | (usual["GREEN"] > usual["NIR"])
+            kept = target["B8A"] / usual["NIR"]
+            unburnt = valid & ~water & (kept > 0.9)
+            drift = (float(np.clip(np.median(dnbr[unburnt]), 0, self.DRIFT))
+                     if unburnt.sum() >= 100 else 0.0)
+            dnbr = dnbr - drift
+            burnt = (valid & ~water & (kept < 1 - self.DARKENING)
+                     & (dnbr > 1000.0 * self.SPREADS * baseline["sigma"]["NBR"]))
+        score = np.where(burnt, dnbr, np.minimum(dnbr, 0.0))
         breaks = params.get("severity_breaks", [-250, -100, 100, 270, 440, 660])
         if len(breaks) != 6 or list(breaks) != sorted(breaks):
             raise ValueError("severity_breaks must contain six increasing numbers")
         names = [x[2] for x in self.CLASSES]
         edges = [-np.inf, *[float(x) for x in breaks], np.inf]
-        counts = {name: int(((dnbr >= lo) & (dnbr < hi) & valid).sum())
+        counts = {name: int(((score >= lo) & (score < hi) & valid).sum())
                   for lo, hi, name in zip(edges[:-1], edges[1:], names)}
-        notes = ([] if available else [
-            f"No baseline observation exists for seasonal month {month + 1}; "
-            "the most recent clear baseline observation was used instead."])
-        return DetectorResult(np.where(valid, dnbr, np.nan).astype("float32"), valid,
+        return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
                               {"nbr": float(np.nanmedian(-dnbr / 1000.0))
                                if valid.any() else 0.0},
                               {"severity_pixel_counts": counts,
                                "severity_breaks": [float(x) for x in breaks],
-                               "reference_season_month": month + 1,
-                               "seasonal_reference_available": available,
+                               "unburnt_drift": drift,
                                "baseline_n_obs": baseline["n_obs"],
-                               "_residuals": {"nbr": -dnbr / 1000.0}}, notes)
+                               "_residuals": {"nbr": -dnbr / 1000.0}},
+                              _too_short(baseline, self.spec))
 
 
 class MNDWIExtent:
-    """Season-matched optical water classification and extent change."""
-
-    #: The water cut comes from each scene's whole histogram.
-    fits_by_pixel = False
+    """Open water against what this ground normally is on this day of the year."""
 
     spec = DetectorSpec(
-        id="mndwi_extent", version="1.0", display_name="Seasonal water extent change",
+        id="mndwi_extent", version="2.0", display_name="Seasonal water extent change",
         sensor="S2", required_bands=["B03", "B08", "B11"], needs_baseline=True,
         min_baseline_observations=12, score_units="fraction",
         score_polarity="higher_is_more_change", default_threshold=0.10,
-        threshold_semantics=("Absolute water-area change divided by the seasonal "
-                             "baseline water area. 0.10 means a ten-percent change."),
+        threshold_semantics=("Water gained or lost, as a share of the water that is normal "
+                             "here on this day of the year. 0.10 means ten percent. Ground "
+                             "counts only if it is three times its normal spread away from "
+                             "its seasonal normal, so a shore that moves every month does "
+                             "not."),
         reference={"citation": "Xu (2006), IJRS 27(14), 3025-3033.",
                    "url": "https://doi.org/10.1080/01431160600589179"},
         param_schema={"threshold": {"type": "number", "default": 0.10},
-                      "fixed_mndwi_threshold": {"type": "number", "default": 0.0}},
+                      "water_index": {"type": "number", "default": 0.0}},
     )
+    SPREADS, LEAST = 3.0, 0.05
+    #: Water is dark in near-infrared. Snow and cloud share its index, but not that.
+    BRIGHT = 0.15
+    #: A dry pan has no usual area to take a share of. This many pixels stand in for it.
+    FEWEST = 25
 
-    @staticmethod
-    def _mndwi(data):
-        return index(data, "B03", "B11")
+    def _mndwi(self, data):
+        index_ = index(data, "B03", "B11")
+        with np.errstate(invalid="ignore"):
+            return np.where(data["B08"] < self.BRIGHT, index_, np.minimum(index_, -0.05))
 
     def fit_baseline(self, stack, params):
-        waters = []
-        for day, data in stack:
-            m = self._mndwi(data)
-            t = _otsu_bimodal(m)
-            # Cloud over a lake is "not seen", not "dry".
-            water = np.where(np.isfinite(m), m > (0.0 if t is None else t), np.nan)
-            waters.append((int((day % YEAR) // (YEAR / 12)), water.astype("float32")))
-        shape = waters[0][1].shape
-        months = []
-        with _quiet():
-            global_extent = np.nanmedian(np.stack([w for _, w in waters]), 0)
-            for month in range(12):
-                selected = [w for m, w in waters if m == month]
-                seen = np.nanmedian(np.stack(selected), 0) if selected else global_extent
-                months.append(np.where(np.isfinite(seen), seen, global_extent))
-        return {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-                "coef": {"WATER": np.stack(months).astype("float32")},
-                "sigma": {"WATER": np.zeros(shape, "float32")}}
+        return _seasonal_normal(stack, {"MNDWI": self._mndwi})
 
     def alignment_pair(self, target, baseline):
-        return baseline["coef"]["WATER"][0], self._mndwi(target)
+        return baseline["coef"]["MNDWI"][0], self._mndwi(target)
 
     def score(self, day, target, baseline, params):
-        mndwi = self._mndwi(target)
-        derived = _otsu_bimodal(mndwi)
-        notes = []
-        if derived is None:
-            derived = float(params.get("fixed_mndwi_threshold", 0.0))
-            notes.append("MNDWI histogram was not separable; fixed 0.0 threshold used.")
-        target_water = mndwi > derived
-        month = int((day % YEAR) // (YEAR / 12))
-        baseline_water = baseline["coef"]["WATER"][month] >= 0.5
-        valid = np.isfinite(mndwi)
-        b_area = max(int((baseline_water & valid).sum()), 1)
-        signed = (int((target_water & valid).sum()) - b_area) / b_area
-        changed = (target_water != baseline_water) & valid
-        score = np.where(changed, abs(signed), 0.0).astype("float32")
-        return DetectorResult(score, valid,
-                              {"water_extent": "increase" if signed > 0 else "decrease",
-                               "fraction": float(signed)},
-                              {"mndwi_threshold": float(derived),
-                               "season_month": month + 1,
-                               "baseline_water_pixels": b_area,
-                               "target_water_pixels": int((target_water & valid).sum())},
-                              notes)
+        cut = float(params.get("water_index", 0.0))
+        now, usual = self._mndwi(target), seasons.expected(baseline["coef"]["MNDWI"], day)
+        valid = np.isfinite(now) & np.isfinite(usual)
+        with np.errstate(invalid="ignore"):
+            odd = np.abs(_odds(now, usual, baseline["sigma"]["MNDWI"],
+                               self.LEAST)) > self.SPREADS
+            gained = valid & odd & (now > cut) & (usual <= cut)
+            lost = valid & odd & (now <= cut) & (usual > cut)
+        normal = int((valid & (usual > cut)).sum())
+        share = (int(gained.sum()) - int(lost.sum())) / max(normal, self.FEWEST)
+        score = np.where(gained if share > 0 else lost, abs(share), 0.0)
+        return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
+                              {"water_extent": "increase" if share > 0 else
+                               "decrease" if share < 0 else "same", "fraction": share},
+                              {"water_index": cut, "usual_water_pixels": normal,
+                               "gained_pixels": int(gained.sum()),
+                               "lost_pixels": int(lost.sum()),
+                               "baseline_n_obs": baseline["n_obs"]},
+                              _too_short(baseline, self.spec))
 
 
 class BuiltupDual:
     """Optical and radar built-up evidence fused on the shared analysis grid."""
 
     spec = DetectorSpec(
-        id="builtup_dual", version="1.0", display_name="Built-up expansion evidence",
+        id="builtup_dual", version="2.0", display_name="Built-up expansion evidence",
         sensor="S2", required_bands=["B02", "B03", "B04", "B08", "B11", "B12"],
         needs_baseline=True, min_baseline_observations=12, score_units="z",
-        score_polarity="higher_is_more_change", default_threshold=2.5,
-        threshold_semantics=("The weaker of the NDBI and visible-brightness robust "
-                             "z-scores; both optical signals must rise."),
+        score_polarity="higher_is_more_change", default_threshold=3.0,
+        threshold_semantics=("How many times its normal spread the ground lies above its "
+                             "seasonal normal. In optical images that is the weaker of the "
+                             "built-up index and visible brightness, so both must rise; in "
+                             "radar it is a significant increase in the return."),
         reference={"citation": "Zha, Gao & Ni (2003), IJRS 24(3), 583-594.",
                    "url": "https://doi.org/10.1080/01431160304987"},
-        param_schema={"threshold": {"type": "number", "default": 2.5},
-                      "optical_z_threshold": {"type": "number", "default": 2.5},
-                      "radar_z_threshold": {"type": "number", "default": 2.5},
-                      "radar_alpha": {"type": "number", "default": 0.01},
+        param_schema={"threshold": {"type": "number", "default": 3.0},
+                      "optical_z_threshold": {"type": "number", "default": 3.0},
+                      "radar_z_threshold": {"type": "number", "default": 3.0},
                       "enl": {"type": "number", "default": 4.4}},
     )
+    #: The least spread to assume: index points, and reflectance.
+    LEAST = {"NDBI": 0.03, "BRIGHTNESS": 0.01}
 
     @staticmethod
     def _ndbi(data):
@@ -539,62 +538,49 @@ class BuiltupDual:
 
     @staticmethod
     def _brightness(data):
-        return np.nanmean(np.stack([data[b] for b in ("B02", "B03", "B04")]), 0)
+        return (data["B02"] + data["B03"] + data["B04"]) / 3
 
     def fit_baseline(self, stack, params):
-        return _seasonal_baseline(stack, {"NDBI": self._ndbi,
-                                          "BRIGHTNESS": self._brightness})
+        return _seasonal_normal(stack, {"NDBI": self._ndbi, "BRIGHTNESS": self._brightness})
 
-    def fit_radar_baseline(self, stack):
-        wishart = WishartOmnibus().fit_baseline(stack, {})
-        return {"harmonics": 0, "n_obs": wishart["n_obs"],
-                "day0": wishart["day0"],
-                "coef": {f"RADAR_{p}": wishart["coef"][p]
-                         for p in WishartOmnibus.POLS},
-                "sigma": {f"RADAR_{p}": wishart["sigma"][p]
-                          for p in WishartOmnibus.POLS}}
+    def radar_levels(self, sample) -> dict:
+        return WishartOmnibus().levels(sample, {})
+
+    def fit_radar_baseline(self, stack, levels: dict | None = None):
+        """The radar half, under names that do not collide with the optical one."""
+        radar = WishartOmnibus().fit_baseline(stack, {"_levels": levels})
+        return {**radar, **{part: {f"RADAR_{k}": v for k, v in radar[part].items()}
+                            for part in ("coef", "sigma")}}
 
     def alignment_pair(self, target, baseline):
-        return baseline["coef"]["NDBI"][12], self._ndbi(target)
+        return baseline["coef"]["NDBI"][0], self._ndbi(target)
 
     def score(self, day, target, baseline, params):
-        plane, month, season_available = _season_plane(baseline, day)
-        values = {"ndbi": self._ndbi(target), "brightness": self._brightness(target)}
-        zs, residuals = {}, {}
-        for key, value in values.items():
-            name = key.upper()
-            residuals[key] = value - baseline["coef"][name][plane]
-            with np.errstate(invalid="ignore", divide="ignore"):
-                zs[key] = residuals[key] / baseline["sigma"][name]
-        optical = np.minimum(zs["ndbi"], zs["brightness"])
-        radar = None
-        if all(p in target and f"RADAR_{p}" in baseline["coef"]
-               for p in WishartOmnibus.POLS):
+        now = {"NDBI": self._ndbi(target), "BRIGHTNESS": self._brightness(target)}
+        usual = {k: seasons.expected(baseline["coef"][k], day) for k in now}
+        residuals = {k.lower(): now[k] - usual[k] for k in now}
+        optical = np.minimum(*(_odds(now[k], usual[k], baseline["sigma"][k], self.LEAST[k])
+                               for k in now))
+        radar, watched = None, 0
+        if (all(p in target for p in WishartOmnibus.POLS)
+                and "RADAR_VV" in baseline["coef"]):
             from scipy.stats import norm
-            radar_n = int(baseline["coef"].get(
-                "_RADAR_COUNT", np.zeros((1, 1, 1)))[0, 0, 0])
-            radar_base = {
-                "n_obs": radar_n, "harmonics": 0, "day0": baseline["day0"],
-                "coef": {p: baseline["coef"][f"RADAR_{p}"]
-                         for p in WishartOmnibus.POLS},
-                "sigma": {p: baseline["sigma"][f"RADAR_{p}"]
-                          for p in WishartOmnibus.POLS},
-            }
+            watched = int(baseline["coef"]["_RADAR_COUNT"][0, 0, 0])
             wishart = WishartOmnibus().score(
-                day, {p: target[p] for p in WishartOmnibus.POLS}, radar_base,
-                {"enl": params.get("enl", 4.4),
-                 "threshold": params.get("radar_alpha", 0.01)})
-            increase = wishart.aux["_loewner"]["increase"]
+                day, {p: target[p] for p in WishartOmnibus.POLS},
+                {"n_obs": watched, "harmonics": 0, "day0": baseline["day0"],
+                 **{part: {k.removeprefix("RADAR_"): v for k, v in baseline[part].items()
+                           if k.startswith("RADAR_")} for part in ("coef", "sigma")}},
+                {"enl": params.get("enl", 4.4)})
             with np.errstate(invalid="ignore"):
-                significance_z = norm.isf(np.clip(wishart.score, 1e-12, 1 - 1e-12))
-            radar = np.where(increase, significance_z, 0.0)
-            zs["radar_vv"] = radar
+                strength = norm.isf(np.clip(wishart.score, 1e-12, 1 - 1e-12))
+            radar = np.where(wishart.aux["_loewner"]["increase"], strength, 0.0)
         score = np.fmax(optical, radar) if radar is not None else optical
         valid = np.isfinite(score)
-        agreement = ((optical >= float(params.get("optical_z_threshold", 2.5))) &
-                     (radar >= float(params.get("radar_z_threshold", 2.5)))
+        agreement = ((optical >= float(params.get("optical_z_threshold", 3.0))) &
+                     (radar >= float(params.get("radar_z_threshold", 3.0)))
                      if radar is not None else np.zeros_like(valid))
-        notes = ([] if radar is not None else [
+        notes = _too_short(baseline, self.spec) + ([] if radar is not None else [
             "No same-orbit radar observation was available near this optical date; "
             "confirmation therefore requires three optical observations."])
         return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
@@ -604,176 +590,166 @@ class BuiltupDual:
                                "streams": (["optical", "radar"] if radar is not None
                                            else ["optical"]),
                                "_cross_stream_agreement": agreement,
-                               "radar_baseline_n_obs": (int(baseline["coef"]
-                                   ["_RADAR_COUNT"][0, 0, 0])
-                                   if "_RADAR_COUNT" in baseline["coef"] else 0),
-                               "radar_method": ("wishart_increase_significance"
-                                                if radar is not None else None),
-                               "reference_season_month": month + 1,
-                               "seasonal_reference_available": season_available,
+                               "radar_baseline_n_obs": watched,
                                "baseline_n_obs": baseline["n_obs"]}, notes)
 
 
-class IrmadCva:
-    """Regularised IR-MAD with a CVA direction summary."""
+class SeasonalDistance:
+    """How far a pixel is from its own seasonal normal, in all bands together. This is the
+    test at the heart of COLD, which watches the same ground image after image. Comparing two
+    dates cannot do that: something always differs between two dates."""
 
     BANDS = ("B02", "B03", "B04", "B08", "B11", "B12")
     spec = DetectorSpec(
-        id="irmad_cva", version="1.0", display_name="Unsupervised bitemporal change",
+        id="seasonal_distance", version="1.0", display_name="Distance from the seasonal normal",
         sensor="S2", required_bands=list(BANDS), needs_baseline=True,
-        min_baseline_observations=2, score_units="p_value",
-        score_polarity="lower_is_more_change", default_threshold=0.05,
-        threshold_semantics=("Chi-squared probability that the standardised MAD "
-                             "variates are consistent with no change."),
-        reference={"citation": "Nielsen (2007), IEEE TIP 16(2), 463-478.",
-                   "url": "https://doi.org/10.1109/TIP.2006.888195"},
-        param_schema={"threshold": {"type": "number", "default": 0.05},
-                      "max_iterations": {"type": "integer", "default": 50},
-                      "convergence": {"type": "number", "default": 0.001}},
+        min_baseline_observations=12, score_units="z",
+        score_polarity="higher_is_more_change", default_threshold=3.0,
+        threshold_semantics=("Average distance from the seasonal normal over six bands, in "
+                             "multiples of the ground's own normal spread. 3 means three "
+                             "times further off than usual."),
+        reference={"citation": "Zhu et al. (2020), RSE 238, 111116.",
+                   "url": "https://doi.org/10.1016/j.rse.2019.03.009"},
+        param_schema={"threshold": {"type": "number", "default": 3.0}},
     )
+    #: The least spread to assume, in reflectance: what the correction for the atmosphere
+    #: leaves behind even over ground that never changes.
+    LEAST = 0.008
+    #: The same error can shift a whole scene by this much.
+    HAZE = 0.02
+    #: No single band counts for more than this many spreads, so none can raise an alert alone.
+    MOST = 5.0
+    #: The darkest a cloud's shadow makes the ground.
+    SHADE = 0.3
 
     def fit_baseline(self, stack, params):
-        return _seasonal_baseline(stack, {b: (lambda d, band=b: d[band])
-                                          for b in self.BANDS})
+        return _seasonal_normal(stack, {b: (lambda d, band=b: d[band]) for b in self.BANDS})
 
     def alignment_pair(self, target, baseline):
-        return baseline["coef"]["B04"][12], target["B04"]
+        return baseline["coef"]["B04"][0], target["B04"]
+
+    def _haze(self, off) -> float:
+        seen = off[np.isfinite(off)]
+        return float(np.clip(np.median(seen), -self.HAZE, self.HAZE)) if seen.size else 0.0
+
+    def _distance(self, now, usual, baseline):
+        return np.sqrt(sum(
+            np.minimum(np.abs(_odds(now[b], usual[b], baseline["sigma"][b], self.LEAST)),
+                       self.MOST) ** 2 for b in self.BANDS) / len(self.BANDS))
 
     def score(self, day, target, baseline, params):
-        from scipy.stats import chi2
-        allow_mismatch = bool(params.get("allow_season_mismatch", False))
-        plane, month, available = _season_plane(baseline, day, allow_mismatch)
-        ref = np.stack([baseline["coef"][b][plane] for b in self.BANDS], -1)
-        obs = np.stack([target[b] for b in self.BANDS], -1)
-        valid = np.isfinite(ref).all(-1) & np.isfinite(obs).all(-1)
-        X, Y = ref[valid].astype("float64"), obs[valid].astype("float64")
-        if len(X) < len(self.BANDS) * 4:
-            return DetectorResult(np.full(valid.shape, np.nan, "float32"),
-                                  np.zeros_like(valid), None, {},
-                                  ["IR-MAD needs more valid pixels to estimate covariance."])
-        weights = np.ones(len(X))
-        last_rho = np.zeros(len(self.BANDS))
-        iterations = 0
-        for iterations in range(1, int(params.get("max_iterations", 50)) + 1):
-            w = weights / max(weights.sum(), 1e-12)
-            mx, my = w @ X, w @ Y
-            xc, yc = X - mx, Y - my
-            sxx = (xc * w[:, None]).T @ xc
-            syy = (yc * w[:, None]).T @ yc
-            sxy = (xc * w[:, None]).T @ yc
-            ridge = 1e-6 * max(float(np.trace(sxx) + np.trace(syy)), 1.0)
-            sxx += np.eye(sxx.shape[0]) * ridge
-            syy += np.eye(syy.shape[0]) * ridge
-            def invsqrt(cov):
-                vals, vecs = np.linalg.eigh(cov)
-                floor = max(float(vals.max()) * 1e-8, 1e-12)
-                return (vecs * (1.0 / np.sqrt(np.maximum(vals, floor)))) @ vecs.T
-            wx, wy = invsqrt(sxx), invsqrt(syy)
-            U, rho, Vt = np.linalg.svd(wx @ sxy @ wy)
-            rho = np.clip(rho, 0, 1 - 1e-9)
-            A, B = wx @ U, wy @ Vt.T
-            mad = xc @ A - yc @ B
-            var = np.maximum(2.0 * (1.0 - rho), 1e-8)
-            stat = np.sum(mad ** 2 / var, axis=1)
-            weights = np.maximum(chi2.sf(stat, len(self.BANDS)), 1e-8)
-            if np.max(np.abs(rho - last_rho)) < float(params.get("convergence", 0.001)):
-                break
-            last_rho = rho
-        p = chi2.sf(stat, len(self.BANDS))
-        score = np.full(valid.shape, np.nan, "float32")
-        score[valid] = p.astype("float32")
-        ndvi_ref = index({"B08": ref[..., 3], "B04": ref[..., 2]}, "B08", "B04")
-        ndvi_obs = index(target, "B08", "B04")
-        nbr_ref = index({"B08": ref[..., 3], "B12": ref[..., 5]}, "B08", "B12")
-        nbr_obs = index(target, "B08", "B12")
-        residuals = {"ndvi": ndvi_obs - ndvi_ref, "nbr": nbr_obs - nbr_ref}
-        direction = {k: float(np.nanmedian(v)) for k, v in residuals.items()}
-        notes = []
-        if allow_mismatch:
-            notes.append("Same-season matching was explicitly overridden; phenology "
-                         "may be scored as change.")
-        elif not available:
-            notes.append(f"No baseline observation exists for seasonal month "
-                         f"{month + 1}; the all-season median was used and phenology "
-                         "may be scored as change.")
-        return DetectorResult(score, valid, direction,
-                              {"iterations": iterations,
-                               "canonical_correlations": rho.tolist(),
-                               "reference_season_month": month + 1,
-                               "seasonal_reference_available": available,
-                               "season_mismatch_override": allow_mismatch,
-                               "_residuals": residuals}, notes)
+        usual = {b: seasons.expected(baseline["coef"][b], day) for b in self.BANDS}
+        now = {b: target[b] - self._haze(target[b] - usual[b]) for b in self.BANDS}
+        # The shadow of a cloud nobody saw darkens the ground alike in every band. Only what
+        # is left after lighting it up again is a change of the ground itself.
+        with _quiet():
+            light = np.clip(np.median([now[b] / usual[b] for b in ("B04", "B08", "B11", "B12")],
+                                      axis=0), self.SHADE, 1.0)
+        lit = {b: v / light for b, v in now.items()}
+        score = np.minimum(self._distance(now, usual, baseline), self._distance(lit, usual, baseline))
+        valid = np.isfinite(score)
+        residuals = {name: index(target, a, b) - index(usual, a, b)
+                     for name, a, b in (("ndvi", "B08", "B04"), ("nbr", "B08", "B12"))}
+        return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
+                              {k: float(np.nanmedian(v)) for k, v in residuals.items()
+                               if np.isfinite(v).any()},
+                              {"baseline_n_obs": baseline["n_obs"], "_residuals": residuals},
+                              _too_short(baseline, self.spec))
 
 
 class S1RatioFlood:
-    """R4. Reference-to-target backscatter ratio on Sentinel-1. Open water is a
-    specular reflector, so flooding shows up as a large *drop* in return; the score is
-    reference / target, which is above 1 exactly where backscatter fell."""
+    """R4. Backscatter on Sentinel-1 against the reference period, both in decibels. Open
+    water throws the radar beam away from the satellite, so flooding shows as a large drop.
+
+    The published rule divides decibels by decibels. Read as linear power, its 1.25 is a drop
+    of 1 dB, which every pixel shows on every other date by speckle alone."""
 
     spec = DetectorSpec(
-        id="s1_ratio_flood", version="1.0",
+        id="s1_ratio_flood", version="2.0",
         display_name="Flood extent (S1 backscatter ratio)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=8,
         score_units="ratio", score_polarity="higher_is_more_change",
         default_threshold=1.25,
-        threshold_semantics=("Ratio of the reference backscatter to this "
-                             "observation's, in linear power. 1.25 is the UN-SPIDER "
-                             "recommended value: the return fell to 80% of normal. "
-                             "In `otsu` mode the threshold is instead derived from "
-                             "this scene's own histogram and recorded on the run."),
+        threshold_semantics=("Backscatter now divided by the usual, both in decibels: 1.25 "
+                             "is a fall from -16 to -20 dB. It is the UN-SPIDER recommended "
+                             "value. Ground scores 1, no evidence, unless it is also darker "
+                             "than its own history explains. In `otsu` mode the threshold is "
+                             "derived from this scene's own histogram and recorded on the "
+                             "run."),
         reference={"citation": ("UN-SPIDER Recommended Practice: Flood Mapping and "
                                 "Damage Assessment Using Sentinel-1 SAR Data in "
-                                "Google Earth Engine; Otsu, N. (1979), IEEE TSMC "
-                                "9(1), 62-66."),
-                   "url": "https://doi.org/10.1109/TSMC.1979.4310076"},
+                                "Google Earth Engine; DeVries et al. (2020), RSE 240, "
+                                "111664; Otsu, N. (1979), IEEE TSMC 9(1), 62-66."),
+                   "url": "https://doi.org/10.1016/j.rse.2020.111664"},
         param_schema={"polarisation": {"type": "string", "default": "VH",
                                        "enum": ["VH", "VV"]},
                       "threshold_mode": {"type": "string", "default": "fixed",
                                          "enum": ["fixed", "otsu"]},
                       "threshold": {"type": "number", "default": 1.25},
                       "max_slope_deg": {"type": "number", "default": 5.0}},
+        kernel_radius_px=5,             # 50 m, as published
     )
+    POLS = ("VV", "VH")
+    #: Below normal by this many times the ground's own spread, or it is not news.
+    SPREADS, LEAST = 2.0, 0.5
+    #: Water is darker than this in any wind, in decibels.
+    DARK = {"VH": -17.0, "VV": -12.0}
+
+    def levels(self, sample, params) -> dict:
+        return _shifts(sample, self.POLS)
 
     def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
-        return _median_baseline(stack, ("VV", "VH"))
+        levels = params.get("_levels") or self.levels(stack, params)
+        out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
+               "coef": {}, "sigma": {}}
+        for pol in self.POLS:
+            y = np.stack([_db(_average(d[pol], self.spec.kernel_radius_px)) - shift
+                          for (_, d), shift in zip(stack, levels[pol])])
+            with _quiet():
+                # A median, because one flooded date among the references must not move it.
+                out["coef"][pol] = np.nanmedian(y, axis=0)[None].astype("float32")
+                out["sigma"][pol] = np.nanstd(y, axis=0).astype("float32")
+        return out
 
     def alignment_pair(self, target: dict, baseline: dict):
         pol = _pols({}, "VH")[0]
-        return _db(baseline["coef"][pol][0]), _db(target[pol])
+        return baseline["coef"][pol][0], _db(target[pol])
 
     def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
         pol = _pols(params, "VH")[0]
-        notes: list[str] = []
-        if baseline["n_obs"] < self.spec.min_baseline_observations:
-            notes.append(f"BASELINE_TOO_SHORT: reference median from "
-                         f"{baseline['n_obs']} observations, "
-                         f"{self.spec.min_baseline_observations} recommended.")
-        ref, obs = baseline["coef"][pol][0], target[pol]
+        usual = baseline["coef"][pol][0]
+        now = _db(_average(target[pol], self.spec.kernel_radius_px))
+        # Frost and drought darken everything. A flood darkens some of it.
+        weather = min(_shift(now, usual), 0.0)
+        drop = now - weather - usual
         with np.errstate(invalid="ignore", divide="ignore"):
-            ratio = ref / obs
-        ratio = np.where(np.isfinite(ratio) & (ratio > 0), ratio, np.nan)
-        valid = np.isfinite(ratio)
+            ratio = (now - weather) / np.minimum(usual, -1.0)
+            unusual = drop < -self.SPREADS * np.maximum(baseline["sigma"][pol], self.LEAST)
+            ratio = np.where(unusual & (now < self.DARK[pol]), ratio, np.minimum(ratio, 1.0))
+        valid = np.isfinite(now) & np.isfinite(usual)
+        assumptions = _too_short(baseline, self.spec)
+        if weather < -1.5:
+            assumptions.append(
+                f"The whole site returned {-weather:.1f} dB less than usual, which is what "
+                "frozen or very dry ground does. That much was left out, so a flood that "
+                "covers most of the site would look smaller than it is.")
         aux: dict = {"polarisation": pol, "baseline_n_obs": baseline["n_obs"],
-                     "threshold_mode": params.get("threshold_mode", "fixed")}
+                     "scene_shift_db": weather,
+                     "threshold_mode": params.get("threshold_mode", "fixed"),
+                     "_residuals": {f"{pol.lower()}_db": drop}}
         if params.get("threshold_mode") == "otsu":
-            # Otsu separates in dB, where the water and land modes are closer to
-            # Gaussian than they are in linear power, then the cut is converted back.
-            t_db = _otsu(_db(ratio))
-            if t_db is None:
-                notes.append("Otsu could not find a bimodal split in this scene; the "
-                             "fixed threshold was used instead.")
+            cut = _otsu(np.where(valid, (now - weather) / np.minimum(usual, -1.0), np.nan))
+            if cut is None or cut <= 1.0:
+                assumptions.append("Otsu could not find a split in this scene; the fixed "
+                                   "threshold was used instead.")
             else:
-                aux["derived_threshold"] = float(10 ** (t_db / 10.0))
-                aux["derived_threshold_db"] = float(t_db)
-        drop_db = _db(obs) - _db(ref)
-        aux["_residuals"] = {f"{pol.lower()}_db": drop_db}
+                aux["derived_threshold"] = float(cut)
         return DetectorResult(
-            ratio.astype("float32"), valid,
-            {f"{pol.lower()}_db": float(np.nanmedian(drop_db))
-             if np.isfinite(drop_db).any() else 0.0},
-            aux, assumptions=list(notes), notes=notes + [
+            np.where(valid, ratio, np.nan).astype("float32"), valid,
+            {f"{pol.lower()}_db": float(np.nanmedian(drop)) if valid.any() else 0.0},
+            aux, assumptions=assumptions, notes=assumptions + [
                 "SAR reads smooth dry surfaces — tarmac, sand, dry riverbeds — as "
                 "water, under-detects flooding beneath vegetation canopy and in dense "
                 "urban areas because of double bounce, and loses open water entirely "
@@ -783,100 +759,146 @@ class S1RatioFlood:
 
 class WishartOmnibus:
     """R7. Omnibus likelihood-ratio test for equality of the (diagonal) dual-pol
-    covariance matrix between the baseline period and this observation. The score is
-    a real p-value, so the threshold is a per-pixel false-alarm rate rather than an
-    arbitrary number (Conradsen et al. 2016)."""
+    covariance matrix between the baseline period and this observation (Conradsen et al.
+    2016).
+
+    The published test allows for speckle and nothing else, while fields, car parks and wet
+    soil never return the same twice. Two things make its p-value honest on real ground: the
+    shift of the scene as a whole is taken out, and the statistic is divided by how much more
+    than speckle this pixel varied during the baseline period."""
 
     spec = DetectorSpec(
-        id="wishart_omnibus", version="1.0",
+        id="wishart_omnibus", version="2.0",
         display_name="Site activity (Wishart omnibus change test)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=8,
         score_units="p_value", score_polarity="lower_is_more_change",
         default_threshold=0.01,
-        threshold_semantics=("Per-pixel probability of seeing this much covariance "
-                             "difference when nothing changed. At 0.01, one pixel in "
-                             "a hundred is expected to cross by chance alone; the run "
-                             "summary states that expected count for this AOI."),
+        threshold_semantics=("Per-pixel probability of seeing this much difference when "
+                             "nothing changed, given speckle and how much this ground "
+                             "normally varies. At 0.01, one pixel in a hundred is expected "
+                             "to cross by chance alone; the run summary states that "
+                             "expected count for this AOI."),
         reference={"citation": ("Conradsen, K., Nielsen, A.A. & Skriver, H. (2016). "
                                 "Determining the points of change in time series of "
                                 "polarimetric SAR data. IEEE TGRS 54(5), 3007-3024."),
                    "url": "https://doi.org/10.1109/TGRS.2015.2510160"},
-        param_schema={"alpha": {"type": "number", "default": 0.01},
-                      "enl": {"type": "number", "default": 4.4},
+        param_schema={"enl": {"type": "number", "default": 4.4, "refit": True},
                       "threshold": {"type": "number", "default": 0.01}},
     )
 
     POLS = ("VV", "VH")
+    #: Radius, in pixels, over which the scene's overall shift is averaged.
+    SURROUNDINGS = 5
+
+    def levels(self, sample, params) -> dict:
+        return _shifts(sample, self.POLS)
+
+    @classmethod
+    def _statistic(cls, reference: dict, now: dict, n1, n2):
+        """-2lnQ for equality of two complex Wishart scale matrices, diagonal case. Two
+        channels, so two degrees of freedom, and a mean of 2 under speckle alone."""
+        total = 0.0
+        with np.errstate(invalid="ignore", divide="ignore"):
+            for p in cls.POLS:
+                pooled = (n1 * reference[p] + n2 * now[p]) / (n1 + n2)
+                total = total + 2.0 * ((n1 + n2) * np.log(pooled)
+                                       - n1 * np.log(reference[p]) - n2 * np.log(now[p]))
+        return total
 
     def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
         """The sufficient statistic for a Wishart period is the mean intensity per
         channel; the period's equivalent number of looks is ENL times the number of
         observations that went into it."""
+        enl = float(params.get("enl", 4.4))
+        levels = params.get("_levels") or self.levels(stack, params)
         out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
                "coef": {}, "sigma": {}}
+        power, total, count = {}, {}, {}
         for pol in self.POLS:
-            Y = np.stack([d[pol] for _, d in stack])
+            y = np.stack([d[pol] / 10 ** (shift / 10)
+                          for (_, d), shift in zip(stack, levels[pol])])
             with _quiet():
-                out["coef"][pol] = np.nanmean(Y, axis=0)[None].astype("float32")
-                out["sigma"][pol] = np.isfinite(Y).sum(0).astype("float32")
+                usual = np.nanmedian(_db(y), axis=0)
+            power[pol], count[pol] = y, np.isfinite(y).sum(0)
+            total[pol] = np.nansum(y, axis=0)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                mean = total[pol] / count[pol]
+            out["coef"][pol] = np.stack([mean, usual]).astype("float32")
+            out["sigma"][pol] = count[pol].astype("float32")
+        # Each date against all the others: a pixel that keeps failing the test while nothing
+        # happens varies by more than speckle.
+        spare, terms = np.zeros(mean.shape), np.zeros(mean.shape)
+        for i in range(len(stack)):
+            others = {}
+            for p in self.POLS:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    others[p] = (total[p] - np.nan_to_num(power[p][i])) / (count[p] - 1)
+            stat = self._statistic(others, {p: power[p][i] for p in self.POLS},
+                                   enl * (count["VV"] - 1), enl)
+            seen = np.isfinite(stat)
+            spare += np.where(seen, stat, 0.0)
+            terms += seen
+        out["coef"]["UNREST"] = (spare / np.maximum(terms, 1) / 2.0)[None].astype("float32")
+        out["sigma"]["UNREST"] = terms.astype("float32")
         return out
 
     def alignment_pair(self, target: dict, baseline: dict):
-        return _db(baseline["coef"]["VV"][0]), _db(target["VV"])
+        return baseline["coef"]["VV"][1], _db(target["VV"])
 
     def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
+        from scipy.ndimage import uniform_filter
         from scipy.stats import chi2
 
         enl = float(params.get("enl", 4.4))
-        notes: list[str] = []
-        if baseline["n_obs"] < self.spec.min_baseline_observations:
-            notes.append(f"BASELINE_TOO_SHORT: reference period has "
-                         f"{baseline['n_obs']} observations, "
-                         f"{self.spec.min_baseline_observations} recommended; the "
-                         "chi-square approximation degrades on short periods.")
-        mu_b = {p: baseline["coef"][p][0] for p in self.POLS}
-        mu_t = {p: target[p] for p in self.POLS}
-        # per-pixel counts of contributing baseline observations -> equivalent looks
-        n1 = enl * np.nanmax(np.stack([baseline["sigma"][p] for p in self.POLS]), 0)
-        n2 = enl
-        n = n1 + n2
-
-        with np.errstate(invalid="ignore", divide="ignore"):
-            det_b = np.prod([mu_b[p] for p in self.POLS], axis=0)
-            det_t = np.prod([mu_t[p] for p in self.POLS], axis=0)
-            mu_p = {p: (n1 * mu_b[p] + n2 * mu_t[p]) / n for p in self.POLS}
-            det_p = np.prod([mu_p[p] for p in self.POLS], axis=0)
-            # -2lnQ for equality of two complex Wishart scale matrices, diagonal case
-            stat = 2.0 * (n * np.log(det_p) - n1 * np.log(det_b) - n2 * np.log(det_t))
-        # f = (k-1) * q, with q = 2 free parameters in a diagonal 2x2 matrix
-        f = (2 - 1) * len(self.POLS)
+        shifts = {p: _shift(_db(_average(target[p], self.SURROUNDINGS)),
+                            _db(_average(baseline["coef"][p][0], self.SURROUNDINGS)))
+                  for p in self.POLS}
+        now = {p: target[p] / 10 ** (shifts[p] / 10) for p in self.POLS}
+        usual = {p: baseline["coef"][p][0] for p in self.POLS}
+        looks = enl * np.nanmax(np.stack([baseline["sigma"][p] for p in self.POLS]), 0)
+        stat = self._statistic(usual, now, looks, enl)
+        # The unrest of one pixel over a few dates is itself uncertain; its surroundings
+        # steady it. Speckle is the least there can be.
+        unrest = np.maximum(uniform_filter(
+            np.nan_to_num(baseline["coef"]["UNREST"][0], nan=1.0), 5), 1.0)
         # Identical means give zero, and rounding can take that just below: no evidence of
         # change, which is an answer, not a gap in the data.
-        stat = np.where(np.isfinite(stat), np.maximum(stat, 0.0), np.nan)
-        p_value = chi2.sf(stat, f).astype("float32")
+        stat = np.where(np.isfinite(stat), np.maximum(stat, 0.0), np.nan) / unrest
+        p_value = chi2.sf(stat, len(self.POLS)).astype("float32")
         valid = np.isfinite(p_value)
         p_value = np.where(valid, p_value, 1.0).astype("float32")   # 1.0 = no evidence
 
         # Loewner order: is the change an increase in both channels, a decrease in
         # both, or neither? "Indefinite" is a real and common answer and saying so
         # beats forcing a direction the data does not support.
-        up = np.all([mu_t[p] > mu_b[p] for p in self.POLS], axis=0)
-        down = np.all([mu_t[p] < mu_b[p] for p in self.POLS], axis=0)
-        alpha = float(params.get("threshold", params.get("alpha", 0.01)))
-        aux = {"baseline_n_obs": baseline["n_obs"], "enl": enl, "dof": f,
-               "alpha": alpha,
-               "expected_false_positives": int(round(alpha * int(valid.sum()))),
-               "_loewner": {"increase": up, "decrease": down}}
-        assumptions = list(notes)
-        notes.append(f"At alpha={alpha:g} over {int(valid.sum())} valid pixels, "
-                     f"{aux['expected_false_positives']} pixels are expected to cross "
-                     "by chance alone; the minimum mapping unit is what suppresses "
-                     "them.")
-        notes.append("The Wishart model assumes unfiltered multilook intensities. "
-                     "Speckle filtering this input would invalidate the p-value.")
-        return DetectorResult(p_value, valid, None, aux, notes, assumptions)
+        up = np.all([now[p] > usual[p] for p in self.POLS], axis=0)
+        down = np.all([now[p] < usual[p] for p in self.POLS], axis=0)
+        alpha = float(params.get("threshold", self.spec.default_threshold))
+        by_chance = int(round(alpha * int(valid.sum())))
+        assumptions = _too_short(baseline, self.spec)
+        largest = max(shifts.values(), key=abs)
+        if abs(largest) > 1.5:
+            assumptions.append(
+                f"The whole site returned {abs(largest):.1f} dB "
+                f"{'more' if largest > 0 else 'less'} than usual, as wet, frozen or very dry "
+                "ground does. That was taken as weather, so a change that covers most of the "
+                "site at once would look smaller than it is.")
+        return DetectorResult(
+            p_value, valid, None,
+            {"baseline_n_obs": baseline["n_obs"], "enl": enl, "alpha": alpha,
+             "scene_shift_db": {p.lower(): v for p, v in shifts.items()},
+             "unrest_p50": float(np.median(unrest[valid])) if valid.any() else 1.0,
+             "expected_false_positives": by_chance,
+             "_loewner": {"increase": up, "decrease": down}},
+            assumptions + [
+                f"At alpha={alpha:g} over {int(valid.sum())} valid pixels, {by_chance} pixels "
+                "are expected to cross by chance alone; the minimum mapping unit is what "
+                "suppresses them.",
+                "The Wishart model assumes unfiltered multilook intensities. Speckle "
+                "filtering this input would invalidate the p-value."],
+            assumptions)
 
 
 class PwttDamage:
@@ -979,5 +1001,5 @@ class PwttDamage:
 
 REGISTRY = {d.spec.id: d for d in [
     HarmonicResidual(), RaddProbabilistic(), DNBR(), S1RatioFlood(), MNDWIExtent(),
-    BuiltupDual(), WishartOmnibus(), IrmadCva(), PwttDamage(),
+    BuiltupDual(), WishartOmnibus(), SeasonalDistance(), PwttDamage(),
 ]}

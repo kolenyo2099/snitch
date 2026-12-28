@@ -29,6 +29,7 @@ DIAGNOSTICS = {
     "DISK_LOW": ("error", "Free some space. Without it new images cannot be stored and monitoring stops."),
     "MASK_UNAVAILABLE": ("warning", "Inspect the run's mask breakdown and use a source that publishes the missing mask when needed."),
     "CLOUD_MASK_SUBSTITUTED": ("info", "Sentinel-2's own scene classification masks clouds, shadows and cirrus, but misses thin haze and small clouds more often than the layers this method prefers."),
+    "METHOD_UPDATED": ("info", "Nothing to do. Re-score the history under Methods if you want to compare old dates with new ones."),
     "SLOW_BACKTEST": ("info", "Let the job finish, or shorten the date range to get results sooner."),
 }
 
@@ -136,12 +137,15 @@ def _direction(direction: dict) -> str:
     if direction.get("backscatter") == "decrease":
         parts.append("Radar return dropped to the level this method associates with "
                      "disturbed ground, a pattern consistent with trees being removed.")
-    if direction.get("water_extent"):
+    water = {"increase": "larger than", "decrease": "smaller than"}.get(
+        direction.get("water_extent"))
+    if water:
         size = direction.get("fraction")
         amount = f"{abs(size):.0%} " if isinstance(size, (int, float)) else ""
-        parts.append(f"The water surface is {amount}"
-                     f"{'larger' if direction['water_extent'] == 'increase' else 'smaller'}"
-                     " than its usual extent at this time of year.")
+        parts.append(f"The water surface is {amount}{water} its usual extent at this time "
+                     "of year.")
+    elif direction.get("water_extent") == "same":
+        parts.append("In total the water surface is as large as usual for this time of year.")
     if direction.get("loewner"):
         parts.append({
             "increase": "Radar return rose in both channels over most of the changed area, "

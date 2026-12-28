@@ -322,6 +322,10 @@ def _migrate(con) -> None:
         con.execute("INSERT OR IGNORE INTO sighting(incident_id, run_id, state, area_m2,"
                     " score) SELECT incident_id, run_id, 'seen', changed_area_m2, score"
                     " FROM alert WHERE incident_id IS NOT NULL")
+    from . import recipes
+    for p in con.execute("SELECT id FROM project").fetchall():
+        ensure_methodologies(con, p["id"])
+    recipes.upgrade(con)
 
 
 def ensure_methodologies(con, project_id: int) -> list:

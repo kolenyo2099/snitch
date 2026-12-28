@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
-               gee, explain, geo, masks, notify, vlm, worker)
+               gee, explain, geo, masks, notify, seasons, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -710,18 +710,31 @@ def _lacks_sky(recipe, meta: dict) -> bool:
         not any(name.startswith(bl.SKY) for name in meta["bands"])
 
 
-def _request_baseline(con, project, m, before: str | None = None) -> bool:
+def _outdated(det, meta: dict) -> bool:
+    """Learned by an earlier version of the method, which described normal in other terms."""
+    return (meta.get("detector_id"), meta.get("detector_version")) != \
+        (det.spec.id, det.spec.version)
+
+
+def _baseline_meta(con, artifact_id: int | None) -> dict | None:
+    row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (artifact_id,)).fetchone()
+    return json.loads(row["meta_json"]) if row else None
+
+
+def _request_baseline(con, project, m, before: str | None = None,
+                      blocked: bool = True) -> bool:
     """Queue the learning step unless it is already under way, or was tried recently and
     there simply were not enough clear images. ``before`` keeps it to the period that an
-    existing baseline was learned from."""
+    existing baseline was learned from. Unless ``blocked``, monitoring goes on meanwhile
+    with the baseline there is."""
     if db.pending(con, "baseline", project["id"], methodology_id=m["id"]):
         return False
-    if (m["baseline_error"] or before) and m["baseline_attempted_at"] and \
+    if (m["baseline_error"] or not blocked) and m["baseline_attempted_at"] and \
             _now() - _dt(m["baseline_attempted_at"]) < BASELINE_RETRY:
         return False
     payload = {"project_id": project["id"], "methodology_id": m["id"]}
-    db.enqueue(con, "baseline", {**payload, **({"before": before} if before else
-                                               {"then_poll": True})}, project["id"])
+    db.enqueue(con, "baseline", {**payload, **({"before": before} if before else {}),
+                                 **({"then_poll": True} if blocked else {})}, project["id"])
     return True
 
 
@@ -760,7 +773,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
     it is for; returns ``fitted``, and either ``reason`` or what the caller must store."""
     spec = recipe.get("baseline", {})
     years, need = spec.get("min_years", 2), spec.get("min_observations", 30)
-    fewest = max(4, det.spec.min_baseline_observations // 4)
+    fewest = max(seasons.MIN_DATES, det.spec.min_baseline_observations // 4)
     knows_sky = "clear_sky" in recipe["mask_chain"]
     parts = [next((b for b in bands if b in recipe["bands"]), None)
              for bands in clearsky.BANDS.values()] + ["hidden"] if knows_sky else []
@@ -832,8 +845,9 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         return {"fitted": False, "observations": len(clear), "reason": reason}
     db.progress(con, job, len(stack), len(stack), "Learning what is normal: fitting…")
     crs, transform = last.data["_crs"], last.data["_transform"]
-    fitted = bl.fit(lambda scenes: det.fit_baseline(scenes, params), stack,
-                    by_pixel=getattr(det, "fits_by_pixel", True))
+    whole = {"_levels": det.levels(stack.sample(), params)} if hasattr(det, "levels") else {}
+    fitted = bl.fit(lambda scenes: det.fit_baseline(scenes, {**params, **whole}), stack,
+                    reach=det.spec.kernel_radius_px)
     fitted["sky"] = sky
     fitted_on = len(clear)
     clearest = max(range(len(looks_in)), key=lambda i: (
@@ -946,7 +960,8 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
             ids.append(_write_observation(con, project, s, got[1], {}, "usable",
                                           adapter_name=adapter.name))
         if len(stack) >= 8:
-            radar = bl.fit(det.fit_radar_baseline, stack)
+            levels = det.radar_levels(stack.sample())
+            radar = bl.fit(lambda scenes: det.fit_radar_baseline(scenes, levels), stack)
             shape = stack.shape
             fitted["coef"].update(radar["coef"])
             fitted["sigma"].update(radar["sigma"])
@@ -1201,6 +1216,12 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     try:
         adapter = _adapter_named(con, p, payload["adapter"])
         base = bl.load(con, baseline_id) if baseline_id else None
+        if base and _outdated(det, base["meta"]):
+            if kind != "forward":
+                raise ValueError("what is normal here was learned by an earlier version of "
+                                 "this method; learn it again first")
+            _request_baseline(con, p, m, before=base["meta"]["fitted_to"])
+            return {"deferred": "baseline"}     # the check that follows picks it up again
         look = look or _read(p, recipe, adapter, scene)
         recorded = clearsky.planes(look.data)
         _mask(look, recipe, params, aoi, sky=base["sky"] if base else None,
@@ -1209,7 +1230,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
         if kind == "forward":
             _report_masks(con, p, recipe, look)
             if base and _lacks_sky(recipe, base["meta"]):
-                _request_baseline(con, p, m, before=base["meta"]["fitted_to"])
+                _request_baseline(con, p, m, before=base["meta"]["fitted_to"],
+                                  blocked=False)
         if look.valid_fraction < _floor(recipe):
             return _record_blind(con, p, m, recipe, det, params, look, row)
         scored = _score(con, p, m, recipe, det, params, look, base, kind)
@@ -1465,9 +1487,9 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
     already part of normal. Returns (artifact id, params), or (None, why not)."""
     have = m["backtest_baseline_id"]
     if have:
-        row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (have,)).fetchone()
-        meta = json.loads(row["meta_json"]) if row else {}
-        fitted_to = None if not meta or _lacks_sky(recipe, meta) else meta["fitted_to"]
+        meta = _baseline_meta(con, have)
+        fitted_to = (None if not meta or _lacks_sky(recipe, meta) or _outdated(det, meta)
+                     else meta["fitted_to"])
         if fitted_to and -90 <= (split - _dt(fitted_to)).days <= 90:
             return have, params
     out = _fit_baseline(con, job, p, m, recipe, det, params, split, "baseline")
@@ -1556,6 +1578,16 @@ def reanalyse(con, job, payload):
         (m["id"],))
         # Already done by an earlier attempt at this same job.
         if not (r["supersedes_run_id"] and r["started_at"] >= since)]
+    current = con.execute("SELECT baseline_artifact_id, backtest_baseline_id FROM"
+                          " project_methodology WHERE id=?", (m["id"],)).fetchone()
+
+    def learned_from(used, kind):
+        """The baseline this date was scored with, or what has taken its place."""
+        used = renewed.get(used, used)
+        if used and not _outdated(det, _baseline_meta(con, used) or {}):
+            return used
+        return ((kind == "backtest" and current["backtest_baseline_id"])
+                or current["baseline_artifact_id"])
     n = failures = 0
     for r in rows:
         db.progress(con, job, n + failures, len(rows),
@@ -1567,7 +1599,7 @@ def reanalyse(con, job, payload):
                 "scene_id": r["scene_id"], "adapter": r["adapter"],
                 "item": json.loads(r["stac_item_json"]), "supersedes": r["id"],
                 "kind": "backtest" if r["kind"] == "backtest" else "reanalysis",
-                "baseline_artifact_id": renewed.get(used, used)})
+                "baseline_artifact_id": learned_from(used, r["kind"])})
             n += 1
         except Exception as e:  # noqa: BLE001
             # One bad scene must not abandon the reanalysis halfway: the parameters
@@ -1590,18 +1622,19 @@ def reanalyse(con, job, payload):
 
 
 def _refit_for(con, job, p, m, recipe, det, old: dict, new: dict) -> dict:
-    """Some settings shape the baseline itself. Changing one without learning again would
-    record a setting that was never used. Returns old baseline id -> new."""
-    schema = det.spec.param_schema
-    if all(old.get(k) == new.get(k) for k, v in schema.items() if v.get("refit")):
-        return {}
+    """Some settings shape the baseline itself, and so does a new version of the method.
+    Changing one without learning again would record a setting that was never used. Returns
+    old baseline id -> new."""
+    changed = any(old.get(k) != new.get(k) for k, v in det.spec.param_schema.items()
+                  if v.get("refit"))
     renewed = {}
     for column in ("baseline_artifact_id", "backtest_baseline_id"):
         have = m[column]
         if not have or have in renewed:
             continue
-        meta = json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?",
-                                      (have,)).fetchone()["meta_json"])
+        meta = _baseline_meta(con, have)
+        if not changed and not _outdated(det, meta):
+            continue
         out = _fit_baseline(con, job, p, m, recipe, det, new,
                             _dt(meta["fitted_to"]) + timedelta(days=1), "baseline")
         if out["fitted"]:

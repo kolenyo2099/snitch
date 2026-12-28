@@ -4,11 +4,19 @@ come out uniform on data where nothing changed."""
 import numpy as np
 import pytest
 
-from snitch import masks
+from snitch import baseline, masks
 from snitch.detectors import REGISTRY, S1RatioFlood, WishartOmnibus, _otsu
 
 ENL = 4.4
-RNG = np.random.default_rng(20260822)
+SEED = 20260822
+RNG = np.random.default_rng(SEED)
+
+
+@pytest.fixture(autouse=True)
+def _own_noise():
+    """The same noise for a test whichever others ran before it."""
+    global RNG
+    RNG = np.random.default_rng(SEED)
 
 
 def _speckle(sigma, shape, looks=ENL):
@@ -69,49 +77,154 @@ def test_wishart_polarity_is_declared_so_the_pipeline_compares_the_right_way():
     assert WishartOmnibus.spec.default_threshold == 0.01
 
 
+def _levels(det, stack):
+    kept = baseline.Stack(["VV", "VH"])
+    for day, data in stack:
+        kept.add(day, data)
+    try:
+        return det.levels(kept.sample(), {})
+    finally:
+        kept.close()
+
+
+def _fitted(det, stack, params=None):
+    """Learn the way the pipeline does: the shift of whole scenes is worked out first."""
+    return det.fit_baseline(stack, {**(params or {}), "_levels": _levels(det, stack)})
+
+
+def _db(ratio):
+    return 10 ** (ratio / 10)
+
+
+def test_ground_that_is_always_busy_needs_a_larger_change():
+    """A car park differs from itself on every pass. Judged by speckle alone it raised an
+    alarm on every image."""
+    det = WishartOmnibus()
+
+    def scene(day):
+        d = {"VV": _speckle(0.10, (60, 60)), "VH": _speckle(0.02, (60, 60))}
+        for pol in d:
+            d[pol][:, :30] *= _db(RNG.normal(0, 3.5, (60, 30))).astype("float32")
+        return d
+    base = _fitted(det, [(i * 12.0, scene(i)) for i in range(24)])
+    p = det.score(300.0, scene(0), base, {"threshold": 0.01, "enl": ENL}).score
+    assert (p[2:-2, 2:28] <= 0.01).mean() < 0.05
+    assert (p[2:-2, 32:-2] <= 0.01).mean() < 0.04
+    built = scene(0)
+    for pol in built:
+        built[pol][20:40, 5:25] *= 60
+    p = det.score(300.0, built, base, {"threshold": 0.01, "enl": ENL}).score
+    assert (p[22:38, 7:23] <= 0.01).mean() > 0.8
+
+
+def test_frost_over_the_whole_scene_is_not_activity():
+    det = WishartOmnibus()
+    base = _fitted(det, _stack(16))
+    _, target = _stack(1)[0]
+    frozen = {k: v * _db(-3) for k, v in target.items()}
+    r = det.score(0.0, frozen, base, {"threshold": 0.01, "enl": ENL})
+    assert (r.score <= 0.01).mean() < 0.04
+    assert any("whole scene" in n or "whole site" in n for n in r.notes), r.notes
+
+
+def test_a_change_over_a_third_of_the_site_does_not_hide_itself():
+    det = WishartOmnibus()
+    base = _fitted(det, _stack(16, shape=(80, 80)))
+    _, target = _stack(1, shape=(80, 80))[0]
+    for pol in target:
+        target[pol][:27] *= _db(8)
+    r = det.score(0.0, target, base, {"threshold": 0.01, "enl": ENL})
+    assert abs(r.aux["scene_shift_db"]["vv"]) < 0.4
+    assert (r.score[34:] <= 0.01).mean() < 0.04
+
+
 # --- R4 -------------------------------------------------------------------
 
-def test_ratio_flood_finds_the_drop_not_the_rise():
+def test_flood_finds_the_drop_not_the_rise():
     det = S1RatioFlood()
-    base = det.fit_baseline(_stack(10), {})
+    base = _fitted(det, _stack(10), {"polarisation": "VH"})
     _, target = _stack(1)[0]
     target = {k: v.copy() for k, v in target.items()}
     target["VH"][10:30, 10:30] *= 0.1            # flooded: specular, return collapses
-    target["VH"][40:50, 40:50] *= 8.0            # brighter: not a flood
+    target["VH"][40:56, 40:56] *= 8.0            # brighter: not a flood
     r = det.score(0.0, target, base, {"polarisation": "VH", "threshold": 1.25})
     flooded = r.score >= 1.25
     assert flooded[15:25, 15:25].mean() > 0.9
-    assert flooded[42:48, 42:48].mean() < 0.05
-    assert r.direction["vh_db"] < 0
+    assert not flooded[42:54, 42:54].any()
+    assert not flooded[:4].any() and not flooded[36:].any()
+    assert np.nanmedian(r.aux["_residuals"]["vh_db"][15:25, 15:25]) < -7
 
 
-def test_ratio_flood_baseline_median_ignores_one_flooded_reference_date():
+def test_frozen_fields_are_not_a_flood():
+    """Frost and drought darken every field at once. On a farmland site that opened a
+    2,000 hectare "flood" in January, behind which the real one in March went unreported."""
+    det = S1RatioFlood()
+    base = _fitted(det, _stack(12, shape=(80, 80)))
+    _, target = _stack(1, shape=(80, 80))[0]
+    frozen = {k: v * _db(-3.5) for k, v in target.items()}
+    r = det.score(0.0, frozen, base, {"threshold": 1.25})
+    assert not (r.score >= 1.25).any()
+    assert r.aux["scene_shift_db"] == pytest.approx(-3.5, abs=0.4)
+    assert r.notes
+    frozen["VH"][20:50, 20:50] *= _db(-8)        # and a flood on such a day still shows
+    r = det.score(0.0, frozen, base, {"threshold": 1.25})
+    assert (r.score >= 1.25)[25:45, 25:45].mean() > 0.95
+
+
+def test_a_field_whose_return_always_swings_is_not_a_flood():
+    """The same drop is news on steady ground and ordinary on ground that keeps being
+    ploughed, sown and mown."""
+    det = S1RatioFlood()
+
+    def scene(swing):
+        d = {"VV": _speckle(0.10, (90, 90)), "VH": _speckle(0.02, (90, 90))}
+        d["VH"][:, :24] *= _db(swing)
+        return d
+    base = _fitted(det, [(i * 12.0, scene(3.0 * (-1) ** i)) for i in range(24)])
+    now = scene(-5.0)
+    now["VH"][30:60, 50:74] *= _db(-5.0)
+    r = det.score(400.0, now, base, {"threshold": 1.25})
+    assert (r.score >= 1.25)[:, :18].mean() < 0.02
+    assert (r.score >= 1.25)[36:54, 56:68].mean() > 0.9
+
+
+def test_cold_spells_in_the_past_do_not_blur_what_is_normal():
+    stack = _stack(24, shape=(80, 80))
+    for _, data in stack[::3]:                   # every third image was taken in frost
+        for pol in data:
+            data[pol] *= _db(-3.5)
+    flood, activity = S1RatioFlood(), WishartOmnibus()
+    levels = _levels(flood, stack)["VH"]
+    frozen = np.arange(24) % 3 == 0
+    assert levels[frozen].mean() - levels[~frozen].mean() == pytest.approx(-3.5, abs=0.2)
+    assert np.median(_fitted(flood, stack)["sigma"]["VH"]) < 0.6
+    assert np.median(_fitted(activity, stack)["coef"]["UNREST"]) < 1.3
+
+
+def test_flood_baseline_ignores_one_flooded_reference_date():
     det = S1RatioFlood()
     stack = _stack(10)
     stack[4][1]["VH"][:] *= 0.05                 # one flooded date in the reference
-    base = det.fit_baseline(stack, {})
-    clean = det.fit_baseline(_stack(10), {})
-    ratio = np.nanmedian(base["coef"]["VH"][0] / clean["coef"]["VH"][0])
-    assert 0.7 < ratio < 1.4, ratio
+    flooded, clean = _fitted(det, stack), _fitted(det, _stack(10))
+    assert abs(np.nanmedian(flooded["coef"]["VH"][0] - clean["coef"]["VH"][0])) < 1.0
 
 
 def test_otsu_mode_derives_and_records_a_threshold():
     det = S1RatioFlood()
-    base = det.fit_baseline(_stack(10), {})
+    base = _fitted(det, _stack(12))
     _, target = _stack(1)[0]
     target = {k: v.copy() for k, v in target.items()}
-    target["VH"][:30] *= 0.08
+    target["VH"][:24] *= 0.08
     r = det.score(0.0, target, base, {"polarisation": "VH", "threshold_mode": "otsu"})
-    assert "derived_threshold" in r.aux
     t = r.aux["derived_threshold"]
-    assert 1.5 < t < 12.0, t
-    assert (r.score >= t)[:30].mean() > 0.85
-    assert (r.score >= t)[30:].mean() < 0.15
+    assert 1.05 < t < 2.0, t
+    assert (r.score >= t)[2:20].mean() > 0.9
+    assert (r.score >= t)[30:].mean() < 0.05
 
 
 def test_otsu_falls_back_loudly_when_the_scene_is_unimodal():
     det = S1RatioFlood()
-    base = det.fit_baseline(_stack(10), {})
+    base = _fitted(det, _stack(10))
     r = det.score(0.0, _stack(1)[0][1], base, {"threshold_mode": "otsu"})
     # a unimodal scene still yields a split; what must not happen is silence
     assert r.aux["threshold_mode"] == "otsu"

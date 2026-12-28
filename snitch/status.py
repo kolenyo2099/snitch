@@ -5,8 +5,9 @@ second needs an answer that is worked out, not assumed: a site nobody can see an
 where nothing happens look the same until something says which it is."""
 from __future__ import annotations
 import json
+import os
 
-from . import alerting, config, db, explain, geo, notify, scheduler
+from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
 from .detectors import REGISTRY as DETECTORS
 from .recipes import REGISTRY as RECIPES
 
@@ -108,10 +109,12 @@ def site(con, p, stopped: dict | None = None) -> dict:
                             (p["id"],)).fetchone()["t"]
     last_check = con.execute("SELECT MAX(updated_at) t FROM job WHERE project_id=? AND"
                              " kind='poll' AND status='done'", (p["id"],)).fetchone()["t"]
+    # A photograph if there is one: most people cannot read a radar image.
     latest = con.execute(
         "SELECT json_extract(picture_json, '$.artifact_id') id FROM observation WHERE"
         " project_id=? AND picture_json NOT NULL AND status='usable'"
-        " ORDER BY sensed_at DESC LIMIT 1", (p["id"],)).fetchone()
+        " ORDER BY json_extract(picture_json, '$.about') LIKE 'radar%', sensed_at DESC"
+        " LIMIT 1", (p["id"],)).fetchone()
     next_check = scheduler.next_poll(p["uuid"]) if p["status"] == "active" else None
     return {
         "uuid": p["uuid"], "name": p["name"], "description": p["description"],
@@ -273,6 +276,21 @@ def _pressing(confidence: str, severity: str) -> bool:
     return confidence == "confirmed" or alerting.tell_at_first_sight(severity)
 
 
+def _pictures(con, alert) -> dict:
+    """The pictures of an alert and the day each was taken. That need not be the day of the
+    alert: what radar found is shown on photographs from around that time. Pictures from
+    before Snitch wrote this down come without it."""
+    facts = {r["id"]: json.loads(r["meta_json"] or "{}") for r in con.execute(
+        "SELECT id, meta_json FROM artifact WHERE id IN (?,?,?)",
+        [alert[f"{k}_chip_id"] for k in ("before", "after", "overlay")])}
+
+    def chip(name):
+        i = alert[f"{name}_chip_id"]
+        return {"id": i, **{k: facts[i].get(k) for k in ("taken", "about", "size")}} \
+            if i in facts else None
+    return {"before": chip("before"), "after": chip("after"), "outlined": chip("overlay")}
+
+
 #: alert uuid -> a point on its ground. An outline can run to hundreds of kilobytes, the
 #: first screen asks every half minute, and an alert never moves.
 _places: dict[str, tuple | None] = {}
@@ -314,8 +332,7 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
         "n_alerts": n_alerts, "caveats": explain.caveats(json.loads(a["caveats_json"])),
-        "before_chip_id": a["before_chip_id"], "after_chip_id": a["after_chip_id"],
-        "overlay_chip_id": a["overlay_chip_id"],
+        "pictures": _pictures(con, a),
         "location": {"lon": where[0], "lat": where[1]} if where else None,
         "part": geo.part_of(json.loads(p["aoi_geojson"]), where) if where else None,
         "site": {"uuid": p["uuid"], "name": p["name"]},
@@ -384,6 +401,37 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
                             if more else None)}
 
 
+def _not_yet(con, incident, first) -> dict | None:
+    """The last image that showed this ground clearly, before the change was on it. The
+    change happened between then and the first sighting. None where that is not known, or
+    where the ground looked changed already."""
+    import numpy as np
+    import rasterio
+    m = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
+                    (incident["methodology_id"],)).fetchone()
+    recipe = RECIPES.get(m["recipe_id"] if m else None)
+    if not recipe:
+        return None
+    polarity = DETECTORS[recipe["detector"]].spec.score_polarity
+    changed_at = alerting.strength(first["threshold"], polarity)
+    ground = json.loads(first["geometry_geojson"])
+    for r in con.execute(
+            "SELECT uuid, sensed_at, score_raster_id FROM run WHERE methodology_id=? AND"
+            " status='ok' AND score_raster_id NOT NULL AND sensed_at<?"
+            f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT 20",
+            (incident["methodology_id"], first["sensed_at"])).fetchall():
+        path = artifacts.local_path(con, r["score_raster_id"])
+        if not path or not os.path.exists(path):
+            continue
+        with rasterio.open(path) as src:
+            here = geo.rasterise(ground, src.crs, src.transform, src.shape)
+            score = src.read(1)[here]
+        if score.size and np.isfinite(score).mean() >= 0.5:
+            already = (alerting.strength(score, polarity) >= changed_at).mean() >= 0.5
+            return None if already else {"t": r["sensed_at"], "run": r["uuid"]}
+    return None
+
+
 def event(con, incident_id: int) -> dict:
     """The whole story of one event: every alert, every later look at the same ground, and
     who was told."""
@@ -402,6 +450,7 @@ def event(con, incident_id: int) -> dict:
         told.setdefault(n["alert_id"], []).append({k: n[k] for k in n.keys()
                                                    if k != "alert_id"})
     out = _event(con, incident, alerts[-1], len(alerts))
+    out["not_yet"] = _not_yet(con, incident, alerts[0])
     out["alerts"] = [{
         "uuid": a["uuid"], "sensed_at": a["sensed_at"], "raised_at": a["raised_at"],
         "headline": notify.headline(dict(a)), "reason": a["reason"],

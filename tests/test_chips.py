@@ -3,7 +3,10 @@ B04/B03/B02, which used to return a two-band frame that crashed the PNG encoder 
 no alert of the flagship recipe could ever be raised. This is the regression suite for
 that: display_bands must hand back exactly three bands per recipe, and render must
 produce three valid PNGs for each."""
+import io
+
 import numpy as np
+from PIL import Image
 
 from snitch import chips
 from snitch.recipes import REGISTRY
@@ -57,5 +60,9 @@ def test_every_recipe_renders_before_after_overlay_pngs():
         pngs = chips.render(data, data, mask, stretch,
                             "2025-01-01", "2025-06-01", bands)
         assert set(pngs) == {"before", "after", "overlay"}, rid
-        for name, blob in pngs.items():
+        for name, (blob, facts) in pngs.items():
             assert blob[:8] == b"\x89PNG\r\n\x1a\n", f"{rid}/{name} is not a PNG"
+            assert facts["taken"] == ("2025-01-01" if name == "before" else "2025-06-01")
+            w, h = facts["size"]
+            size = Image.open(io.BytesIO(blob)).size
+            assert size[0] == w and size[1] > h, "the caption lies below the picture"

@@ -144,7 +144,9 @@ def _ordinal(n: int) -> str:
 
 def area(m2: float) -> str:
     """Hectares where they read naturally, square metres below one."""
-    return f"{m2 / 10_000:,.1f} hectares" if m2 >= 10_000 else f"{m2:,.0f} m²"
+    if m2 < 10_000:
+        return f"{m2:,.0f} m²"
+    return f"{m2 / 10_000:,.{0 if m2 >= 1_000_000 else 1}f} hectares"
 
 
 def _share(part: float, whole: float) -> str:
@@ -244,17 +246,17 @@ def explain(*, target_date: str, baseline_desc: str, changed_area_m2: float,
 
 
 NO_ALERT_REASONS = {
-    "below_threshold": "Scored, but no pixel crossed the alerting threshold.",
-    "below_mmu": "Pixels crossed the threshold but no patch was large enough to "
-                 "meet the minimum mapping unit.",
+    "below_threshold": "Nothing differed enough from normal to pass the threshold.",
+    "below_mmu": "Some spots passed the threshold, but none was as large as the smallest "
+                 "change to report.",
     "awaiting_confirmation": "A change is visible, but this method asks to see it on more "
                              "dates in a row before calling it confirmed.",
-    "continuing": "The same change as the event already reported, with little or no new "
-                  "ground. Nothing new to tell.",
-    "hysteresis": "The event already reported is still faintly visible, below the "
-                  "threshold for a new alert.",
-    "gated": "Not scored: too little of the area was usable on this date.",
-    "baseline_missing": "Not scored: this method has no baseline to compare with yet.",
+    "continuing": "The change that was already reported is still there, with little or no "
+                  "new ground.",
+    "hysteresis": "The change that was already reported is still faintly visible, below the "
+                  "threshold.",
+    "gated": "Not scored: too much of the site was hidden on this date.",
+    "baseline_missing": "Not scored: this method had not learned yet what is normal here.",
 }
 
 

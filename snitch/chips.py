@@ -183,10 +183,10 @@ def _thinned(data: dict) -> dict:
 
 def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: dict,
            before_date: str | None, after_date: str, bands=RGB,
-           resolution_m: float = 10.0) -> dict[str, bytes]:
-    """Returns {'before':png, 'after':png, 'overlay':png}. One stretch, both frames, one
-    window. Without a before frame there is no 'before' key: a copy of the after frame
-    under an earlier date would be a false statement about the ground."""
+           resolution_m: float = 10.0) -> dict[str, tuple[bytes, dict]]:
+    """Returns {'before', 'after', 'overlay'}: a PNG each, and what is on it. One stretch,
+    both frames, one window. Without a before frame there is no 'before' key: a copy of the
+    after frame under an earlier date would be a false statement about the ground."""
     window = focus(change_mask)
 
     def picture(data):
@@ -196,10 +196,14 @@ def render(before: dict | None, after: dict, change_mask: np.ndarray, stretch: d
     mask = change_mask[window]
     km = mask.shape[1] * resolution_m / 1000
     detail = f"{km:.1f} km across · {describe(bands, stretch)}"
+
+    def chip(img, title, taken):
+        # The size is that of the picture itself, without the caption below it.
+        return (_captioned(img, f"{title} · {taken}", detail),
+                {"taken": taken, "about": detail, "size": list(img.size)})
     now = picture(after)
-    out = {"after": _captioned(now, f"After · {after_date}", detail),
-           "overlay": _captioned(_outline(now, mask), f"Change outlined · {after_date}",
-                                 detail)}
+    out = {"after": chip(now, "After", after_date),
+           "overlay": chip(_outline(now, mask), "Change outlined", after_date)}
     if before is not None:
-        out["before"] = _captioned(picture(before), f"Before · {before_date}", detail)
+        out["before"] = chip(picture(before), "Before", before_date)
     return out

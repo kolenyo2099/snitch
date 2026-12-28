@@ -285,6 +285,24 @@ def test_the_history_of_a_site_is_one_line_per_image(client, records):
     assert items[-1]["alert"] == alert
 
 
+def test_the_cover_of_a_site_is_a_photograph_if_there_is_one(client, records):
+    """Most people cannot read a radar image, and that is often the newest."""
+    site = records.site()
+
+    def picture(day, artifact, about):
+        records.run(site, day)
+        records.con.execute(
+            "UPDATE observation SET picture_json=? WHERE scene_id=?",
+            (json.dumps({"artifact_id": artifact, "corners": [], "about": about}),
+             f"S2_{day}"))
+    picture("2025-05-01", 1, "radar, not a photograph, VV -22 to -9 dB")
+    assert look(client)["sites"][0]["picture"] == 1
+    picture("2025-05-02", 2, "true colour")
+    picture("2025-05-03", 3, "true colour")
+    picture("2025-05-04", 4, "radar, not a photograph, VV -22 to -9 dB")
+    assert look(client)["sites"][0]["picture"] == 3
+
+
 def test_every_image_is_listed_with_what_came_of_it(client, records):
     """Those that showed nothing too: left out, they would look like a quiet week."""
     from snitch import adapters, pipeline

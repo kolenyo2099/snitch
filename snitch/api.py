@@ -21,8 +21,8 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (adapters, alerting, artifacts, auth, config, db, gee, geo, notify, pwtt,
-               recipes, scheduler, status)
+from . import (adapters, alerting, artifacts, auth, config, db, gee, geo, masks, notify,
+               pwtt, recipes, scheduler, status)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -906,6 +906,10 @@ def run_detail(uuid: str, c=Depends(con)):
         " WHERE id IN (SELECT value FROM json_each(?))",
         (r["reference_observation_ids"] or "[]",)).fetchone()
     d["learned_from"] = dict(learned) if learned["n"] else None
+    layers = ((d.get("summary") or {}).get("aux") or {}).get("mask_layers") or {}
+    #: What hid part of the site, one raster per reason.
+    d["masks"] = [{"id": i, "label": masks.LABELS.get(name, name)}
+                  for name, i in layers.items()]
     for name, sign, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
         near = c.execute(
             "SELECT uuid, sensed_at FROM run WHERE methodology_id=? AND status IN"

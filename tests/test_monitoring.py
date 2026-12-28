@@ -280,7 +280,7 @@ def test_an_image_of_half_the_site_waits_for_the_other_half(site):
     late.item["geometry"] = scene.item["geometry"]
     assert pipeline._admit(con, p, recipe, [late], mid) == []
     o = con.execute("SELECT * FROM observation").fetchone()
-    assert o["status"] == "rejected" and "AOI coverage 50%" in o["rejection_reason"]
+    assert o["status"] == "rejected" and "covers only 50%" in o["rejection_reason"]
 
     # The neighbouring tile turned up after all.
     late.item["geometry"]["coordinates"] = [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]]
@@ -426,6 +426,48 @@ def test_the_before_picture_shows_the_site_before_it_changed(site, monkeypatch):
     night(con, p)
     assert len(seen) == 2
     assert all(before < changed <= after for before, after in seen), seen
+
+
+def test_an_event_says_between_which_images_it_happened(site):
+    """An image with a cloud over that very ground narrows nothing down, and ground that
+    looked changed at the first clear look may have been so for years."""
+    from snitch import artifacts, status
+    con, sky, _ = site
+    p = _project(con)
+    sky.changed = str(ago(12).date())
+    night(con, p)
+    event = con.execute("SELECT id, opened_at FROM incident").fetchone()
+    before = [r for r in runs(con) if r["sensed_at"] < event["opened_at"]][::-1]
+    assert len(before) >= 2
+
+    def answer():
+        return (status.event(con, event["id"])["not_yet"] or {}).get("run")
+
+    def shows(run, score):
+        raster = artifacts.put_cog(con, np.full(SHAPE, score, "float32"), "EPSG:32631",
+                                   TRANSFORM, {"run": run["uuid"], "score": str(score)})
+        con.execute("UPDATE run SET score_raster_id=? WHERE id=?", (raster, run["id"]))
+    assert answer() == before[0]["uuid"]
+    shows(before[0], np.nan)
+    assert answer() == before[1]["uuid"], "nobody could see the ground on the first"
+    shows(before[1], 50.0)
+    assert answer() is None
+
+
+def test_the_pictures_of_an_alert_say_when_they_were_taken(site):
+    from snitch import status
+    con, sky, _ = site
+    p = _project(con)
+    changed = sky.changed = str(ago(12).date())
+    night(con, p)
+    e = status.events(con)["items"][0]
+    shown = e["pictures"]
+    assert shown["before"]["taken"] < changed <= shown["after"]["taken"]
+    assert shown["outlined"]["taken"] == shown["after"]["taken"] == e["sensed_at"][:10]
+    assert shown["before"]["size"] == shown["after"]["size"]
+    con.execute("UPDATE artifact SET meta_json='{}'")
+    old = status.events(con)["items"][0]["pictures"]["before"]
+    assert old["id"] and old["taken"] is None, "from before this was written down"
 
 
 def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):

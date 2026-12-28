@@ -284,13 +284,16 @@ def _admit(con, project, recipe, scenes, methodology_id: int):
         if cover < floor:
             _write_observation(con, project, s, valid_fraction=0.0, mask_summary={},
                                status="rejected", rejection_reason=(
-                                   f"AOI coverage {cover:.0%}: this image shows less than "
-                                   f"the {floor:.0%} of the site needed to score it"))
+                                   f"{_OFF_FRAME} {cover:.0%} of the site. At least "
+                                   f"{floor:.0%} are needed to score it."))
             continue
         out.append(s)
     return out
 
 
+#: How the reason starts when an image ends inside the site. That is the satellite's track,
+#: not the weather, so it never counts as being blind. The second is what older versions wrote.
+_OFF_FRAME, _OFF_FRAME_OLD = "The image covers only", "AOI coverage"
 _RANK = "CASE {}status WHEN 'usable' THEN 2 WHEN 'partial' THEN 1 ELSE 0 END"
 
 
@@ -357,7 +360,8 @@ def _check_visibility(con, project, recipe):
     for r in con.execute(
             "SELECT status, sensed_at, valid_fraction FROM observation WHERE project_id=?"
             f" AND {_of_sensor(sensor)}"
-            " AND COALESCE(rejection_reason,'') NOT LIKE 'AOI coverage%'"
+            f" AND COALESCE(rejection_reason,'') NOT LIKE '{_OFF_FRAME}%'"
+            f" AND COALESCE(rejection_reason,'') NOT LIKE '{_OFF_FRAME_OLD}%'"
             " ORDER BY sensed_at DESC", (project["id"],)):
         if r["status"] == "usable":
             break
@@ -1281,7 +1285,8 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
     with db.transaction(con):
         obs_id = _write_observation(
             con, p, scene, vf, look.masked, "partial" if vf > 0 else "rejected",
-            rejection_reason=f"valid fraction {vf:.0%} below the {floor:.0%} gate",
+            rejection_reason=(f"{vf:.0%} of the site was visible. At least {floor:.0%} are "
+                              "needed to score it."),
             adapter_name=look.adapter, picture=look.picture)
         _insert_run(con, {**row, "status": "skipped", "skip_reason": "gated",
                           "target_observation_id": obs_id, "mask_raster_id": mask_id,
@@ -1491,10 +1496,10 @@ def _render_chips(con, project, recipe, adapter, look: Look, mask, params, recen
                         before_date=frame[1] if frame else None,
                         after_date=look.scene.datetime[:10], bands=bands,
                         resolution_m=abs(look.data["_transform"].a))
-    ids = {k: artifacts.put_bytes(con, v, "image/png",
+    ids = {k: artifacts.put_bytes(con, png, "image/png",
                                   {"kind": f"{k}_chip", "scene": look.scene.scene_id,
-                                   "stretch": stretch})
-           for k, v in pngs.items()}
+                                   "stretch": stretch, **facts})
+           for k, (png, facts) in pngs.items()}
     for name, artifact_id in ids.items():
         artifacts.link_project(con, artifact_id, project["id"], "chips",
                                f"{look.scene.scene_id}_{recipe['id']}_{name}.png")

@@ -33,7 +33,12 @@ class DetectorResult:
     valid: np.ndarray
     direction: dict | None
     aux: dict
+    #: Everything the method has to say, stored with the run.
     notes: list[str]
+    #: The notes that weaken *this* result. Limits that hold on every date belong in
+    #: ``notes`` only: a caveat printed on every alert is a caveat nobody reads. None
+    #: means every note counts.
+    assumptions: list[str] | None = None
 
 
 def index(data: dict, a: str, b: str) -> np.ndarray:
@@ -49,6 +54,20 @@ def _design(days: np.ndarray, harmonics: int) -> np.ndarray:
         w = 2 * np.pi * k * days / YEAR
         cols += [np.cos(w), np.sin(w)]
     return np.stack(cols, axis=1)
+
+
+def _least_squares(X: np.ndarray, Y: np.ndarray, good: np.ndarray) -> np.ndarray:
+    """One regression per column of ``Y`` (dates by pixels), each over its own clear dates.
+    NaN where a pixel has too few of them to say anything."""
+    w = good.astype("float64")
+    normal = np.einsum("tp,ti,tj->pij", w, X, X, optimize=True)
+    rhs = np.einsum("tp,ti->pi", Y * w, X, optimize=True)
+    # The pseudo-inverse is the same minimum-norm answer lstsq gives when a pixel was only
+    # ever clear in one season and its seasonal terms cannot be told apart.
+    coef = np.einsum("pij,pj->ip", np.linalg.pinv(normal, rcond=1e-12, hermitian=True), rhs,
+                     optimize=True)
+    coef[:, good.sum(0) < X.shape[1] + 2] = np.nan
+    return coef
 
 
 class HarmonicResidual:
@@ -67,7 +86,7 @@ class HarmonicResidual:
                              "away from what this pixel normally does on this date."),
         reference={"citation": "Zhu, Z. & Woodcock, C.E. (2014), RSE 144, 152-171.",
                    "url": "https://doi.org/10.1016/j.rse.2014.01.011"},
-        param_schema={"harmonics": {"type": "integer", "default": 2},
+        param_schema={"harmonics": {"type": "integer", "default": 2, "refit": True},
                       "threshold": {"type": "number", "default": 3.0}},
     )
 
@@ -83,17 +102,9 @@ class HarmonicResidual:
         for name, (a, b) in self.INDICES.items():
             Y = np.stack([index(d, a, b) for _, d in stack])       # (t, y, x)
             t, ny, nx = Y.shape
-            Yf = Y.reshape(t, -1)
+            Yf = Y.reshape(t, -1).astype("float64")
             good = np.isfinite(Yf)
-            Yz = np.where(good, Yf, 0.0)
-            # least squares per pixel, ignoring NaNs via weights
-            coef = np.empty((X.shape[1], Yf.shape[1]), dtype="float32")
-            for j in range(Yf.shape[1]):
-                g = good[:, j]
-                if g.sum() < X.shape[1] + 2:
-                    coef[:, j] = np.nan
-                    continue
-                coef[:, j] = np.linalg.lstsq(X[g], Yz[g, j], rcond=None)[0]
+            coef = _least_squares(X, np.where(good, Yf, 0.0), good).astype("float32")
             resid = Yf - X @ coef
             resid[~good] = np.nan
             mad = np.nanmedian(np.abs(resid - np.nanmedian(resid, 0)), 0)
@@ -428,11 +439,15 @@ class DNBR:
                                "severity_breaks": [float(x) for x in breaks],
                                "reference_season_month": month + 1,
                                "seasonal_reference_available": available,
-                               "baseline_n_obs": baseline["n_obs"]}, notes)
+                               "baseline_n_obs": baseline["n_obs"],
+                               "_residuals": {"nbr": -dnbr / 1000.0}}, notes)
 
 
 class MNDWIExtent:
     """Season-matched optical water classification and extent change."""
+
+    #: The water cut comes from each scene's whole histogram.
+    fits_by_pixel = False
 
     spec = DetectorSpec(
         id="mndwi_extent", version="1.0", display_name="Seasonal water extent change",
@@ -456,15 +471,17 @@ class MNDWIExtent:
         for day, data in stack:
             m = self._mndwi(data)
             t = _otsu_bimodal(m)
-            waters.append((int((day % YEAR) // (YEAR / 12)), m > (0.0 if t is None else t)))
+            # Cloud over a lake is "not seen", not "dry".
+            water = np.where(np.isfinite(m), m > (0.0 if t is None else t), np.nan)
+            waters.append((int((day % YEAR) // (YEAR / 12)), water.astype("float32")))
         shape = waters[0][1].shape
-        all_water = np.stack([w for _, w in waters])
-        global_extent = np.nanmedian(all_water.astype("float32"), 0)
         months = []
-        for month in range(12):
-            selected = [w for m, w in waters if m == month]
-            months.append(np.nanmedian(np.stack(selected).astype("float32"), 0)
-                          if selected else global_extent)
+        with _quiet():
+            global_extent = np.nanmedian(np.stack([w for _, w in waters]), 0)
+            for month in range(12):
+                selected = [w for m, w in waters if m == month]
+                seen = np.nanmedian(np.stack(selected), 0) if selected else global_extent
+                months.append(np.where(np.isfinite(seen), seen, global_extent))
         return {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
                 "coef": {"WATER": np.stack(months).astype("float32")},
                 "sigma": {"WATER": np.zeros(shape, "float32")}}
@@ -543,11 +560,12 @@ class BuiltupDual:
     def score(self, day, target, baseline, params):
         plane, month, season_available = _season_plane(baseline, day)
         values = {"ndbi": self._ndbi(target), "brightness": self._brightness(target)}
-        zs = {}
+        zs, residuals = {}, {}
         for key, value in values.items():
             name = key.upper()
+            residuals[key] = value - baseline["coef"][name][plane]
             with np.errstate(invalid="ignore", divide="ignore"):
-                zs[key] = (value - baseline["coef"][name][plane]) / baseline["sigma"][name]
+                zs[key] = residuals[key] / baseline["sigma"][name]
         optical = np.minimum(zs["ndbi"], zs["brightness"])
         radar = None
         if all(p in target and f"RADAR_{p}" in baseline["coef"]
@@ -580,9 +598,10 @@ class BuiltupDual:
             "No same-orbit radar observation was available near this optical date; "
             "confirmation therefore requires three optical observations."])
         return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
-                              {k: float(np.nanmedian(v)) for k, v in zs.items()
+                              {k: float(np.nanmedian(v)) for k, v in residuals.items()
                                if np.isfinite(v).any()},
-                              {"streams": (["optical", "radar"] if radar is not None
+                              {"_residuals": residuals,
+                               "streams": (["optical", "radar"] if radar is not None
                                            else ["optical"]),
                                "_cross_stream_agreement": agreement,
                                "radar_baseline_n_obs": (int(baseline["coef"]
@@ -667,8 +686,8 @@ class IrmadCva:
         ndvi_obs = index(target, "B08", "B04")
         nbr_ref = index({"B08": ref[..., 3], "B12": ref[..., 5]}, "B08", "B12")
         nbr_obs = index(target, "B08", "B12")
-        direction = {"ndvi": float(np.nanmedian(ndvi_obs - ndvi_ref)),
-                     "nbr": float(np.nanmedian(nbr_obs - nbr_ref))}
+        residuals = {"ndvi": ndvi_obs - ndvi_ref, "nbr": nbr_obs - nbr_ref}
+        direction = {k: float(np.nanmedian(v)) for k, v in residuals.items()}
         notes = []
         if allow_mismatch:
             notes.append("Same-season matching was explicitly overridden; phenology "
@@ -682,7 +701,8 @@ class IrmadCva:
                                "canonical_correlations": rho.tolist(),
                                "reference_season_month": month + 1,
                                "seasonal_reference_available": available,
-                               "season_mismatch_override": allow_mismatch}, notes)
+                               "season_mismatch_override": allow_mismatch,
+                               "_residuals": residuals}, notes)
 
 
 class S1RatioFlood:
@@ -748,11 +768,12 @@ class S1RatioFlood:
                 aux["derived_threshold"] = float(10 ** (t_db / 10.0))
                 aux["derived_threshold_db"] = float(t_db)
         drop_db = _db(obs) - _db(ref)
+        aux["_residuals"] = {f"{pol.lower()}_db": drop_db}
         return DetectorResult(
             ratio.astype("float32"), valid,
             {f"{pol.lower()}_db": float(np.nanmedian(drop_db))
              if np.isfinite(drop_db).any() else 0.0},
-            aux, notes + [
+            aux, assumptions=list(notes), notes=notes + [
                 "SAR reads smooth dry surfaces — tarmac, sand, dry riverbeds — as "
                 "water, under-detects flooding beneath vegetation canopy and in dense "
                 "urban areas because of double bounce, and loses open water entirely "
@@ -831,7 +852,9 @@ class WishartOmnibus:
             stat = 2.0 * (n * np.log(det_p) - n1 * np.log(det_b) - n2 * np.log(det_t))
         # f = (k-1) * q, with q = 2 free parameters in a diagonal 2x2 matrix
         f = (2 - 1) * len(self.POLS)
-        stat = np.where(np.isfinite(stat) & (stat > 0), stat, np.nan)
+        # Identical means give zero, and rounding can take that just below: no evidence of
+        # change, which is an answer, not a gap in the data.
+        stat = np.where(np.isfinite(stat), np.maximum(stat, 0.0), np.nan)
         p_value = chi2.sf(stat, f).astype("float32")
         valid = np.isfinite(p_value)
         p_value = np.where(valid, p_value, 1.0).astype("float32")   # 1.0 = no evidence
@@ -846,13 +869,14 @@ class WishartOmnibus:
                "alpha": alpha,
                "expected_false_positives": int(round(alpha * int(valid.sum()))),
                "_loewner": {"increase": up, "decrease": down}}
+        assumptions = list(notes)
         notes.append(f"At alpha={alpha:g} over {int(valid.sum())} valid pixels, "
                      f"{aux['expected_false_positives']} pixels are expected to cross "
                      "by chance alone; the minimum mapping unit is what suppresses "
                      "them.")
         notes.append("The Wishart model assumes unfiltered multilook intensities. "
                      "Speckle filtering this input would invalidate the p-value.")
-        return DetectorResult(p_value, valid, None, aux, notes)
+        return DetectorResult(p_value, valid, None, aux, notes, assumptions)
 
 
 class PwttDamage:
@@ -941,6 +965,7 @@ class PwttDamage:
                 f"{coverage['min_pre_scenes_per_orbit']} pre-conflict and "
                 f"{coverage['min_post_scenes_per_orbit']} post-event scenes; the "
                 "normal approximation behind the p-values assumes more.")
+        assumptions = list(notes)
         notes.append("Damage is scored only where Dynamic World reported built-up "
                      "cover above 0.1 before the conflict; everything outside that "
                      "mask is unscored, not undamaged.")
@@ -949,7 +974,7 @@ class PwttDamage:
             {"compute_backend": "gee", "method_windows": settings,
              "coverage": coverage,
              "eecu_estimate": pwtt.eecu_estimate(shape, coverage["post_scenes"])},
-            notes)
+            notes, assumptions)
 
 
 REGISTRY = {d.spec.id: d for d in [

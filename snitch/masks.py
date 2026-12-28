@@ -1,8 +1,16 @@
-"""Mask chain. Each mask returns a boolean 'invalid' array plus a pixel count."""
+"""Mask chain. Each mask returns a boolean 'invalid' array plus a pixel count.
+
+Two different questions are kept apart here. *Could this date be seen?* is about cloud,
+shadow, snow and missing data, and decides whether the date is scored at all. *Can this
+ground ever be scored?* is about terrain and permanent water, and is the same on every
+date: it shrinks the area being watched, and must never make a clear day look cloudy."""
 import numpy as np
 
 SCL_CLOUD = (3, 8, 9, 10)   # shadow, cloud medium/high, cirrus
 SCL_SNOW = (11,)
+#: Snow is bright in green and near-infrared; water is dark in both (Hall et al. 1995,
+#: the MODIS snow product's own guard against mapping lakes as snow).
+SNOW_MIN_GREEN, SNOW_MIN_NIR = 0.10, 0.11
 
 
 def _dilate(m: np.ndarray, r: int) -> np.ndarray:
@@ -61,19 +69,30 @@ def scl_shadow(data: dict, params: dict) -> np.ndarray:
 
 
 def snow(data: dict, params: dict) -> np.ndarray:
+    """Snow and ice. The green/shortwave index alone is also the standard index for open
+    water, so it only counts on ground that is bright: lakes reflect almost nothing."""
     scl = data.get("SCL")
     m = np.isin(np.nan_to_num(scl, nan=0).astype(int), SCL_SNOW) if scl is not None \
         else np.zeros(next(iter(data.values())).shape, bool)
     if "B03" in data and "B11" in data:
         with np.errstate(invalid="ignore", divide="ignore"):
             ndsi = (data["B03"] - data["B11"]) / (data["B03"] + data["B11"])
-        m |= np.nan_to_num(ndsi, nan=0) > 0.4
+            bright = data["B03"] > SNOW_MIN_GREEN
+            nir = data.get("B08", data.get("B8A"))
+            if nir is not None:
+                bright &= nir > SNOW_MIN_NIR
+        m |= (np.nan_to_num(ndsi, nan=0) > 0.4) & bright
     return m
+
+
+#: Layers that describe other pixels rather than measure the ground. A gap in one is
+#: judged by its own mask, not counted as missing imagery.
+AUXILIARY = {"cs", "cloud_probability", "permanent_water"}
 
 
 def nodata(data: dict, params: dict) -> np.ndarray:
     return ~np.all([np.isfinite(v) for k, v in data.items()
-                    if not k.startswith("_")], axis=0)
+                    if not k.startswith("_") and k not in AUXILIARY], axis=0)
 
 
 def slope(data: dict, params: dict) -> np.ndarray | None:
@@ -126,11 +145,37 @@ CHAIN = {"cloudscore_plus": cloudscore_plus, "s2cloudless": s2cloudless,
 _SCL_FALLBACKS = ("cloudscore_plus", "s2cloudless")
 
 
+#: Masks that describe the ground rather than the day.
+STATIC = ("slope", "hand", "water_permanent")
+
+
+def inside_aoi(data: dict, params: dict, shape: tuple) -> np.ndarray | None:
+    """Which pixels of the grid lie inside the drawn area. The grid is the area's bounding
+    box, so without this a triangle is "half cloud" on the clearest day of the year.
+    None when the grid's position is unknown."""
+    aoi, crs, transform = params.get("_aoi"), data.get("_crs"), data.get("_transform")
+    if not aoi or not crs or transform is None:
+        return None
+    from .geo import rasterise
+    try:
+        inside = rasterise(aoi, crs, transform, shape)
+    except Exception:  # noqa: BLE001 - a grid that cannot be placed is just unknown
+        return None
+    return inside if inside.any() else None
+
+
 def apply_chain(data: dict, names: list[str], params: dict | None = None):
-    """Returns (invalid_mask, {mask_name: pixels_removed}, valid_fraction)."""
+    """Returns (invalid_mask, {mask_name: pixels_removed}, valid_fraction).
+
+    ``valid_fraction`` is the share of the *scoreable* area that this date showed: inside
+    the drawn shape, and not permanently excluded by terrain or water. Pixel counts are
+    likewise only of pixels inside the shape."""
     params = params or {}
     shape = next(v.shape for k, v in data.items() if not k.startswith("_"))
+    inside = inside_aoi(data, params, shape)
+    counted = inside if inside is not None else np.ones(shape, bool)
     invalid = np.zeros(shape, bool)
+    excluded = np.zeros(shape, bool)
     summary = {}
     components = {}
     substitutes = {}
@@ -142,13 +187,22 @@ def apply_chain(data: dict, names: list[str], params: dict | None = None):
         if m is None:
             summary[n] = None      # declared by the recipe, unavailable at run time
             continue
-        components[n] = m.astype(bool)
-        summary[n] = int((m & ~invalid).sum())
+        m = m.astype(bool)
+        components[n] = m & counted
+        summary[n] = int((m & ~invalid & counted).sum())
         invalid |= m
+        if n in STATIC:
+            excluded |= m
     for n in names:
         if n not in CHAIN:
             summary[n] = None      # declared by the recipe, not implemented here
-    valid_fraction = float(1.0 - invalid.mean())
+    scoreable = counted & ~excluded
+    total, seen = int(scoreable.sum()), int((scoreable & ~invalid).sum())
+    valid_fraction = float(seen / total) if total else 0.0
+    if inside is not None:
+        invalid |= ~inside
     data["_mask_components"] = components
     data["_mask_substitutes"] = substitutes
+    data["_inside"] = inside
+    data["_scoreable_fraction"] = float(total / max(int(counted.sum()), 1))
     return invalid, summary, valid_fraction

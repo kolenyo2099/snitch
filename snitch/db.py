@@ -1,5 +1,6 @@
 """SQLite schema, connection, and the job queue."""
 import json, os, sqlite3, uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from .config import data_dir
@@ -10,8 +11,6 @@ from .log import log
 # trees depending on which module resolved the path first.
 DATA_DIR = data_dir()
 DB_PATH = os.path.join(DATA_DIR, "snitch.db")
-# Kept separate from DB_PATH on purpose; see scheduler.start().
-SCHEDULER_DB_PATH = os.path.join(DATA_DIR, "scheduler.db")
 
 
 def _adopt_legacy_files() -> None:
@@ -116,6 +115,28 @@ CREATE TABLE IF NOT EXISTS job (
   progress_note TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
+-- What each scored date showed at the place of each open event: seen, faint (below the
+-- threshold but not gone), hidden (that ground was under cloud) or gone. Confirmation and
+-- closing are decided from these rows, so "not seen again" is never confused with "could
+-- not look".
+CREATE TABLE IF NOT EXISTS sighting (
+  incident_id INTEGER NOT NULL REFERENCES incident(id),
+  run_id INTEGER NOT NULL REFERENCES run(id),
+  state TEXT NOT NULL, area_m2 REAL NOT NULL DEFAULT 0, score REAL,
+  PRIMARY KEY (incident_id, run_id));
+
+-- One row per delivery attempt that reached a conclusion, so "was I told about this?"
+-- has an answer on the alert itself rather than in a log file.
+CREATE TABLE IF NOT EXISTS notification (
+  id INTEGER PRIMARY KEY, alert_id INTEGER NOT NULL REFERENCES alert(id),
+  channel TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, error TEXT,
+  at TEXT NOT NULL);
+
+-- Proof of life for the processes nobody looks at. A worker that died quietly is a
+-- monitor that will never alert again.
+CREATE TABLE IF NOT EXISTS heartbeat (
+  name TEXT PRIMARY KEY, at TEXT NOT NULL, detail TEXT);
+
 CREATE TABLE IF NOT EXISTS gee_usage (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES project(id),
   kind TEXT NOT NULL, eecu REAL NOT NULL, detail_json TEXT,
@@ -128,11 +149,53 @@ CREATE INDEX IF NOT EXISTS ix_run ON run(project_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_alert ON alert(project_id, sensed_at);
 CREATE INDEX IF NOT EXISTS ix_diag ON diagnostic(project_id, occurred_at);
 CREATE INDEX IF NOT EXISTS ix_job ON job(status, available_at);
+CREATE INDEX IF NOT EXISTS ix_job_project ON job(project_id, status, kind);
+CREATE INDEX IF NOT EXISTS ix_notification ON notification(alert_id);
 """
+
+#: Indexes on columns that older databases only gain in ``_migrate``.
+_LATE_INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_run_scene ON run(methodology_id, scene_id);
+CREATE INDEX IF NOT EXISTS ix_alert_run ON alert(run_id);
+CREATE INDEX IF NOT EXISTS ix_alert_incident ON alert(incident_id);
+"""
+
+
+def live_run(alias: str = "run") -> str:
+    """SQL condition: this is the result that counts for its scene.
+
+    Nothing is ever overwritten, so a scene that was re-scored has several runs. The one
+    that counts is the newest that finished, per methodology and scene; every reader that
+    ranks, counts, plots or alerts must say so, or old results are counted twice."""
+    return ("NOT EXISTS (SELECT 1 FROM run newer"
+            f" WHERE newer.methodology_id={alias}.methodology_id"
+            f" AND newer.scene_id={alias}.scene_id AND newer.id>{alias}.id"
+            " AND newer.status IN ('ok','skipped'))")
+
+
+def live_alert(alias: str = "alert") -> str:
+    """SQL condition: the run that raised this alert has not been replaced since."""
+    return ("NOT EXISTS (SELECT 1 FROM run mine JOIN run newer"
+            " ON newer.methodology_id=mine.methodology_id"
+            " AND newer.scene_id=mine.scene_id AND newer.id>mine.id"
+            f" WHERE mine.id={alias}.run_id AND newer.status IN ('ok','skipped'))")
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def transaction(con):
+    """All of it or none of it. A run without its alert, or an alert without its event, is
+    a change nobody is told about."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield con
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
 
 
 def new_uuid() -> str:
@@ -154,9 +217,30 @@ def _integrity_check(con, path: str) -> None:
             f"recover with: sqlite3 {path} .recover | sqlite3 {path}.recovered")
 
 
+#: Files this process has already created or migrated. Every API request opens its own
+#: connection, and none of them needs to re-read the whole schema first.
+_PREPARED: set[str] = set()
+
+
+def _prepare(con) -> None:
+    """Create and migrate. The API and the worker usually start in the same second, so
+    the check-then-alter runs under one write lock: the loser waits and finds the
+    columns already there instead of failing on a duplicate."""
+    con.executescript(SCHEMA)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        _migrate(con)
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.executescript(_LATE_INDEXES)
+
+
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or DB_PATH
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    known = path in _PREPARED and os.path.exists(path)
     # check_same_thread=False: FastAPI runs a sync dependency's teardown on whatever
     # worker thread is free, which is not always the one that opened the connection.
     # Each request still gets its own connection, so no two threads share one.
@@ -169,9 +253,49 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     con.execute("PRAGMA synchronous=FULL")
     if not _CHECKED:
         _integrity_check(con, path)
-    con.executescript(SCHEMA)
-    _migrate(con)
+    if not known:
+        _prepare(con)
+        _PREPARED.add(path)
     return con
+
+
+#: Columns added after the first release, per table. New databases get them the same
+#: way old ones do, so there is one definition of each.
+_ADDED_COLUMNS = {
+    "job": (("progress_done", "INTEGER NOT NULL DEFAULT 0"),
+            ("progress_total", "INTEGER"), ("progress_note", "TEXT")),
+    # Which scene a run attempted, and when that scene was taken. Without them a scene
+    # that failed to load has no date at all, and history can only be ordered by when
+    # the computer got round to it.
+    "run": (("scene_id", "TEXT"), ("sensed_at", "TEXT")),
+    # Ground this alert covers that no earlier alert of its event did, why it was raised
+    # (opened, confirmed, grew, stronger), and what its severity was judged against.
+    "alert": (("new_area_m2", "REAL"), ("severity_basis", "TEXT"), ("reason", "TEXT")),
+    # What the person decided about the event as a whole, and what each notification
+    # channel last said about it.
+    "incident": (("user_status", "TEXT NOT NULL DEFAULT 'new'"), ("user_note", "TEXT"),
+                 ("told_json", "TEXT NOT NULL DEFAULT '{}'")),
+    # A backtest needs a baseline from before the years it scores; monitoring needs one
+    # from the years just gone. Sharing one made every change of the last three years
+    # look new on the first night.
+    "project_methodology": (("baseline_error", "TEXT"),
+                            ("baseline_attempted_at", "TEXT"),
+                            ("backtest_baseline_id", "INTEGER REFERENCES artifact(id)")),
+    "diagnostic": (("last_seen_at", "TEXT"), ("occurrences", "INTEGER NOT NULL DEFAULT 1"),
+                   ("notified_at", "TEXT")),
+}
+
+_BACKFILL = {
+    ("run", "scene_id"): "UPDATE run SET scene_id=(SELECT scene_id FROM observation o"
+                         " WHERE o.id=run.target_observation_id)",
+    ("run", "sensed_at"): "UPDATE run SET sensed_at=(SELECT sensed_at FROM observation o"
+                          " WHERE o.id=run.target_observation_id)",
+    # The event's verdict starts as whatever was last said about it.
+    ("incident", "user_status"):
+        "UPDATE incident SET user_status=COALESCE((SELECT user_status FROM alert a"
+        " WHERE a.incident_id=incident.id ORDER BY a.sensed_at DESC, a.id DESC LIMIT 1),"
+        " 'new')",
+}
 
 
 def _columns(con, table: str) -> set[str]:
@@ -185,10 +309,19 @@ def _migrate(con) -> None:
         if "methodology_id" not in _columns(con, table):
             con.execute(f"ALTER TABLE {table} ADD COLUMN methodology_id INTEGER"
                         f" REFERENCES project_methodology(id)")
-    for col, decl in (("progress_done", "INTEGER NOT NULL DEFAULT 0"),
-                      ("progress_total", "INTEGER"), ("progress_note", "TEXT")):
-        if col not in _columns(con, "job"):
-            con.execute(f"ALTER TABLE job ADD COLUMN {col} {decl}")
+    for table, cols in _ADDED_COLUMNS.items():
+        have = _columns(con, table)
+        for col, decl in cols:
+            if col not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                backfill = _BACKFILL.get((table, col))
+                if backfill:
+                    con.execute(backfill)
+    # Every alert raised before sightings were recorded is itself one.
+    if not con.execute("SELECT 1 FROM sighting LIMIT 1").fetchone():
+        con.execute("INSERT OR IGNORE INTO sighting(incident_id, run_id, state, area_m2,"
+                    " score) SELECT incident_id, run_id, 'seen', changed_area_m2, score"
+                    " FROM alert WHERE incident_id IS NOT NULL")
 
 
 def ensure_methodologies(con, project_id: int) -> list:
@@ -252,24 +385,75 @@ def enqueue(con, kind: str, payload: dict, project_id: int | None = None,
     return cur.lastrowid
 
 
-def lease(con, lease_seconds: int = LEASE_SECONDS):
-    """Atomically claim one due job. Returns a Row or None."""
+def pending(con, kind: str, project_id: int | None = None, besides=None, **match) -> bool:
+    """Is a job like this already waiting or running? ``match`` compares payload keys;
+    ``besides`` is the job that is asking."""
+    for r in con.execute("SELECT id, payload_json FROM job WHERE kind=? AND project_id IS"
+                         " ? AND status IN ('queued','leased')", (kind, project_id)):
+        payload = json.loads(r["payload_json"])
+        if not (besides and r["id"] == besides["id"]) and \
+                all(payload.get(k) == v for k, v in match.items()):
+            return True
+    return False
+
+
+#: Work that watches a site or tells someone about it goes ahead of work that studies
+#: the past: a three-year backtest must not delay tonight's alert.
+LIVE_KINDS = ("notify", "run", "poll", "baseline")
+
+
+def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None):
+    """Atomically claim one due job. Returns a Row or None.
+
+    A project's jobs run one at a time, in order. Confirmation, hysteresis and incident
+    grouping all read the previous date's result, so two workers scoring two dates of one
+    site at once would each decide without the other."""
     t = now()
     expires = _lease_expires(lease_seconds)
+    only = f" AND j.kind IN ({','.join('?' * len(kinds))})" if kinds else ""
     con.execute("BEGIN IMMEDIATE")
     try:
         row = con.execute(
             "UPDATE job SET status='leased', attempts=attempts+1,"
             " lease_expires_at=?, updated_at=? WHERE id = ("
-            "  SELECT id FROM job WHERE available_at<=? AND ("
-            "    status='queued' OR (status='leased' AND lease_expires_at<?))"
-            "  ORDER BY available_at LIMIT 1) RETURNING *",
-            (expires, t, t, t)).fetchone()
+            "  SELECT j.id FROM job j WHERE j.available_at<=? AND ("
+            "    j.status='queued' OR (j.status='leased' AND j.lease_expires_at<?"
+            "                          AND j.attempts<j.max_attempts))"
+            "  AND NOT EXISTS (SELECT 1 FROM job busy WHERE busy.project_id=j.project_id"
+            "    AND busy.id!=j.id AND busy.status='leased' AND busy.lease_expires_at>=?)"
+            + only +
+            f"  ORDER BY j.kind NOT IN ({','.join('?' * len(LIVE_KINDS))}),"
+            "  j.available_at, j.id LIMIT 1) RETURNING *",
+            (expires, t, t, t, t, *(kinds or ()), *LIVE_KINDS)).fetchone()
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
         raise
     return row
+
+
+def reap(con) -> int:
+    """Give up on jobs that keep taking their worker down with them. A job that dies
+    without raising (out of memory, a killed container) never reaches ``finish``, so
+    without this its lease expires and it is retried until the end of time."""
+    dead = con.execute(
+        "UPDATE job SET status='failed', updated_at=?, last_error=? WHERE"
+        " status='leased' AND lease_expires_at<? AND attempts>=max_attempts RETURNING *",
+        (now(), "The worker stopped without finishing this job on every attempt; it may "
+                "have run out of memory.", now())).fetchall()
+    for job in dead:
+        diagnostic(con, "RUN_FAILED", "error",
+                   f"A {job['kind']} job was abandoned: the worker stopped {job['attempts']}"
+                   " times while running it, which usually means it ran out of memory. Try "
+                   "a smaller area.", project_id=job["project_id"],
+                   detail={"job_id": job["id"], "kind": job["kind"]})
+    return len(dead)
+
+
+def beat(con, name: str, detail: str | None = None) -> None:
+    con.execute("INSERT INTO heartbeat(name, at, detail) VALUES (?,?,?)"
+                " ON CONFLICT(name) DO UPDATE SET at=excluded.at, detail=excluded.detail",
+                (name, now(), detail))
 
 
 def progress(con, job, done: int, total: int | None = None,
@@ -321,8 +505,7 @@ def finish(con, job_id: int, error: str | None = None):
     return status
 
 
-def diagnostic(con, code: str, severity: str, message: str,
-               project_id: int | None = None, detail: dict | None = None):
+def _normalise(code: str, severity: str, detail: dict | None) -> tuple[str, dict]:
     from .explain import DIAGNOSTICS
     expected_severity, remedy = DIAGNOSTICS.get(
         code, (severity, "Review the diagnostic details and retry when the cause is resolved."))
@@ -330,7 +513,51 @@ def diagnostic(con, code: str, severity: str, message: str,
     # writes to the stable taxonomy.
     levels = {"info": 0, "warning": 1, "error": 2}
     severity = max((severity, expected_severity), key=lambda s: levels.get(s, 0))
-    detail = {**(detail or {}), "remedy": (detail or {}).get("remedy", remedy)}
+    return severity, {**(detail or {}), "remedy": (detail or {}).get("remedy", remedy)}
+
+
+def condition(con, code: str, severity: str, message: str, project_id: int | None = None,
+              detail: dict | None = None, key: str | None = None) -> None:
+    """Report something that is true until it stops being true: a site nobody can see, a
+    source that is down, a baseline that would not fit.
+
+    One open row per project, code and ``key``, refreshed in place, so a monitor that has
+    been blind for a month reads "blind since 3 June" rather than thirty separate
+    warnings. An acknowledged condition stays acknowledged until it clears; ``resolve``
+    closes it, and only then can it be raised again."""
+    severity, detail = _normalise(code, severity, detail)
+    if key is not None:
+        detail["key"] = key
+    t = now()
+    updated = con.execute(
+        "UPDATE diagnostic SET message=?, severity=?, detail_json=?, last_seen_at=?,"
+        " occurrences=occurrences+1 WHERE project_id IS ? AND code=? AND resolved_at IS"
+        " NULL AND json_extract(detail_json, '$.key') IS ?",
+        (message, severity, json.dumps(detail), t, project_id, code, key)).rowcount
+    if not updated:
+        con.execute(
+            "INSERT INTO diagnostic(project_id, code, severity, message, detail_json,"
+            " occurred_at, last_seen_at) VALUES (?,?,?,?,?,?,?)",
+            (project_id, code, severity, message, json.dumps(detail), t, t))
+
+
+def resolve(con, project_id: int | None, *codes: str, key: str | None = None) -> int:
+    """The condition no longer holds. The row stays as history, with an end date."""
+    marks = ",".join("?" * len(codes))
+    sql = (f"UPDATE diagnostic SET resolved_at=? WHERE project_id IS ? AND code IN ({marks})"
+           " AND resolved_at IS NULL")
+    args: list = [now(), project_id, *codes]
+    if key is not None:
+        sql += " AND json_extract(detail_json, '$.key') IS ?"
+        args.append(key)
+    return con.execute(sql, args).rowcount
+
+
+def diagnostic(con, code: str, severity: str, message: str,
+               project_id: int | None = None, detail: dict | None = None):
+    """Report something that happened once, usually to one scene. For a state that
+    persists, use ``condition``."""
+    severity, detail = _normalise(code, severity, detail)
     # A scene-scoped fact is recorded once while it stays open: backtests and
     # re-analyses revisit the same scenes constantly, and without this the same
     # warning refloods the panel on every pass (4,305 copies of one fact). The next
@@ -344,7 +571,8 @@ def diagnostic(con, code: str, severity: str, message: str,
             (project_id, code, scene)).fetchone()
         if seen:
             return
+    t = now()
     con.execute(
         "INSERT INTO diagnostic(project_id, code, severity, message, detail_json,"
-        " occurred_at) VALUES (?,?,?,?,?,?)",
-        (project_id, code, severity, message, json.dumps(detail), now()))
+        " occurred_at, last_seen_at) VALUES (?,?,?,?,?,?,?)",
+        (project_id, code, severity, message, json.dumps(detail), t, t))

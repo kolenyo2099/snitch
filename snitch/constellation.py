@@ -12,6 +12,9 @@ def events(sensor: str | None = None) -> list[dict]:
 
 
 def spans_event(start: str, end: str, sensor: str | None = None) -> list[dict]:
-    """Events whose window overlaps [start, end]. Empty list means no caveat."""
+    """Events that divide [start, end]: something about the satellites was different at
+    one end of the period than at the other. A period that lies wholly before, after or
+    inside an event was measured one way throughout. Empty list means no caveat."""
     s, e = start[:10], end[:10]
-    return [ev for ev in events(sensor) if ev["start"] <= e and ev["end"] >= s]
+    return [ev for ev in events(sensor)
+            if s < ev["start"] <= e or s <= ev["end"] < e]

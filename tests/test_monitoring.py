@@ -1,0 +1,655 @@
+"""Nights at a site: poll, score, tell. What a real installation does unattended, played
+through the job queue exactly as the worker does it.
+
+Most of these began as a reproduced failure: an endless loop of jobs, a second method that
+never saw an image, a cloudy month that looked like a quiet one."""
+import json
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pytest
+
+from snitch import alerting, db, dem, worker
+from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
+from test_pipeline import env  # noqa: F401 - the fixture
+
+NOW = datetime.now(timezone.utc)
+
+
+def ago(days: float) -> datetime:
+    return NOW - timedelta(days=days)
+
+
+class Sky(FakeAdapter):
+    """The fake satellite, with weather, breakdowns and a calendar of its own."""
+
+    def __init__(self, name="fake"):
+        super().__init__(name)
+        self.cloudy = lambda day: False
+        self.broken = lambda day: False
+        self.partial = lambda day: False        # shows only the western half of the site
+        self.down = False
+        self.changed = None                     # date from which the clearing is there
+        self.orbits = (None,)
+        self.shown = lambda day: True
+        self.searches, self.loads = [], []
+        self.on_load = lambda scene: None
+
+    def search(self, aoi, start, end, collection=None, limit=500, max_cloud=100.0):
+        if self.down:
+            raise ConnectionError(f"{self.name} did not answer")
+        self.searches.append((start, end))
+        out = []
+        for s in super().search(aoi, start, end, limit=10**6):
+            if not self.shown(s.datetime[:10]):
+                continue
+            if self.partial(s.datetime[:10]):
+                s.item["geometry"]["coordinates"] = [
+                    [[-1, -1], [0.01, -1], [0.01, 1], [-1, 1], [-1, -1]]]
+            for orbit in self.orbits:
+                if orbit is None:
+                    out.append(s)
+                    continue
+                item = {**s.item, "id": f"S1_{orbit}_{s.datetime[:10]}",
+                        "collection": "sentinel-1-rtc",
+                        "properties": {**s.item["properties"],
+                                       "sat:relative_orbit": orbit,
+                                       "sat:orbit_state": "descending"}}
+                from snitch import adapters
+                out.append(adapters.scene_ref(item, self.name))
+        return out
+
+    def load(self, scene, aoi, bands):
+        day = scene.datetime[:10]
+        self.loads.append(day)
+        self.on_load(scene)
+        if self.broken(day):
+            raise OSError(f"{day} cannot be read")
+        self.event_date = self.changed
+        self.cloudy_date = day if self.cloudy(day) else None
+        if "VV" in bands:
+            rng = np.random.default_rng(int(day.replace("-", "")))
+            looks = rng.gamma(4.4, 1 / 4.4, (2, *SHAPE)).astype("float32")
+            return {"VV": 0.10 * looks[0], "VH": 0.02 * looks[1],
+                    "_crs": "EPSG:32631", "_transform": TRANSFORM}
+        plain = np.full(SHAPE, 0.1, "float32")
+        have = [b for b in bands if b not in ("B02", "B8A")]
+        data = super().load(scene, aoi, list(dict.fromkeys([*have, "B08"])))
+        data |= {"B02": plain, "B8A": data["B08"]}
+        return {k: data[k] for k in [*bands, "_crs", "_transform"]}
+
+
+@pytest.fixture
+def site(env, monkeypatch):  # noqa: F811
+    con, _, pipeline = env
+    sky = Sky()
+    monkeypatch.setattr(pipeline.adapters, "first_healthy", lambda prefs, sensor=None: sky)
+    monkeypatch.setattr(pipeline.adapters, "get_adapter", lambda name: sky)
+    monkeypatch.setattr(dem, "slope_deg", lambda *a, **k: np.zeros(SHAPE, "float32"))
+    monkeypatch.setattr(dem, "hand_m", lambda *a, **k: np.zeros(SHAPE, "float32"))
+    return con, sky, pipeline
+
+
+def night(con, project, limit=400):
+    db.enqueue(con, "poll", {"project_id": project["id"]}, project["id"])
+    n = _drain(con, limit)
+    assert n < limit, "the queue never emptied"
+    return n
+
+
+def runs(con, kind="forward", **where):
+    sql = "SELECT * FROM run WHERE kind=?" + "".join(f" AND {k}=?" for k in where)
+    return con.execute(sql + " ORDER BY sensed_at, id", (kind, *where.values())).fetchall()
+
+
+def problems(con, open_only=True):
+    """What is wrong right now. That a source lacks a cloud layer is a standing fact about
+    it, not something that is wrong."""
+    return {r["code"]: r for r in con.execute(
+        "SELECT * FROM diagnostic WHERE code!='CLOUD_MASK_SUBSTITUTED'"
+        + (" AND resolved_at IS NULL" if open_only else ""))}
+
+
+def method(con, project):
+    return db.methodology(con, project["id"])
+
+
+# --- the ordinary night ------------------------------------------------------
+
+def test_a_new_monitor_learns_what_is_normal_then_looks_at_the_last_month(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    m = method(con, p)
+    assert m["baseline_artifact_id"]
+    assert datetime.fromisoformat(m["baseline_end"].replace("Z", "+00:00")) <= ago(30), \
+        "whatever is happening now must not be learned as normal"
+    dates = [r["sensed_at"][:10] for r in runs(con, status="ok")]
+    assert dates == sorted(d for d in {x for x in sky.loads} if d >= str(ago(30).date()))
+    assert len(dates) == 3
+    assert not problems(con)
+
+
+def test_checking_again_does_not_score_anything_twice(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    before = len(runs(con))
+    assert night(con, p) == 1, "only the check itself"
+    # and two checks in the queue at once find the same images only once
+    con.execute("DELETE FROM run")
+    for _ in range(2):
+        db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+    _drain(con)
+    assert len(runs(con)) == before
+
+
+def test_a_second_method_sees_the_images_the_first_already_scored(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    second = con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) VALUES (?,'burn_severity_optical','1.0','{}',"
+        "'active',?,?)", (p["id"], db.now(), db.now())).lastrowid
+    night(con, p)
+    assert len(runs(con, methodology_id=second, status="ok")) == 3
+
+
+def test_one_method_in_trouble_does_not_stop_the_other(site, monkeypatch):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    first = method(con, p)["id"]
+    second = con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) VALUES (?,'burn_severity_optical','1.0','{}',"
+        "'active',?,?)", (p["id"], db.now(), db.now())).lastrowid
+    con.execute("DELETE FROM run")
+    real = pipeline._poll_one
+
+    def poll_one(con, job, project_id, methodology_id):
+        if methodology_id == first:
+            raise RuntimeError("this method is broken")
+        return real(con, job, project_id, methodology_id)
+    monkeypatch.setattr(pipeline, "_poll_one", poll_one)
+    with pytest.raises(RuntimeError):
+        pipeline.poll(con, None, {"project_id": p["id"]})
+    assert db.pending(con, "baseline", p["id"], methodology_id=second)
+
+
+def test_after_two_months_offline_the_gap_is_filled(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    con.execute("DELETE FROM run WHERE sensed_at>?", (str(ago(5)),))
+    con.execute("UPDATE run SET sensed_at=?, scene_id='old', target_observation_id=NULL",
+                (ago(65).isoformat(),))
+    night(con, p)
+    oldest = min(s for s, _ in sky.searches[-1:])
+    assert 64 <= (NOW - oldest).days <= 66
+
+
+def test_a_paused_or_deleted_site_is_not_checked(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    con.execute("UPDATE project SET status='paused'")
+    assert pipeline.poll(con, None, {"project_id": p["id"], "scheduled": True})["enqueued"] == 0
+    con.execute("UPDATE project SET status='deleted'")
+    assert pipeline.poll(con, None, {"project_id": p["id"]})["enqueued"] == 0
+    assert not sky.searches
+
+
+# --- when the site cannot be seen --------------------------------------------
+
+def test_too_few_clear_images_is_said_once_and_asked_again_next_week(site):
+    """This used to loop: no baseline, so fit one; the fit fails; the images still wait
+    for a baseline, so fit one..."""
+    con, sky, _ = site
+    sky.cloudy = lambda day: True
+    p = _project(con)
+    assert night(con, p) == 2, "one check, one attempt to learn"
+    m = method(con, p)
+    assert "Found 0 clear images" in m["baseline_error"]
+    assert problems(con)["BASELINE_TOO_SHORT"]["severity"] == "error"
+    assert con.execute("SELECT status FROM project").fetchone()["status"] == "active"
+    assert night(con, p) == 1, "not again tomorrow"
+
+    sky.cloudy = lambda day: False
+    con.execute("UPDATE project_methodology SET baseline_attempted_at=?",
+                (ago(8).isoformat(),))
+    night(con, p)
+    assert method(con, p)["baseline_artifact_id"] and method(con, p)["baseline_error"] is None
+    assert not problems(con)
+    assert len(runs(con, status="ok")) == 3
+
+
+def test_a_blind_spell_is_one_open_record_until_it_clears(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    con.execute("DELETE FROM run")
+    con.execute("DELETE FROM observation WHERE sensed_at>?", (ago(30).isoformat(),))
+    sky.cloudy = lambda day: day >= str(ago(30).date())
+    night(con, p)
+    assert [r["skip_reason"] for r in runs(con)] == ["gated"] * 3
+    assert "0% of the site was visible" in json.loads(
+        runs(con)[0]["summary_json"])["no_alert_reason_text"]
+    blind = problems(con)
+    assert {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION"} <= blind.keys()
+    assert blind["LOW_VALID_FRACTION"]["occurrences"] == 3
+    assert "None of the last 3 images" in blind["PERSISTENT_OCCLUSION"]["message"]
+
+    con.execute("DELETE FROM run WHERE id=(SELECT MAX(id) FROM run)")
+    sky.cloudy = lambda day: False
+    night(con, p)
+    assert not problems(con), "a clear image ends the spell"
+    assert len(problems(con, open_only=False)) >= 2, "but it stays on record"
+
+
+def test_an_image_of_half_the_site_waits_for_the_other_half(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    from snitch.recipes import REGISTRY
+    recipe, mid = REGISTRY["vegetation_loss_optical"], method(con, p)["id"]
+    scene = sky._scene(NOW - timedelta(hours=3))
+    scene.item["geometry"]["coordinates"] = [
+        [[-1, -1], [0.01, -1], [0.01, 1], [-1, 1], [-1, -1]]]
+    assert pipeline._admit(con, p, recipe, [scene], mid) == []
+    assert con.execute("SELECT COUNT(*) n FROM observation").fetchone()["n"] == 0
+
+    late = sky._scene(NOW - timedelta(hours=30))
+    late.item["geometry"] = scene.item["geometry"]
+    assert pipeline._admit(con, p, recipe, [late], mid) == []
+    o = con.execute("SELECT * FROM observation").fetchone()
+    assert o["status"] == "rejected" and "AOI coverage 50%" in o["rejection_reason"]
+
+    # The neighbouring tile turned up after all.
+    late.item["geometry"]["coordinates"] = [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]]
+    assert [s.scene_id for s in pipeline._admit(con, p, recipe, [late], mid)] == \
+        [late.scene_id]
+
+
+def test_the_same_overpass_under_a_new_name_is_not_a_new_image(site):
+    """Archives republish. Different id, same moment, same ground."""
+    con, sky, pipeline = site
+    p = _project(con)
+    from snitch.recipes import REGISTRY
+    night(con, p)
+    again = sky._scene(datetime.fromisoformat(runs(con)[-1]["sensed_at"].replace("Z", "+00:00")))
+    again.scene_id = again.item["id"] = "S2_reprocessed"
+    assert pipeline._admit(con, p, REGISTRY["vegetation_loss_optical"], [again],
+                           method(con, p)["id"]) == []
+
+
+def test_images_that_cannot_be_read_are_not_mistaken_for_cloudy_ones(site):
+    """A network fault while learning must not end in "too cloudy, ask again next week"."""
+    con, sky, _ = site
+    sky.broken = lambda day: True
+    p = _project(con)
+    db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+    for _ in range(4):
+        con.execute("UPDATE job SET available_at=?", (db.now(),))
+        worker.run_one(con)
+    m = method(con, p)
+    assert m["baseline_error"] is None
+    assert "images could not be read" in problems(con)["RUN_FAILED"]["message"]
+    sky.broken = lambda day: False
+    night(con, p)
+    assert method(con, p)["baseline_artifact_id"]
+
+
+def test_an_image_that_cannot_be_read_is_given_up_after_three_nights(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    bad = runs(con)[-1]["sensed_at"][:10]
+    con.execute("DELETE FROM run WHERE sensed_at LIKE ?", (bad + "%",))
+    sky.broken = lambda day: day == bad
+    for _ in range(5):
+        db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+        for _ in range(12):
+            con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
+            if not worker.run_one(con):
+                break
+    failed = runs(con, status="failed")
+    assert len(failed) == 3, "one row per night, not one per retry, and then it stops"
+    assert "cannot be read" in json.loads(failed[0]["error_json"])["error"]
+    assert f"Scoring the image of {bad} failed" in problems(con)["RUN_FAILED"]["message"]
+
+
+def test_a_dead_catalogue_is_replaced_and_said_so(site, monkeypatch):
+    con, sky, pipeline = site
+    spare = Sky("spare")
+    by_name = {"fake": sky, "spare": spare}
+    monkeypatch.setattr(pipeline.adapters, "first_healthy",
+                        lambda prefs, sensor=None: by_name[prefs[0]])
+    monkeypatch.setattr(pipeline.adapters, "get_adapter", by_name.get)
+    p = _project(con)
+    con.execute("UPDATE project SET adapter_preference='[\"fake\",\"spare\"]'")
+    night(con, p)
+    con.execute("DELETE FROM run")
+    sky.down = True
+    night(con, p)
+    assert "spare is standing in" in problems(con)["ADAPTER_FALLBACK"]["message"]
+    assert len(runs(con, status="ok")) == 3
+
+    spare.down = True
+    db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+    for _ in range(3):
+        con.execute("UPDATE job SET available_at=?", (db.now(),))
+        worker.run_one(con)
+    found = problems(con)
+    assert "No source of Sentinel-2 images could be reached" in \
+        found["SOURCE_UNREACHABLE"]["message"]
+    assert "RUN_FAILED" not in found, "one problem, one message"
+
+    sky.down = spare.down = False
+    night(con, p)
+    assert not problems(con)
+
+
+def test_radar_from_another_orbit_is_never_compared(site):
+    con, sky, pipeline = site
+    sky.orbits = (110, 37)
+    p = _project(con)
+    con.execute("UPDATE project SET recipe_id='site_activity_radar', s1_relative_orbit=110,"
+                " s1_pass_direction='descending', params_json='{\"min_mapping_unit_m2\":2000}'")
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    night(con, p)
+    orbits = {r["relative_orbit"] for r in con.execute("SELECT relative_orbit FROM observation")}
+    assert orbits == {110}, "a backtest must obey the rule the monitoring obeys"
+    assert "ORBIT_MISMATCH" not in problems(con)
+
+    con.execute("DELETE FROM run")
+    sky.orbits = (37,)                          # the satellite was moved
+    night(con, p)
+    assert "now pass this site on 37" in problems(con)["ORBIT_MISMATCH"]["message"]
+
+
+def test_silence_from_the_satellite_is_reported(site):
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    con.execute("DELETE FROM run")
+    con.execute("DELETE FROM observation WHERE sensed_at>?", (ago(60).isoformat(),))
+    con.execute("UPDATE project SET created_at=?", (ago(700).isoformat(),))
+    sky.shown = lambda day: day < str(ago(60).date())
+    night(con, p)
+    found = problems(con)
+    assert "NO_ACQUISITION" in found
+    assert "a change now would go unnoticed" in found["ACQUISITION_OVERDUE"]["message"]
+
+
+# --- when something changes ---------------------------------------------------
+
+def test_a_change_is_one_event_however_many_images_show_it(site):
+    con, sky, _ = site
+    p = _project(con, consecutive_confirmations=2)
+    sky.changed = str(ago(22).date())
+    night(con, p)
+    events = con.execute("SELECT * FROM incident").fetchall()
+    assert len(events) == 1
+    reasons = [r["reason"] for r in con.execute("SELECT reason FROM alert ORDER BY sensed_at")]
+    assert reasons == ["opened", "confirmed"]
+    quiet = [json.loads(r["summary_json"])["no_alert_reason"] for r in runs(con)]
+    assert quiet[0] in ("below_threshold", "below_mmu") and quiet[1:] == [None, None]
+
+
+def test_the_before_picture_shows_the_site_before_it_changed(site, monkeypatch):
+    con, sky, pipeline = site
+    seen = []
+    real = pipeline.chips.render
+    monkeypatch.setattr(pipeline.chips, "render", lambda *a, **k: (
+        seen.append((k["before_date"], k["after_date"])), real(*a, **k))[1])
+    p = _project(con, consecutive_confirmations=2)
+    changed = str(ago(22).date())
+    sky.changed = changed
+    night(con, p)
+    assert len(seen) == 2
+    assert all(before < changed <= after for before, after in seen), seen
+
+
+def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(12).date())
+    night(con, p)
+    before = (len(runs(con)), con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"])
+    for j in con.execute("SELECT payload_json FROM job WHERE kind='run'").fetchall():
+        assert "skipped" in pipeline.run_scene(con, None, json.loads(j["payload_json"]))
+    assert before == (len(runs(con)),
+                      con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"])
+
+
+def test_a_result_and_its_alert_are_stored_together_or_not_at_all(site, monkeypatch):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(12).date())
+    real = alerting.commit
+    monkeypatch.setattr(alerting, "commit", lambda *a, **k: (_ for _ in ()).throw(
+        RuntimeError("disk full")))
+    night(con, p)
+    assert not runs(con, status="ok"), "a scored date nobody was told about is a lost alert"
+    monkeypatch.setattr(alerting, "commit", real)
+    con.execute("UPDATE job SET available_at=?", (db.now(),))
+    _drain(con)
+    assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] >= 1
+
+
+# --- rehearsals and second opinions ---------------------------------------------
+
+def test_a_rehearsal_alerts_nobody_and_hides_nothing_from_monitoring(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(200).date())
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    past = runs(con, "backtest", status="ok")
+    assert len(past) in (36, 37)
+    assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] == 0
+    assert con.execute("SELECT COUNT(*) n FROM incident").fetchone()["n"] == 0
+    # The clearing is new once. Every later date still shows it, and says so.
+    new = [r for r in past if json.loads(r["summary_json"])["new_area_m2"]]
+    assert len(new) == 1
+    m = method(con, p)
+    assert m["backtest_baseline_id"] and not m["baseline_artifact_id"], \
+        "monitoring must not compare with a baseline from before the rehearsal"
+    night(con, p)
+    assert len(runs(con, "forward", status="ok")) == 3
+
+
+def test_a_rehearsal_leaves_a_running_monitor_running(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    assert con.execute("SELECT status FROM project").fetchone()["status"] == "active"
+
+
+def test_an_interrupted_rehearsal_carries_on_where_it_stopped(site):
+    con, sky, pipeline = site
+    p = _project(con)
+
+    def stop(scene):
+        if len(runs(con, "backtest")) >= 10:
+            raise worker.StopWorker("SIGTERM")
+    real = pipeline._look
+    pipeline._look = lambda *a: (stop(a[-1]), real(*a))[1]
+    try:
+        db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
+        with pytest.raises(worker.StopWorker):
+            _drain(con)
+    finally:
+        pipeline._look = real
+    job = con.execute("SELECT * FROM job WHERE kind='backtest'").fetchone()
+    assert (job["status"], job["attempts"]) == ("queued", 0)
+    done = len(runs(con, "backtest"))
+    assert done >= 10
+    fits = con.execute("SELECT backtest_baseline_id FROM project_methodology").fetchone()[0]
+    sky.loads.clear()
+    _drain(con)
+    everything = runs(con, "backtest")
+    assert len({r["scene_id"] for r in everything}) == len(everything) in (36, 37)
+    assert len(sky.loads) == len(everything) - done, "nothing is read twice"
+    assert fits == method(con, p)["backtest_baseline_id"]
+
+
+def test_tonights_images_do_not_wait_for_another_sites_rehearsal(site):
+    con, sky, pipeline = site
+    studied, watched = _project(con), _project(con)
+    night(con, watched)
+    con.execute("DELETE FROM run")
+    con.execute("DELETE FROM job")
+    asked = []
+
+    def arrive(scene):
+        if not asked:
+            asked.append(db.enqueue(con, "poll", {"project_id": watched["id"]},
+                                    watched["id"]))
+    real = pipeline._look
+    pipeline._look = lambda *a: (arrive(a[-1]), real(*a))[1]
+    try:
+        pipeline.backtest(con, None, {"project_id": studied["id"], "years": 1})
+    finally:
+        pipeline._look = real
+    assert con.execute("SELECT status FROM job WHERE id=?", (asked[0],)).fetchone()[0] == "done"
+    assert len(runs(con, "forward", project_id=watched["id"])) == 3
+
+
+def test_rescoring_replaces_results_instead_of_adding_to_them(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(22).date())
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    night(con, p)
+    live = f"SELECT * FROM run WHERE status IN ('ok','skipped') AND {db.live_run()}"
+    before = con.execute(live).fetchall()
+    scenes = {r["scene_id"] for r in before}
+    assert len(before) == len(scenes)
+    ever = len(con.execute("SELECT 1 FROM run").fetchall())
+    db.enqueue(con, "reanalyse", {"project_id": p["id"], "params": {"threshold": 4.0}}, p["id"])
+    _drain(con)
+    after = con.execute(live).fetchall()
+    assert {r["scene_id"] for r in after} == scenes and len(after) == len(scenes)
+    assert {r["kind"] for r in after} == {"backtest", "reanalysis"}
+    assert all(json.loads(r["params_json"])["threshold"] == 4.0 for r in after)
+    assert all(r["supersedes_run_id"] for r in after)
+    # nothing was overwritten, and the event is still one event
+    assert len(con.execute("SELECT 1 FROM run").fetchall()) == ever + len(scenes)
+    states = [r["state"] for r in con.execute("SELECT state FROM incident ORDER BY id")]
+    assert states == ["superseded", "open"]
+
+
+def test_a_stricter_threshold_takes_back_events_it_would_not_have_raised(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(22).date())
+    night(con, p)
+    assert con.execute("SELECT state FROM incident").fetchone()["state"] == "open"
+    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 9999.0}})
+    assert [r["state"] for r in con.execute("SELECT state FROM incident")] == ["superseded"]
+    assert not con.execute(f"SELECT 1 FROM alert WHERE {db.live_alert()}").fetchall()
+
+
+def test_a_setting_that_shapes_the_baseline_makes_it_learn_again(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    first = method(con, p)["baseline_artifact_id"]
+    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 3.5}})
+    assert method(con, p)["baseline_artifact_id"] == first
+    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"harmonics": 1}})
+    m = method(con, p)
+    assert m["baseline_artifact_id"] != first
+    used = {json.loads(r["summary_json"])["baseline_artifact_id"]
+            for r in con.execute(f"SELECT summary_json FROM run WHERE {db.live_run()}")}
+    assert used == {m["baseline_artifact_id"]}
+
+
+def test_past_dates_keep_the_baseline_they_were_compared_with(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    night(con, p)
+    m = method(con, p)
+    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 3.5}})
+    for kind, expected in (("backtest", m["backtest_baseline_id"]),
+                           ("reanalysis", m["baseline_artifact_id"])):
+        live = con.execute(f"SELECT summary_json FROM run WHERE kind=? AND {db.live_run()}",
+                           (kind,)).fetchall()
+        assert live and {json.loads(r["summary_json"])["baseline_artifact_id"]
+                         for r in live} == {expected}
+
+
+# --- single steps -------------------------------------------------------------------
+
+def test_an_image_is_only_moved_when_moving_it_helps(site):
+    from scipy.ndimage import gaussian_filter, shift
+    from snitch.detectors import REGISTRY
+    _, _, pipeline = site
+    rng = np.random.default_rng(0)
+    ground = gaussian_filter(rng.normal(size=(64, 64)), 2) + 1
+
+    class Det:
+        @staticmethod
+        def alignment_pair(data, base):
+            return base, data["B04"]
+
+    def look(target):
+        return pipeline.Look(None, "fake", {"B04": target.astype("float32")},
+                             np.zeros((64, 64), bool), {}, 1.0)
+    moved = look(shift(ground, (1.0, -1.0), order=1, mode="nearest"))
+    found = pipeline._align(moved, Det, ground, {})
+    assert found["applied"] and found["shift_yx_px"] == pytest.approx([-1, 1], abs=0.3)
+    assert found["edge_pixels_invalidated"] and moved.valid_fraction < 1
+    assert pipeline._align(look(ground), Det, ground, {}) is None
+
+    # A real change drags the estimate along. The image itself is where it should be.
+    changed = ground.copy()
+    changed[10:40, 10:40] -= 3 * gaussian_filter(rng.random((30, 30)), 4)
+    kept = look(changed)
+    assert pipeline._align(kept, Det, ground, {}) is None
+    assert np.array_equal(kept.data["B04"], changed.astype("float32"))
+    assert "harmonic_residual" in REGISTRY
+
+
+def test_a_cloud_over_a_pixel_does_not_make_a_sequential_method_forget_it(site, monkeypatch):
+    con, _, pipeline = site
+    newest = np.full(SHAPE, 0.9, "float32")
+    newest[:, :20] = np.nan
+    older = np.full(SHAPE, 0.4, "float32")
+    older[:10] = np.nan
+    monkeypatch.setattr(pipeline, "_earlier_scores", lambda *a, **k: iter([newest, older]))
+    prior = pipeline._prior_probability(con, 1, "2025", TRANSFORM, SHAPE, default=0.05)
+    assert prior[20, 30] == pytest.approx(0.9)      # seen last time
+    assert prior[20, 5] == pytest.approx(0.4)       # hidden last time, seen before
+    assert prior[0, 0] == pytest.approx(0.05)       # never seen
+    assert np.isfinite(prior).all()
+
+
+def test_ground_that_had_already_changed_is_not_new(site, monkeypatch):
+    con, _, pipeline = site
+    newest = np.zeros(SHAPE, "float32")
+    newest[CLEAR, CLEAR] = np.nan                   # under cloud on the last date
+    older = np.zeros(SHAPE, "float32")
+    older[CLEAR, CLEAR] = 9.0
+    newest[30:, ::4] = 9.0                          # a few bright pixels, not a change
+    monkeypatch.setattr(pipeline, "_earlier_scores", lambda *a, **k: iter([newest, older]))
+    standing = pipeline._standing(con, 1, "2025", TRANSFORM, SHAPE, 2.0,
+                                  "higher_is_more_change", smallest=20)
+    assert standing[CLEAR, CLEAR].all() and not standing[0, 0] and not standing[32:].any()
+
+
+def test_reading_ahead_keeps_the_order_and_survives_a_bad_scene(site):
+    import time
+    _, _, pipeline = site
+
+    def read(x):
+        time.sleep(0.01 * (5 - x % 5))
+        if x == 7:
+            raise OSError("bad")
+        return x * 10
+    for readers in (1, 3):
+        got = list(pipeline._ahead(range(12), read, readers))
+        assert [x for x, _, _ in got] == list(range(12))
+        assert [r for _, r, _ in got] == [None if x == 7 else x * 10 for x in range(12)]
+        assert [e is not None for _, _, e in got] == [x == 7 for x in range(12)]

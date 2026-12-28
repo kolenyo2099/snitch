@@ -14,6 +14,7 @@ Every endpoint and the S3 region are config-overridable under adapters.cdse.*,
 because this exchange runs against a live third party that can move.
 """
 from __future__ import annotations
+import os
 import threading
 import time
 
@@ -38,7 +39,6 @@ def _get(dotted: str, default: str) -> str:
 
 
 def configured() -> bool:
-    import os
     return bool(os.environ.get("CDSE_CLIENT_ID")) and \
         bool(os.environ.get("CDSE_CLIENT_SECRET"))
 
@@ -54,7 +54,6 @@ def token() -> str:
     with _lock:
         if _token and _token[0] > time.time():
             return _token[1]
-    import os
     r = httpx.post(_get("adapters.cdse.identity_url", _IDENTITY_URL),
                    data={"grant_type": "client_credentials",
                          "client_id": os.environ["CDSE_CLIENT_ID"],
@@ -107,3 +106,30 @@ def read_env() -> dict:
             "AWS_HTTPS": "YES",
             "AWS_REGION": _get("adapters.cdse.s3_region", "eu-central-1"),
             "AWS_NO_SIGN_REQUEST": "NO"}
+
+
+def session():
+    """The same keys in the one form rasterio accepts them. It refuses AWS settings passed
+    as plain options, so the obvious ``rasterio.Env(**read_env())`` fails on every read.
+    None when CDSE is not set up."""
+    options = read_env()
+    if not options:
+        return None
+    from rasterio.session import Session
+
+    class Keys(Session):
+        def __init__(self, options: dict):
+            self._options = options
+
+        @classmethod
+        def hascreds(cls, config):
+            return "AWS_ACCESS_KEY_ID" in config
+
+        @property
+        def credentials(self):
+            return self._options
+
+        def get_credential_options(self):
+            return self._options
+
+    return Keys(options)

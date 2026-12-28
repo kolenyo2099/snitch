@@ -82,6 +82,25 @@ def slope_deg(aoi: dict, crs: str, transform, shape) -> np.ndarray | None:
     return np.degrees(np.arctan(np.hypot(dx, dy))).astype("float32")
 
 
+def _lowest_neighbour(z: np.ndarray) -> np.ndarray:
+    """Flat index of the cell each cell drains to: its lowest strictly lower neighbour,
+    or itself in a sink."""
+    h, w = z.shape
+    own = np.arange(h * w).reshape(h, w)
+    receiver, best = own.copy(), np.where(np.isfinite(z), z, -np.inf)
+    padded = np.pad(np.where(np.isfinite(z), z, np.inf), 1, constant_values=np.inf)
+    indices = np.pad(own, 1, constant_values=-1)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if not (dy or dx):
+                continue
+            window = np.s_[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            lower = padded[window] < best
+            best = np.where(lower, padded[window], best)
+            receiver = np.where(lower, indices[window], receiver)
+    return receiver
+
+
 def hand_from_elevation(z: np.ndarray, pixel_area_m2: float,
                         drainage_area_m2: float = 1_000_000) -> np.ndarray:
     """D8 height above nearest downstream drainage, in metres.
@@ -91,20 +110,8 @@ def hand_from_elevation(z: np.ndarray, pixel_area_m2: float,
     """
     z = np.asarray(z, dtype="float64")
     h, w = z.shape
-    receiver = np.arange(h * w).reshape(h, w)
+    receiver = _lowest_neighbour(z)
     valid = np.isfinite(z)
-    for y in range(h):
-        for x in range(w):
-            if not valid[y, x]:
-                continue
-            best, best_z = y * w + x, z[y, x]
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    yy, xx = y + dy, x + dx
-                    if (dy or dx) and 0 <= yy < h and 0 <= xx < w and valid[yy, xx] \
-                            and z[yy, xx] < best_z:
-                        best, best_z = yy * w + xx, z[yy, xx]
-            receiver[y, x] = best
     flat_z, recv = z.ravel(), receiver.ravel()
     accumulation = np.where(valid.ravel(), pixel_area_m2, 0.0)
     order = np.argsort(np.nan_to_num(flat_z, nan=-np.inf))[::-1]
@@ -122,7 +129,16 @@ def hand_from_elevation(z: np.ndarray, pixel_area_m2: float,
 
 def hand_m(aoi: dict, crs: str, transform, shape,
            drainage_area_m2: float = 1_000_000) -> np.ndarray | None:
-    z = elevation(aoi, crs, transform, shape)
+    # Terrain does not change between scenes; routing water over it for every one of a
+    # few hundred backtest dates was most of the cost of a flood backtest.
+    return _hand(_key(crs, transform, shape), _freeze(aoi), crs, transform, shape,
+                 float(drainage_area_m2))
+
+
+@lru_cache(maxsize=8)
+def _hand(_k, aoi_json: str, crs: str, transform, shape, drainage_area_m2: float):
+    import json
+    z = elevation(json.loads(aoi_json), crs, transform, shape)
     if z is None:
         return None
     return hand_from_elevation(z, abs(transform.a * transform.e), drainage_area_m2)

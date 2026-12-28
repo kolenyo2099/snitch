@@ -16,26 +16,54 @@ type Refused = (status: 401 | 403, why: string) => void;
 let refused: Refused = () => {};
 export const onRefused = (tell: Refused) => { refused = tell; };
 
+/** Whether the server answers. Every request finds out something about that, and a page that
+ *  has been open for hours must not go on saying that all is well. */
+let there = true, heardAt = Date.now();
+const watchers = new Set<() => void>();
+function heard(answer: boolean) {
+  if (answer) heardAt = Date.now();
+  if (answer !== there) { there = answer; watchers.forEach((tell) => tell()); }
+}
+export const server = {
+  watch: (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; },
+  there: () => there,
+  heardAt: () => new Date(heardAt).toISOString(),
+};
+const gone = () => { heard(false); return new ApiError("Snitch is not answering.", 0); };
+
+/** Nothing here takes this long, not even asking all the archives. */
+const PATIENCE_MS = 90_000;
+
 async function request<T>(method: string, path: string, body?: unknown,
                           signal?: AbortSignal): Promise<T> {
   let r: Response;
+  const limit = new AbortController(), stop = () => limit.abort();
+  const timer = window.setTimeout(stop, PATIENCE_MS);
+  signal?.addEventListener("abort", stop);
   try {
     r = await fetch(BASE + path, {
-      method, signal,
+      method, signal: limit.signal,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new ApiError("Snitch is not answering.", 0);
+    throw gone();
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
   if (!r.ok) {
-    const why = message((await r.json().catch(() => null))?.detail) || r.statusText
-      || `The server answered with ${r.status}.`;
+    const said = message((await r.json().catch(() => null))?.detail);
+    // A proxy in front of Snitch answers for it when it does not.
+    if (!said && [502, 503, 504].includes(r.status)) throw gone();
+    heard(true);
+    const why = said || r.statusText || `The server answered with ${r.status}.`;
     if ((r.status === 401 || r.status === 403) && !path.startsWith("/auth/"))
       refused(r.status, why);
     throw new ApiError(why, r.status);
   }
+  heard(true);
   return r.status === 204 ? (undefined as T) : r.json();
 }
 

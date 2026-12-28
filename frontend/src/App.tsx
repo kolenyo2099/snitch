@@ -3,8 +3,8 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType }
   from "react-router";
 import { api, onRefused } from "./api";
-import { ErrorBox, Icon } from "./components/ui";
-import { useApi, useTitle, Waiting } from "./hooks";
+import { Away, Icon } from "./components/ui";
+import { useApi, useServer, useTitle, Waiting } from "./hooks";
 import EventPage from "./pages/EventPage";
 import Events from "./pages/Events";
 import ImagePage from "./pages/ImagePage";
@@ -22,7 +22,8 @@ export default function App() {
 }
 
 function Inside() {
-  const waiting = useApi(() => api.events({ review: "waiting", limit: 1 }), [], 60);
+  const waiting = useApi(() => api.events({ review: "waiting", limit: 1 }), [],
+                         useServer() ? 30 : 5);
   const count = waiting.data?.total;
   const recount = useCallback(() => { void waiting.reload(); }, [waiting.reload]);
   const value = useMemo(() => ({ count, recount }), [count, recount]);
@@ -45,7 +46,7 @@ function Inside() {
         </div>
       </header>
       <main id="main" tabIndex={-1}>
-        {waiting.error?.status === 0 && <ErrorBox error={waiting.error} />}
+        <Away retry={recount} />
         <Boundary key={page}>
           <Routes>
             <Route path="/" element={<Overview />} />

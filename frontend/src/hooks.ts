@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { ApiError } from "./api";
+import {
+  createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore,
+} from "react";
+import { ApiError, server } from "./api";
 
 /** How many events wait for a verdict, for the top of every page, and how to count again. */
 export const Waiting = createContext<{ count: number | undefined; recount: () => void }>(
@@ -11,6 +13,7 @@ export const Waiting = createContext<{ count: number | undefined; recount: () =>
  *  - ``every`` asks again after so many seconds, but only while somebody is looking. A tab
  *    that comes back to the front asks at once.
  *  - An answer that is the same as before changes nothing, so maps and forms keep still.
+ *  - What failed because nobody answered is asked for again as soon as somebody does.
  *  - Answers that arrive out of order, or after the page is gone, are dropped. */
 export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: number) {
   const [data, setData] = useState<T>();
@@ -69,8 +72,14 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: 
     };
   }, [every, reload]);
 
+  const there = useServer(), missed = error?.status === 0;
+  useEffect(() => { if (there && missed) void reload(); }, [there, missed, reload]);
+
   return { data, error, loading, reload, put };
 }
+
+/** Whether the server answers, as far as the latest request could tell. */
+export const useServer = () => useSyncExternalStore(server.watch, server.there);
 
 /** Something a person asked for: whether it is under way, and what went wrong. */
 export function useAction() {
@@ -95,7 +104,6 @@ export function useTitle(title: string | undefined) {
   }, [title, count]);
 }
 
-/** A small choice this browser remembers. */
 /** Whether a media query holds, now and after the window changed. */
 export function useMedia(query: string): boolean {
   const [holds, setHolds] = useState(() => window.matchMedia(query).matches);
@@ -109,6 +117,7 @@ export function useMedia(query: string): boolean {
   return holds;
 }
 
+/** A small choice this browser remembers. */
 export function useRemembered(key: string, first: string): [string, (v: string) => void] {
   const [value, setValue] = useState(() => {
     try { return localStorage.getItem(`snitch.${key}`) ?? first; } catch { return first; }

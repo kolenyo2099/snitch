@@ -108,7 +108,7 @@ def _search(con, project, recipe, start: datetime, end: datetime,
         try:
             adapter = _adapter(con, project, purpose, sensor, avoid=tuple(failed))
         except Exception as e:  # noqa: BLE001
-            why = "; ".join(f"{k}: {v}" for k, v in failed.items()) or str(e)
+            why = "; ".join(f"{adapters.title(k)}: {v}" for k, v in failed.items()) or str(e)
             db.condition(con, "SOURCE_UNREACHABLE", "error",
                          f"No source of Sentinel-{sensor[1]} images could be reached "
                          f"({why}). Nothing new can be seen until one answers.",
@@ -118,7 +118,7 @@ def _search(con, project, recipe, start: datetime, end: datetime,
             scenes = adapter.search(aoi, start, end, **filters)
             break
         except Exception as e:  # noqa: BLE001
-            failed[adapter.name] = str(e)
+            failed[adapter.name] = adapters.why(e)
             log.warning("source failed", extra={"extra": {"adapter": adapter.name,
                                                           "error": str(e)}})
     db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key=sensor)
@@ -126,8 +126,8 @@ def _search(con, project, recipe, start: datetime, end: datetime,
                for h in getattr(adapter, "skipped", [])}
     if failed:
         db.condition(con, "ADAPTER_FALLBACK", "warning",
-                     f"{' and '.join(failed)} did not answer; {adapter.name} is standing "
-                     "in.", project_id=project["id"], key=sensor,
+                     f"{' and '.join(map(adapters.title, failed))} did not answer; "
+                     f"{adapters.title(adapter.name)} is standing in.", project_id=project["id"], key=sensor,
                      detail={"used": adapter.name, "errors": failed})
     else:
         db.resolve(con, project["id"], "ADAPTER_FALLBACK", key=sensor)
@@ -1034,9 +1034,9 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
             fitted["sigma"]["_RADAR_COUNT"] = np.zeros(shape, "float32")
             db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key="radar baseline")
             return ids
-        why = f"only {len(stack)} radar images on this project's orbit were found"
+        why = f"only {len(stack)} radar images from the orbit of this site were found"
     except Exception as e:  # noqa: BLE001
-        why = f"the radar images could not be read ({e})"
+        why = f"the radar images could not be read ({adapters.why(e)})"
     finally:
         stack.close()
     db.condition(con, "SOURCE_UNREACHABLE", "warning",
@@ -1059,7 +1059,8 @@ def _pair_radar(con, project, look: Look) -> dict | None:
     except Exception as e:  # noqa: BLE001
         db.condition(con, "SOURCE_UNREACHABLE", "warning",
                      f"The radar image that goes with {look.scene.datetime[:10]} could not "
-                     f"be read ({e}). That date was scored on the optical image alone.",
+                     f"be read ({adapters.why(e)}). That date was scored on the optical image "
+                     "alone.",
                      project_id=project["id"], key="radar pair")
         return None
     db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key="radar pair")

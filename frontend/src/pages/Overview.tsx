@@ -90,6 +90,16 @@ function firstFew(events: SiteEvent[], n: number, decided: (e: SiteEvent) => boo
   return events.filter((e) => decided(e) || ++open <= n);
 }
 
+/** The same for somebody with one site, where counting would sound odd. */
+const ONLY: Record<Level, string> = {
+  watching: "Your site is being watched.",
+  attention: "Your site needs attention.",
+  blind: "Your site cannot be seen right now.",
+  learning: "Snitch is still learning what is normal at your site.",
+  setup: "Nothing is being watched yet.",
+  paused: "Your site is paused, so nothing is being watched.",
+};
+
 const NOT_WATCHED: [Level, (n: number) => string][] = [
   ["attention", (n) => `${n} ${n === 1 ? "needs" : "need"} attention`],
   ["blind", (n) => `${n} cannot be seen right now`],
@@ -108,7 +118,8 @@ function Watched({ sites }: { sites: Site[] }) {
   return (
     <p className={`watched ${trouble ? "bad" : all ? "good" : ""}`}>
       <Icon name={trouble ? "warning" : "eye"} size={18} />
-      {all ? `${sites.length === 1 ? "Your site is" : `All ${sites.length} sites are`} being watched.`
+      {sites.length === 1 ? ONLY[sites[0].state.level]
+        : all ? `All ${sites.length} sites are being watched.`
         : `${fine} of ${plural(sites.length, "site")} ${fine === 1 ? "is" : "are"} being watched: ${
           rest.join(", ")}.`}
     </p>

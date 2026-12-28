@@ -1,6 +1,5 @@
 """STAC source adapters. Search returns SceneRefs; load does windowed COG reads."""
 from __future__ import annotations
-import json
 import re
 import threading
 import time
@@ -52,6 +51,23 @@ CATEGORICAL = {"SCL", "cloud_probability", "cs"}
 GDAL_OPTIONS = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_TIMEOUT": 60,
                 "GDAL_HTTP_CONNECTTIMEOUT": 20, "GDAL_HTTP_MAX_RETRY": 4,
                 "GDAL_HTTP_RETRY_DELAY": 2}
+
+
+def title(name: str) -> str:
+    """What people know a source as, which is also what the settings call it."""
+    setting = config.SETTINGS.get(f"adapters.{name}.enabled")
+    return setting.label if setting else name
+
+
+def why(e: Exception) -> str:
+    """What became of a request, for somebody who wants to know whom to blame."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"answered {e.response.status_code} {e.response.reason_phrase}".rstrip()
+    if isinstance(e, httpx.TimeoutException):
+        return "no answer in time"
+    if isinstance(e, httpx.TransportError):
+        return "no connection"
+    return str(e) or type(e).__name__
 
 
 def sensor_of(name: str) -> str:
@@ -352,14 +368,14 @@ class StacAdapter:
                 return {"adapter": self.name, "ok": True,
                         "s3": "credentials exchanged"}
             except Exception as e:  # noqa: BLE001
-                return {"adapter": self.name, "ok": False, "error": str(e)}
+                return {"adapter": self.name, "ok": False, "error": why(e)}
         try:
             with httpx.Client(timeout=15) as c:
                 r = c.get(f"{self.base}/collections/{self.collection}")
-            return {"adapter": self.name, "ok": r.status_code == 200,
-                    "status": r.status_code}
+            r.raise_for_status()
+            return {"adapter": self.name, "ok": True, "status": r.status_code}
         except Exception as e:  # noqa: BLE001
-            return {"adapter": self.name, "ok": False, "error": str(e)}
+            return {"adapter": self.name, "ok": False, "error": why(e)}
 
 
 def _ask(client: httpx.Client, method: str, url: str, payload: dict | None,
@@ -550,4 +566,6 @@ def first_healthy(preference: list[str], sensor: str | None = None) -> StacAdapt
             a.skipped = skipped
             return a
         skipped.append(h)
-    raise RuntimeError(f"SOURCE_UNREACHABLE: {json.dumps(skipped[-1:] or None)}")
+    raise RuntimeError("; ".join(f"{title(h['adapter'])}: {h.get('error', 'no answer')}"
+                                 for h in skipped)
+                       or "no source of such images is switched on")

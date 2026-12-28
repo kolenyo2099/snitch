@@ -94,7 +94,8 @@ function Head({ s, onChange, reload }: {
       </div>
       <div className="stateline">
         <State level={s.state.level} title={s.state.title} />
-        {s.state.text && <span>{dates(s.state.text)}</span>}
+        {s.state.text && !s.problems.some((p) => p.message === s.state.text)
+          && <span>{dates(s.state.text)}</span>}
         <span className="dim">{[
           s.last_seen_at ? `Last clear image ${daysAgo(s.last_seen_at)}` : "No clear image yet",
           s.last_checked_at && `checked ${relative(s.last_checked_at)}`,

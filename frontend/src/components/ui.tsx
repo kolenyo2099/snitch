@@ -2,7 +2,9 @@ import {
   useEffect, useId, useRef, useState, type ReactNode,
 } from "react";
 import { Link } from "react-router";
-import type { ApiError } from "../api";
+import { server, type ApiError } from "../api";
+import { moment } from "../format";
+import { useServer } from "../hooks";
 import type { Level } from "../types";
 
 // --- icons -------------------------------------------------------------------------
@@ -96,12 +98,24 @@ export function Notice({ tone = "info", icon, title, children, action }: {
 
 /** What went wrong, and a way on. Only a server that does not answer is called that. */
 export function ErrorBox({ error, retry }: { error: ApiError | string; retry?: () => void }) {
-  const text = typeof error === "string" ? error : error.message;
-  const away = typeof error !== "string" && error.status === 0;
+  // That nobody answers is said once, at the top of every page (see Away).
+  if (typeof error !== "string" && error.status === 0) return null;
   return (
-    <Notice tone="bad" title={away ? "Snitch is not answering" : undefined}
+    <Notice tone="bad"
             action={retry && <button type="button" className="btn" onClick={retry}>Try again</button>}>
-      {away ? <p>Is the server running? This page tries again by itself.</p> : <p>{text}</p>}
+      <p>{typeof error === "string" ? error : error.message}</p>
+    </Notice>
+  );
+}
+
+/** The one thing worse than an alarm: a page that still looks fine while nobody is there. */
+export function Away({ retry }: { retry: () => void }) {
+  if (useServer()) return null;
+  return (
+    <Notice tone="bad" title="Snitch is not answering"
+            action={<button type="button" className="btn" onClick={retry}>Try again</button>}>
+      <p>Is the server running? It last answered on {moment(server.heardAt())}, and nothing here is
+        newer than that. This page tries again by itself.</p>
     </Notice>
   );
 }

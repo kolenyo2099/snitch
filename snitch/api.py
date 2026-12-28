@@ -344,7 +344,7 @@ def aoi_supply(body: AoiIn):
             try:
                 out[name] = answer.result()
             except Exception as e:  # noqa: BLE001
-                out[name], out["errors"][name] = None, str(e)
+                out[name], out["errors"][name] = None, adapters.why(e)
     return out
 
 

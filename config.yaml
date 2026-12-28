@@ -25,6 +25,9 @@ alerts:
   notification_cooldown_hours: 24
   # Also say when a site has gone unwatched: clouds for weeks, a source that is down.
   notify_problems: true
+  # Every so many days, say that the watch goes on. Snitch cannot report that its own
+  # computer is off, but you can notice that this message stays away. 0 turns it off.
+  sign_of_life_days: 7
   cooldown_days: 45
 
 adapters:

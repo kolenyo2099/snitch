@@ -1,13 +1,15 @@
 """From an alert to a person: channels, retries, and what happens when Snitch itself is the
 problem."""
 import json
+import os
 import smtplib
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from snitch import config, db, notify, scheduler, watchdog, worker
+from snitch import artifacts, config, db, notify, scheduler, watchdog, worker
 from test_alerting import HERE, Site, con  # noqa: F401 - the fixture
 import numpy as np
 
@@ -19,7 +21,17 @@ def at(**delta) -> str:
 
 
 @pytest.fixture
-def channels(monkeypatch):
+def patience(monkeypatch):
+    """The seconds by which messages about Snitch itself are held back."""
+    now = SimpleNamespace(at=1000.0)
+    monkeypatch.setattr(notify, "time", SimpleNamespace(monotonic=lambda: now.at))
+    monkeypatch.setattr(notify, "_misses", 0)
+    monkeypatch.setattr(notify, "_not_before", 0.0)
+    return now
+
+
+@pytest.fixture
+def channels(monkeypatch, patience):
     """Two channels that record what they were given, and can be made to fail."""
     sent, broken = [], {}
 
@@ -111,14 +123,14 @@ def test_what_waits_to_be_sent_takes_later_news_along(con):  # noqa: F811
 
 def test_a_channel_that_is_down_is_retried_and_the_other_is_not_repeated(con, channels):  # noqa: F811
     sent, broken = channels
-    broken["slack"] = httpx.ConnectError("refused")
+    broken["slack"] = httpx.ConnectError("[Errno 111] Connection refused")
     site = Site(con)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
     for attempt in range(3):
         tell(con, site, attempt=attempt)
     assert [name for name, _ in sent] == ["email"]
     assert [n for n, _ in waiting(con)] == [1, 2, 3]
-    assert "by slack: refused" in open_problems(con)["NOTIFICATION_FAILED"]
+    assert "by slack: Connection refused." in open_problems(con)["NOTIFICATION_FAILED"]
 
     broken.clear()
     # By now there is more to say, and one message says it.
@@ -130,14 +142,84 @@ def test_a_channel_that_is_down_is_retried_and_the_other_is_not_repeated(con, ch
     assert [n for n, _ in waiting(con)][-1] == 0
 
 
-def test_giving_up_on_a_channel_is_not_silent(con, channels):  # noqa: F811
-    _, broken = channels
+def _next_try(con, minutes=1):  # noqa: F811
+    """Run the job that waits to be tried again, whenever it is due."""
+    con.execute("UPDATE job SET available_at=? WHERE status='queued'", (at(minutes=-minutes),))
+    assert worker.run_one(con, kinds=("notify",))
+
+
+def test_an_alert_is_never_given_up(con, channels):  # noqa: F811
+    """A mail server can be down for a weekend, and a password can expire on holiday."""
+    sent, broken = channels
     broken.update(slack=RuntimeError("gone"), email=RuntimeError("gone"))
     site = Site(con)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
-    tell(con, site, attempt=len(notify.RETRY_AFTER))
-    assert not waiting(con)
+    notify.queue(con, site.project, [e["id"] for e in site.events()])
+    for _ in range(12):
+        _next_try(con)
+        assert len(waiting(con)) == 1
+    n, due = waiting(con)[0]
+    assert n == len(notify.RETRY_AFTER), "the same for all that wait long, so they go together"
+    due = datetime.fromisoformat(due) - NOW
+    assert timedelta(hours=11) < due < timedelta(hours=13), "patiently, but for good"
     assert "NOTIFICATION_FAILED" in open_problems(con)
+    broken.clear()
+    _next_try(con)
+    assert [name for name, _ in sent] == ["slack", "email"]
+    assert not waiting(con) and not open_problems(con)
+
+
+def test_what_was_reviewed_in_the_meantime_is_not_sent(con, channels):  # noqa: F811
+    sent, broken = channels
+    broken.update(slack=RuntimeError("gone"), email=RuntimeError("gone"))
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    notify.queue(con, site.project, [e["id"] for e in site.events()])
+    _next_try(con)
+    broken.clear()
+    con.execute("UPDATE incident SET user_status='true'")
+    _next_try(con)
+    assert not sent and not waiting(con)
+
+
+def test_an_event_that_was_scored_away_is_not_sent(con, channels):  # noqa: F811
+    sent, _ = channels
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    site.see("2025-01-01", site.scene(), kind="reanalysis")
+    assert tell(con, site) == {"sent": []}
+    assert not sent
+
+
+def test_a_picture_that_is_gone_does_not_hold_up_the_message(con, channels, tmp_path,  # noqa: F811
+                                                             monkeypatch):
+    sent, _ = channels
+    monkeypatch.setattr(artifacts, "_root", lambda: str(tmp_path / "artifacts"))
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    ids = [artifacts.put_bytes(con, name.encode(), "png", {"kind": "chip"})
+           for name in ("before", "overlay")]
+    con.execute("UPDATE alert SET before_chip_id=?, overlay_chip_id=?", ids)
+    os.unlink(artifacts.local_path(con, ids[0]))
+    assert tell(con, site)["sent"] == ["slack", "email"]
+    assert sent[0][1].pictures == {"overlay": b"overlay"}
+
+
+def test_a_channel_that_works_again_sends_what_was_waiting_for_it(con, channels):  # noqa: F811
+    """Somebody corrects the password and presses "Send a test". Twelve hours later is not the
+    time to learn about the change."""
+    sent, broken = channels
+    broken.update(slack=RuntimeError("gone"))
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    tell(con, site, attempt=4)
+    notify.queue(con, site.project, [99], at=at(hours=20))      # told lately, so not yet
+    assert [(n, when > at(hours=11)) for n, when in waiting(con)] == [(5, True), (0, True)]
+    broken.clear()
+    assert notify.test(con, "slack") is None
+    assert [(n, when > at(hours=11)) for n, when in waiting(con)] == [(5, False), (0, True)]
+    assert worker.run_one(con, kinds=("notify",))
+    assert [name for name, _ in sent] == ["email", "slack", "slack"], "email, the test, the alert"
 
 
 def test_without_any_channel_the_alert_says_nobody_was_told(con, monkeypatch):  # noqa: F811
@@ -243,7 +325,7 @@ def test_an_unfinished_channel_says_what_is_missing(con, monkeypatch):  # noqa: 
 
 # --- when Snitch itself is the problem --------------------------------------------
 
-def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels):  # noqa: F811
+def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels, patience):  # noqa: F811
     sent, broken = channels
     site = Site(con)
     db.condition(con, "SOURCE_UNREACHABLE", "error", "No source answered.", site.project)
@@ -252,6 +334,8 @@ def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels):  
     broken.update(slack=OSError("x"), email=OSError("x"))
     assert notify.problems(con) == []
     broken.clear()
+    assert notify.problems(con) == [], "not again at once"
+    patience.at += 61
     assert notify.problems(con) == ["slack", "email"], "nobody heard it the first time"
     assert notify.problems(con) == []
     m = sent[0][1]
@@ -264,6 +348,99 @@ def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels):  
     con.execute("UPDATE diagnostic SET occurred_at=? WHERE notified_at IS NULL",
                 (at(hours=-2),))
     assert notify.problems(con) == []
+
+
+def test_a_wrong_password_is_not_tried_every_minute(con, monkeypatch, patience):  # noqa: F811
+    """1,440 times a day gets the account locked."""
+    tries = []
+
+    def refuse(message, cfg):
+        tries.append(patience.at)
+        raise smtplib.SMTPException("wrong password")
+    monkeypatch.setattr(notify, "CHANNELS", {"email": refuse})
+    monkeypatch.setattr(notify, "enabled", lambda: {"email": {}})
+    db.condition(con, "DISK_LOW", "error", "The disk is full.")
+    con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
+    for _ in range(24 * 60):
+        patience.at += 60
+        notify.problems(con)
+    assert len(tries) == 6
+    assert "by email: wrong password" in open_problems(con)["NOTIFICATION_FAILED"]
+    patience.at += 60
+    notify.hurry(con)                   # the password was changed
+    notify.problems(con)
+    assert len(tries) == 7
+
+
+def test_a_channel_that_missed_a_message_about_snitch_gets_its_own_retries(con, channels):  # noqa: F811
+    """With two channels, one that is broken would otherwise go unnoticed for weeks."""
+    sent, broken = channels
+    broken.update(slack=RuntimeError("revoked"))
+    db.condition(con, "DISK_LOW", "error", "The disk is full.")
+    con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
+    assert notify.problems(con) == ["email"]
+    _next_try(con)
+    assert "NOTIFICATION_FAILED" not in open_problems(con), "that may have been a hiccup"
+    _next_try(con)
+    assert "by slack: revoked" in open_problems(con)["NOTIFICATION_FAILED"]
+    broken.clear()
+    _next_try(con)
+    assert [(name, m.text[:17]) for name, m in sent] == [
+        ("email", "The disk is full."), ("slack", "The disk is full.")]
+    assert not waiting(con) and set(open_problems(con)) == {"DISK_LOW"}
+
+
+def _last_life(con, **ago):  # noqa: F811
+    con.execute("UPDATE heartbeat SET at=? WHERE name='sign of life'", (at(**ago),))
+
+
+def test_a_regular_message_says_that_the_watch_goes_on(client, records, channels, patience):
+    """Nothing can report that its own computer is off. A message that stays away can."""
+    con, (sent, broken) = records.con, channels
+    assert notify.sign_of_life(con) == [], "the first one is due in a week"
+    _last_life(con, days=-6)
+    assert notify.sign_of_life(con) == []
+    _last_life(con, days=-8)
+    assert notify.sign_of_life(con) == [] and not sent, "there is no site to watch"
+
+    records.site("Harbour")
+    records.site("Old quarry", status="paused")
+    _last_life(con, days=-8)
+    broken.update(slack=OSError("x"), email=OSError("x"))
+    assert notify.sign_of_life(con) == []
+    broken.clear()
+    patience.at += 61
+    assert notify.sign_of_life(con) == ["slack", "email"], "nobody heard it the first time"
+    assert notify.sign_of_life(con) == [], "once, whichever of the two processes asks"
+    m = sent[0][1]
+    assert m.title == "Your site is being watched", "a paused site is not expected to be"
+    assert "No change is waiting" in m.text and "every 7 days" in m.text
+
+
+def test_the_regular_message_names_what_is_not_being_watched(client, records, channels):
+    con, (sent, _) = records.con, channels
+    records.site("Harbour")
+    ridge = records.site("Ridge")
+    db.condition(con, "ORBIT_MISMATCH", "error", "Wrong orbit.", project_id=ridge["id"])
+    notify.sign_of_life(con)
+    _last_life(con, days=-8)
+    assert notify.sign_of_life(con)
+    m = sent[0][1]
+    assert m.title == "1 of 2 sites is being watched"
+    assert "Ridge: " in m.text and "Harbour" not in m.text
+    assert m.data["type"] == "sign_of_life"
+    assert [s["state"] for s in m.data["sites"]] == ["watching", "attention"]
+
+
+def test_the_regular_message_can_be_turned_off(client, records, channels, monkeypatch):
+    con = records.con
+    records.site()
+    notify.sign_of_life(con)
+    _last_life(con, days=-400)
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda k, d=None: 0 if k == "alerts.sign_of_life_days"
+                        else real(k, d))
+    assert notify.sign_of_life(con) == []
 
 
 def test_a_draft_or_a_note_is_not_worth_a_message(con, channels):  # noqa: F811
@@ -302,6 +479,20 @@ def test_a_dead_worker_is_noticed_and_its_return_too(con):  # noqa: F811
     assert not open_problems(con)
 
 
+def test_both_processes_speak_up_about_snitch_itself(con, channels):  # noqa: F811
+    """The one that is still alive has to say that the other is not."""
+    sent, _ = channels
+    for me in ("api", "worker"):
+        _beats(con, api=at(), worker=at())
+        db.condition(con, "NO_ACQUISITION", "error", f"seen by {me}")
+        con.execute("UPDATE diagnostic SET occurred_at=?, notified_at=NULL", (at(hours=-2),))
+        con.execute("DELETE FROM heartbeat WHERE name='sign of life'")
+        sent.clear()
+        watchdog.tick(con, me)
+        assert f"seen by {me}" in sent[0][1].text
+        assert con.execute("SELECT 1 FROM heartbeat WHERE name='sign of life'").fetchone()
+
+
 def test_a_laptop_that_slept_is_not_a_dead_worker(con):  # noqa: F811
     _beats(con, api=at(hours=-8), worker=at(hours=-8, seconds=-50))
     watchdog.tick(con, "api")
@@ -327,7 +518,8 @@ def test_a_full_disk_and_a_hung_job_are_noticed(con, monkeypatch):  # noqa: F811
     _beats(con, api=at(), worker=at())
     watchdog.tick(con, "worker")
     found = open_problems(con)
-    assert "Only 0.5 GB" in found["DISK_LOW"] and "one backtest job" in found["WORKER_STUCK"]
+    assert "Only 0.5 GB" in found["DISK_LOW"]
+    assert "Looking back at past images" in found["WORKER_STUCK"]
 
 
 # --- the calendar -----------------------------------------------------------------
@@ -372,6 +564,18 @@ def test_a_check_missed_while_the_computer_was_off_is_made_up_for(clock):
     assert fresh.project not in queued or abs(minute - (3 * 60 + 23)) <= 1
     assert "cannot be read" in con.execute(
         "SELECT message FROM diagnostic WHERE project_id=?", (odd.project,)).fetchone()[0]
+
+
+def test_a_check_that_comes_late_is_made_and_never_twice(clock):
+    con = clock  # noqa: F811
+    site = Site(con)
+    con.execute("UPDATE project SET schedule_cron='23 3 * * *'")
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    job = scheduler.start().get_job(f"poll:{uuid}")
+    assert job.misfire_grace_time is None, "a laptop asleep at 03:23 checks when it wakes up"
+    for _ in range(3):
+        scheduler._enqueue_poll(site.project)
+    assert con.execute("SELECT COUNT(*) FROM job WHERE status='queued'").fetchone()[0] == 1
 
 
 def test_the_worker_stops_when_asked_even_inside_a_long_job(con):  # noqa: F811

@@ -70,6 +70,10 @@ SETTINGS: dict[str, Setting] = {
         "Tell me when a site is not being watched", True,
         "Also send a message when nobody would notice a change: no usable image for weeks, a "
         "source that is down, a check that keeps failing."),
+    "alerts.sign_of_life_days": Setting(
+        "Days between signs of life", 7,
+        "A short message that the watch goes on and how many changes wait for you. If it stays "
+        "away, Snitch or its computer has stopped. 0 turns it off.", minimum=0),
     "alerts.cooldown_days": Setting(
         "Days until an event ends", 45,
         "An event ends once the site has been seen without it for this many days. Until then, "

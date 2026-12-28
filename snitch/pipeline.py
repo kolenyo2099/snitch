@@ -356,6 +356,8 @@ def _check_overdue(con, project, recipe):
 
 def _check_visibility(con, project, recipe):
     """Kept as open records that say since when, not as one warning per cloudy day."""
+    # However many images come in: if they all show cloud, nobody would notice a change.
+    _check_overdue(con, project, recipe)
     sensor, blind = recipe["sensor"], []
     for r in con.execute(
             "SELECT status, sensed_at, valid_fraction FROM observation WHERE project_id=?"
@@ -369,7 +371,6 @@ def _check_visibility(con, project, recipe):
     if not blind:
         db.resolve(con, project["id"], "LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION",
                    key=sensor)
-        _check_overdue(con, project, recipe)
         return
     floor = _floor(recipe)
     # One cloudy image is weather, not a fault. Several in a row is what follows.

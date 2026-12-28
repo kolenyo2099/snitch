@@ -4,7 +4,7 @@ import os
 import pytest
 import yaml
 
-from snitch import config, notify
+from snitch import config, db, notify
 
 V1 = "/api/v1"
 
@@ -100,6 +100,21 @@ def test_a_channel_can_be_tried_before_it_matters(client, path, monkeypatch):
     r = client.post(f"{V1}/notifications/webhook/test").json()
     assert r == {"ok": False, "error": "not filled in: Address"}
     assert client.post(f"{V1}/notifications/pigeon/test").status_code == 404
+
+
+def test_a_corrected_channel_gets_what_was_waiting_for_it_at_once(client, path, records):
+    """Not in up to twelve hours, when the next try would have been due."""
+    later = "2999-01-01T00:00:00+00:00"
+    db.enqueue(records.con, "notify", {"incident_ids": [1], "attempt": 4}, available_at=later)
+    db.enqueue(records.con, "notify", {"incident_ids": [2], "attempt": 0}, available_at=later)
+
+    def waits():
+        return [r["available_at"] == later for r in
+                records.con.execute("SELECT available_at FROM job ORDER BY id")]
+    put(client, alerts__notify_min_severity="medium")
+    assert waits() == [True, True]
+    put(client, notifications__email__to=["a@example.org"])
+    assert waits() == [False, True], "the second was put off on purpose"
 
 
 def test_the_list_of_channels_says_how_the_last_message_went(client, path, records):

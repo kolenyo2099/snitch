@@ -2,11 +2,12 @@
 same from outside, so the two processes keep an eye on each other: the API notices a dead
 worker, the worker notices that nobody is scheduling checks any more."""
 from __future__ import annotations
+import json
 import shutil
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, notify
+from . import config, db, notify, worker
 
 #: Neither process is ever silent this long while it works.
 SILENT = timedelta(minutes=10)
@@ -42,6 +43,7 @@ def tick(con, me: str) -> None:
     con.execute("DELETE FROM job WHERE status='done' AND updated_at<?",
                 (_iso(_now() - KEEP_JOBS),))
     notify.problems(con)
+    notify.sign_of_life(con)
 
 
 def _silence(con, other: str, my_last_beat: datetime | None) -> timedelta:
@@ -55,14 +57,15 @@ def _silence(con, other: str, my_last_beat: datetime | None) -> timedelta:
 
 
 def _check_stuck(con) -> None:
-    job = con.execute("SELECT kind, project_id, updated_at FROM job WHERE status='leased'"
+    job = con.execute("SELECT kind, payload_json, updated_at FROM job WHERE status='leased'"
                       " AND lease_expires_at>=? AND updated_at<? ORDER BY updated_at",
                       (db.now(), _iso(_now() - STUCK))).fetchone()
     if job:
         db.condition(con, "WORKER_STUCK", "error",
-                     f"The background worker has been busy with one {job['kind']} job "
-                     f"since {job['updated_at'][:16].replace('T', ' ')} UTC without "
-                     "getting any further, so everything else is waiting.")
+                     "The background worker has not got any further since "
+                     f"{job['updated_at'][:16].replace('T', ' ')} UTC, so everything else is "
+                     f"waiting. It is busy with this: "
+                     f"{worker.doing(job['kind'], json.loads(job['payload_json']))}.")
     else:
         db.resolve(con, None, "WORKER_STUCK")
 

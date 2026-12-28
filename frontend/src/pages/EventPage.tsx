@@ -208,13 +208,15 @@ const SAW: Record<Now, string> = {
 
 function told(messages: Message[]): string | null {
   if (!messages.length) return null;
-  const name = (m: Message) => CHANNEL[m.channel] ?? m.channel;
-  const sent = messages.filter((m) => m.status === "sent").map(name);
-  const failed = messages.filter((m) => m.status === "failed");
-  const skipped = messages.filter((m) => m.status === "skipped" && m.reason);
-  return [sent.length && `Sent by ${[...new Set(sent)].join(", ")}`,
-          ...failed.map((m) => `${name(m)} failed: ${m.error}`),
-          !sent.length && !failed.length && skipped.length && `Not sent: ${skipped[0].reason}`,
+  // How each channel stands now. Attempts that failed before it got through are history.
+  const now = new Map<string, Message>();
+  for (const m of messages) if (now.get(m.channel)?.status !== "sent") now.set(m.channel, m);
+  const all = [...now.values()], name = (m: Message) => CHANNEL[m.channel] ?? m.channel;
+  const sent = all.filter((m) => m.status === "sent"), failed = all.filter((m) => m.status === "failed");
+  const skipped = all.find((m) => m.status === "skipped" && m.reason);
+  return [sent.length && `Sent by ${sent.map(name).join(", ")}`,
+          ...failed.map((m) => `${name(m)} has not got through yet (${m.error}), Snitch keeps trying`),
+          !sent.length && !failed.length && skipped && `Not sent: ${skipped.reason}`,
   ].filter(Boolean).join(". ");
 }
 

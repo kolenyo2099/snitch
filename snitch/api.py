@@ -1084,7 +1084,7 @@ class ConfigIn(BaseModel):
 
 
 @app.put(f"{V1}/config")
-def put_config(body: ConfigIn, request: Request, response: Response):
+def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(con)):
     good, rejected = {}, {}
     for name, value in body.values.items():
         s = config.SETTINGS.get(name)
@@ -1105,6 +1105,8 @@ def put_config(body: ConfigIn, request: Request, response: Response):
                                      "Nothing was changed.") from None
     if "ui.password" in good:
         auth.stay_in(request, response)
+    if any(name.startswith("notifications.") for name in good):
+        notify.hurry(c)
     return {"applied": {k: "restart" if config.SETTINGS[k].restart else "live"
                         for k in good}, "rejected": rejected}
 

@@ -265,12 +265,58 @@ def test_a_blind_spell_is_one_open_record_until_it_clears(site):
     assert {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION"} <= blind.keys()
     assert blind["LOW_VALID_FRACTION"]["occurrences"] == 3
     assert "None of the last 3 images" in blind["PERSISTENT_OCCLUSION"]["message"]
+    assert "ACQUISITION_OVERDUE" in blind, "though this very check brought three new images"
 
     con.execute("DELETE FROM run WHERE id=(SELECT MAX(id) FROM run)")
     sky.cloudy = lambda day: False
     night(con, p)
     assert not problems(con), "a clear image ends the spell"
     assert len(problems(con, open_only=False)) >= 2, "but it stays on record"
+
+
+def test_one_cloudy_image_is_weather_and_one_that_ends_inside_the_site_is_not_even_that(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    from snitch.recipes import REGISTRY
+
+    def after(days, share, status, why=None):
+        pipeline._write_observation(con, p, sky._scene(ago(days)), share, {}, status, why)
+        pipeline._check_visibility(con, p, REGISTRY["vegetation_loss_optical"])
+        return set(problems(con))
+    assert after(14, 1.0, "usable") == set()
+    assert after(13, 0.1, "partial") == {"LOW_VALID_FRACTION"}
+    for days in (12, 11, 10):
+        assert after(days, 0.0, "rejected", f"{pipeline._OFF_FRAME} 50% of the site.") == \
+            {"LOW_VALID_FRACTION"}
+    assert after(8, 0.1, "partial") == {"LOW_VALID_FRACTION"}
+    assert after(5, 0.1, "partial") == {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION"}
+
+
+def test_a_second_look_at_an_image_can_only_improve_it(site):
+    """Two methods read the same image, and one of them masks more."""
+    con, sky, pipeline = site
+    p = _project(con)
+
+    def after(share, status):
+        pipeline._write_observation(con, p, sky._scene(ago(3)), share, {}, status)
+        return tuple(con.execute("SELECT valid_fraction, status FROM observation").fetchone())
+    assert after(0.4, "partial") == (0.4, "partial")
+    assert after(0.9, "usable") == (0.9, "usable")
+    assert after(0.5, "partial") == (0.9, "usable")
+    assert after(0.8, "usable") == (0.9, "usable")
+
+
+def test_an_image_that_waits_to_be_scored_is_not_queued_again(site):
+    con, _, _ = site
+    p = _project(con)
+    night(con, p)
+    con.execute("DELETE FROM run")
+    for _ in range(2):
+        db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+        assert worker.run_one(con, kinds=("poll",))
+    waiting = [json.loads(j["payload_json"])["scene_id"] for j in con.execute(
+        "SELECT payload_json FROM job WHERE kind='run' AND status='queued'")]
+    assert len(waiting) == len(set(waiting)) == 3
 
 
 def test_an_image_of_half_the_site_waits_for_the_other_half(site):
@@ -405,6 +451,9 @@ def test_silence_from_the_satellite_is_reported(site):
     found = problems(con)
     assert "NO_ACQUISITION" in found
     assert "a change now would go unnoticed" in found["ACQUISITION_OVERDUE"]["message"]
+    sky.shown = lambda day: True
+    night(con, p)
+    assert not problems(con), "and so is its return"
 
 
 # --- when something changes ---------------------------------------------------

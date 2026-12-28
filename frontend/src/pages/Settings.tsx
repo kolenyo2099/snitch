@@ -9,7 +9,7 @@ import { useAction, useApi, useTitle } from "../hooks";
 import type { Channel, Health, Setting, Settings as All, Values } from "../types";
 
 const RULES = ["alerts.notify_min_severity", "alerts.notify_first_sighting",
-  "alerts.notification_cooldown_hours", "alerts.notify_problems"];
+  "alerts.notification_cooldown_hours", "alerts.notify_problems", "alerts.sign_of_life_days"];
 const ACCESS = ["ui.base_url", "ui.password", "ui.trust_local"];
 const SOURCES = ["cdse", "earthsearch", "planetary"];
 const STORAGE = ["storage.max_artifact_gb", "storage.gc_enabled"];

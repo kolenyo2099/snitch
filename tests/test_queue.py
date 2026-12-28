@@ -3,6 +3,7 @@ import json
 import pytest
 
 from snitch import db, worker
+from test_alerting import Site
 
 
 @pytest.fixture
@@ -72,6 +73,64 @@ def test_expired_lease_is_reclaimed(con):
     db.enqueue(con, "noop", {})
     j = db.lease(con, lease_seconds=-1)      # already expired
     assert db.lease(con) is not None and db.lease(con) is None
+
+
+def test_a_site_has_one_job_running_at_a_time(con):
+    """A date is judged by what the date before it showed. Two workers that score two dates of
+    one site at once would each decide without the other."""
+    here, there = Site(con).project, Site(con).project
+    first, second, other = (db.enqueue(con, "noop", {}, p) for p in (here, here, there))
+    assert [db.lease(con)["id"], db.lease(con)["id"]] == [first, other]
+    assert db.lease(con) is None
+    db.finish(con, first)
+    assert db.lease(con)["id"] == second
+
+
+def test_a_job_that_takes_its_worker_down_is_given_up(con):
+    """Running out of memory leaves no exception that could be counted."""
+    db.enqueue(con, "noop", {})
+    for _ in range(3):
+        assert db.reap(con) == 0 and db.lease(con, lease_seconds=-1)
+    assert db.lease(con) is None and db.reap(con) == 1
+    assert con.execute("SELECT status FROM job").fetchone()["status"] == "failed"
+    assert con.execute("SELECT code FROM diagnostic").fetchone()["code"] == "RUN_FAILED"
+
+
+def test_a_job_that_is_long_silent_keeps_its_lease(con, tmp_path, monkeypatch):
+    """Or the next worker would do it a second time, alerts and all."""
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
+    db.enqueue(con, "noop", {})
+    job = db.lease(con, lease_seconds=1)
+
+    class Once:
+        asked = 0
+
+        def wait(self, _):
+            self.asked += 1
+            return self.asked > 1
+    worker._keep_alive(job["id"], "noop", Once())
+    renewed = con.execute("SELECT lease_expires_at FROM job").fetchone()[0]
+    assert renewed > job["lease_expires_at"]
+
+
+def test_a_job_that_works_again_takes_its_complaint_back(con):
+    works = []
+
+    @worker.handler("moody")
+    def _moody(c, job, payload):
+        if not works:
+            raise RuntimeError("not today")
+
+    def attempt():
+        con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
+        assert worker.run_one(con)
+        return [r["code"] for r in con.execute(
+            "SELECT code FROM diagnostic WHERE resolved_at IS NULL")]
+    db.enqueue(con, "moody", {})
+    assert [attempt(), attempt(), attempt()] == [[], [], ["RUN_FAILED"]]
+    works.append(True)
+    db.enqueue(con, "moody", {})
+    assert attempt() == []
 
 
 def test_progress_renews_a_leased_job(con):

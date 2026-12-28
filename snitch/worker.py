@@ -105,7 +105,7 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         log.error("job failed", extra={"extra": {**about, "error": str(e)}})
         if status == "failed" and not isinstance(e, Reported):
             db.condition(con, "RUN_FAILED", "error",
-                         f"{_doing(job['kind'], payload)} failed:"
+                         f"{doing(job['kind'], payload)} failed:"
                          f" {err.strip().splitlines()[-1]}",
                          project_id=job["project_id"], key=job["kind"],
                          detail={"traceback": err, "job_id": job["id"]})
@@ -114,14 +114,14 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
     return True
 
 
-def _doing(kind: str, payload: dict) -> str:
+def doing(kind: str, payload: dict) -> str:
     """The job in the words its reader would use."""
     if kind == "run":
         at = payload.get("item", {}).get("properties", {}).get("datetime", "")[:10]
         return f"Scoring the image of {at}" if at else "Scoring an image"
     return {"poll": "Checking for new images", "baseline": "Learning what is normal",
-            "backtest": "The rehearsal on past images",
-            "reanalyse": "Re-scoring past images",
+            "backtest": "Looking back at past images",
+            "reanalyse": "Scoring past images again",
             "notify": "Sending a notification"}.get(kind, f"Job {kind}")
 
 

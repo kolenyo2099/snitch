@@ -317,6 +317,8 @@ export interface Recipe {
   resolution_m: number;
   defaults: Values;
   limitations: string[];
+  /** How the method works, in plain words. */
+  how: string;
   reference: { citation?: string; url: string; note?: string } & Record<string, unknown>;
   settings: RecipeSetting[];
   units: string;
@@ -340,7 +342,9 @@ export interface Supply {
   radar: { source: string; orbits: Orbit[] } | null;
 }
 export interface AreaPreview {
-  aoi: Shape; area_km2: number; limit_km2: number; too_large: boolean; slow: boolean;
+  aoi: Shape; area_km2: number; slow: boolean;
+  /** Why no image could be read for this area, or null. */
+  too_large: string | null;
 }
 
 export interface Setting {

@@ -244,6 +244,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 1px 0 0; flex: none;
 .fold[open] > summary > .icon { transform: rotate(90deg); }
 .fold > .inside { padding: 4px 0 4px 22px; }
 .fold > .inside > * + .row, .fold > .inside > .row + p { margin-top: 10px; }
+.fold > .inside > p + p, .fold > .inside > h4 + p { margin-top: 4px; }
 
 /* Centred wherever it was opened from: the spacing rules of a card must not reach it. */
 dialog { margin: auto !important; }
@@ -265,7 +266,8 @@ dialog::backdrop { background: rgb(8 12 10 / .5); }
 .facts > div:first-child { border-top: 0; }
 .facts dt { color: var(--dim); }
 .facts dd { overflow-wrap: anywhere; }
-.facts dd .icon { display: inline; vertical-align: -2px; }
+.facts dd .icon, .out .icon { display: inline; vertical-align: -2px; }
+.out { white-space: nowrap; } .out .icon { margin-left: 4px; }
 .plainlist { list-style: disc; padding-left: 18px; display: grid; gap: 6px; margin: 6px 0; }
 .back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px;
         text-decoration: none; font-weight: 550; }

@@ -27,6 +27,36 @@ def test_degenerate_shape_is_refused():
         geo.clean({"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [0, 0]]]})
 
 
+def field(west, south=-16.8, wide=0.01):
+    return {"type": "Polygon", "coordinates": [[
+        [west, south], [west + wide, south], [west + wide, south + 0.01],
+        [west, south + 0.01], [west, south]]]}
+
+
+@pytest.mark.parametrize("drawn, meant", [(180.01, -179.99), (-180.02, 179.98), (368.0, 8.0),
+                                          (179.98, 179.98), (-179.99, -179.99), (8.0, 8.0)])
+def test_a_map_that_was_pushed_round_the_world_means_the_same_place(drawn, meant):
+    """Next to the 180° line every area drawn was refused as "not longitude and latitude"."""
+    from shapely.geometry import shape
+    west, south, east, north = shape(geo.clean(field(drawn))).bounds
+    assert (west, east) == pytest.approx((meant, meant + 0.01)) and south == -16.8
+
+
+@pytest.mark.parametrize("aoi", [
+    field(179.995), field(-180.005),
+    {"type": "MultiPolygon", "coordinates": [field(179.99)["coordinates"],
+                                             field(-180.0)["coordinates"]]}])
+def test_an_area_across_the_180_degree_line_is_two_sites(aoi):
+    with pytest.raises(ValueError, match="180° line"):
+        geo.clean(aoi)
+
+
+def test_metres_are_not_degrees():
+    for west, south in ((890_555.0, 5_621_521.0), (500_000.0, 40.0), (12.0, 95.0)):
+        with pytest.raises(ValueError, match="WGS 84"):
+            geo.clean(field(west, south, wide=500))
+
+
 def test_progress_is_reported_and_tolerates_no_job(tmp_path):
     con = db.connect(str(tmp_path / "t.db"))
     job_id = db.enqueue(con, "noop", {})

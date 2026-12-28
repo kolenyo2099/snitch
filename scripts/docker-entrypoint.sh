@@ -7,7 +7,7 @@ set -eu
 
 as_snitch() { setpriv --reuid=snitch --regid=snitch --init-groups "$@"; }
 
-for path in /data /data/snitch.db /data/settings.yaml /data/artifacts; do
+for path in /data /data/*; do
     if [ -e "$path" ] && ! as_snitch test -w "$path"; then
         echo "Handing the data directory over to user 1000, as which Snitch runs."
         chown -R snitch:snitch /data

@@ -2,6 +2,10 @@ id: burn_severity_optical
 version: "2.0"
 display_name: "Fire and burnt ground"
 plain_question: "Has this area burned, and how badly?"
+how: >-
+  Burnt ground reflects infrared light differently from living plants. Every new image is compared
+  with what the same ground normally looks like at that time of year. Ground counts as burnt only
+  if it has also turned much darker in near infrared, which drying grass does not.
 sensor: S2
 detector: dnbr
 resolution_m: 10

@@ -270,7 +270,7 @@ how much was visible and what hid the rest, the direction of change, and the not
 
 A method is a YAML file in `recipes/`. It holds the sensor, detector, bands, masks, baseline
 strategy, defaults, where each default comes from (`literature`, `statistical` or `heuristic`), a
-reference, and what the method cannot tell. A file with a setting that has no explanation in
+reference, and in plain words how the method works and what it cannot tell. A file with a setting that has no explanation in
 `recipes.PARAMS`, or no provenance, is refused at start.
 
 **Versions.** When the version of a recipe goes up, existing monitors follow. Settings that
@@ -485,15 +485,15 @@ catalogue runs behind. R9 is the exception and runs there altogether.
 
 ### 12.1 The sentence that is always there
 
-Put together from the numbers, without a model. It says what was compared with what, how much
-changed and in how many patches, in which direction and what that is consistent with, how unusual
-it is for this site, and how much could be seen. For example:
+Put together from the numbers, without a model. It says what is new, how much changed and in how
+many patches, what that looks like and by which numbers, what was compared with what, how unusual
+it is for this site, how much could be seen, and what makes it less sure. For example:
 
-> Seen on 2 clear dates in a row, so this change is now confirmed. Comparing 22 Dec 2026 against
-> the 30 Oct 2024 to 14 Nov 2026 baseline, 182 hectares (45.7% of the area) changed in a single
-> patch. NDVI fell by 0.51, NBR fell by 0.66 across the changed area, a pattern consistent with
-> vegetation removal or burning. This is the strongest change in 59 scored dates at this site.
-> 100% of the area was usable on the target date.
+> Seen on 2 clear dates in a row, so this change is now confirmed. 182 hectares (45.7% of the site)
+> changed, in a single patch. It looks like vegetation that was cleared or burnt: NDVI fell by 0.51,
+> NBR fell by 0.66. Compared: the image of 22 Dec 2026 with what was normal here from 30 Oct 2024 to
+> 14 Nov 2026. This is the strongest change on 59 dates at this site. 100% of the site could be seen
+> that day.
 
 ### 12.2 A vision model, optional
 
@@ -723,7 +723,9 @@ from the image or when the data folder cannot be written to.
 **Settled questions**
 
 - *Large areas* are slow, not wrong: a warning above 500 km², no refusal, up to the size that fits
-  into memory (`adapters.max_pixels`, about 5,000 km²).
+  into memory (`adapters.max_pixels`, about 5,000 km²). What counts is the rectangle around the
+  site, because that is read of every image. For battle damage Earth Engine sets the limit, 400 km².
+- *Sites across the 180° line*: no. Two sites, one on each side.
 - *Several radar orbits for one site*: no. Two orbits are two sites.
 - *Merging or splitting events by hand*: no. It would need an editor and an audit trail for a rare
   need.

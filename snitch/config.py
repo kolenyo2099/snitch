@@ -163,8 +163,9 @@ SETTINGS: dict[str, Setting] = {
         "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
         "memory.", minimum=1),
     "adapters.gee.enabled": Setting(
-        "Google Earth Engine", False, "Let sites learn and look back in Earth Engine, and use "
-                                      "the battle damage method. Needs a Cloud project."),
+        "Google Earth Engine", False,
+        "Let sites learn and look back in Earth Engine. Each site has a switch of its own too. "
+        "The battle damage method works without this one."),
     "adapters.gee.project_id": Setting("Cloud project", None, "The one that is billed.", "str"),
     "adapters.gee.service_account_json": Setting(
         "Service account", None, "Read from the environment variable "

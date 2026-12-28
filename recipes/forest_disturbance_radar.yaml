@@ -2,6 +2,10 @@ id: forest_disturbance_radar
 version: "1.0"
 display_name: "Forest disturbance (radar)"
 plain_question: "Has forest been cut or disturbed, even under cloud?"
+how: >-
+  Forest sends more of a radar beam back than cleared ground does. For every 10 m square it learns
+  both echoes, and works out image after image how likely it is that the trees are gone. It
+  reports the place once that is likely, and confirms it once it is nearly certain.
 sensor: S1
 detector: radd_probabilistic
 resolution_m: 10

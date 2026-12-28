@@ -2,6 +2,7 @@
 import math
 
 from shapely import force_2d
+from shapely.affinity import translate
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
@@ -18,6 +19,15 @@ def _outlines(doc) -> list:
     return [shape(doc)] if kind in ("Polygon", "MultiPolygon") else []
 
 
+def _turned_back(outline):
+    """The same ground with its longitudes from -180 to 180. A map that can be pushed round the
+    world several times counts on: a field in Samoa can be at 188 degrees there."""
+    west, south, east, north = outline.bounds
+    if west < -540 or east > 540 or south < -90 or north > 90:
+        return outline                       # metres of some projection, or nonsense
+    return translate(outline, -360 * math.floor((west + east) / 720 + 0.5))
+
+
 def clean(aoi: dict) -> dict:
     """The area of any GeoJSON document, as one valid polygon or multipolygon.
 
@@ -32,14 +42,20 @@ def clean(aoi: dict) -> dict:
     if not outlines:
         raise ValueError("There is no area in it, only points or lines. Snitch needs at "
                          "least one polygon.")
-    fixed = unary_union([force_2d(g).buffer(0) for g in outlines])
-    if fixed.is_empty:
+    parts = [g for g in (force_2d(g).buffer(0) for g in outlines) if not g.is_empty]
+    if not parts:
         raise ValueError("That shape encloses no area. Draw it again.")
-    minx, miny, maxx, maxy = fixed.bounds
-    if not all(map(math.isfinite, fixed.bounds)) or minx < -180 or maxx > 180 \
-            or miny < -90 or maxy > 90:
+    fixed = unary_union([_turned_back(g) for g in parts])
+    west, south, east, north = fixed.bounds
+    if west < -540 or east > 540 or south < -90 or north > 90:
         raise ValueError("Those coordinates are not longitude and latitude in degrees. "
                          "Export the shape in WGS 84 (EPSG:4326).")
+    if west < -180 or east > 180:
+        raise ValueError("This area lies across the 180° line in the Pacific Ocean. Make it two "
+                         "sites, one on each side of the line.")
+    if east - west > 90:
+        raise ValueError("Its parts lie on both sides of the 180° line in the Pacific Ocean, or "
+                         "too far apart for one site. Make each of them a site of its own.")
     return mapping(fixed)
 
 

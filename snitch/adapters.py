@@ -31,10 +31,8 @@ SAR_COLLECTIONS = {"sentinel-1-rtc", "sentinel-1-grd"}
 #: Whom to ask for each kind of image unless a site says otherwise, the best first.
 SOURCES = {"S2": ["cdse", "earthsearch"], "S1": ["planetary"]}
 
-#: Default ceiling on one analysis grid. AOI size is otherwise only warned about
-#: (a large backtest is slow, not wrong), but past this point slow becomes an
-#: out-of-memory crash that takes the worker down. Overridable per installation
-#: with adapters.max_pixels. 50 Mpx ≈ 5,000 km² at 10 m.
+#: The most pixels one image may have. A large site is slow, not wrong, but beyond this the
+#: worker would run out of memory. 50 million of 10 m are 5,000 km².
 MAX_GRID_PIXELS = 50_000_000
 
 
@@ -380,28 +378,45 @@ def _ask(client: httpx.Client, method: str, url: str, payload: dict | None) -> d
     return r.json()
 
 
+def frame(aoi: dict, res: float = 10.0, crs: str | None = None) -> tuple[int, int, int, int]:
+    """(left, top, height, width) in pixels of the rectangle around an area. It is what has to
+    be read of every image: for a pipeline, or for two parks far apart, a hundred times the
+    area itself."""
+    from rasterio.warp import transform_geom
+    from shapely.geometry import shape
+    west, south, east, north = shape(
+        transform_geom("EPSG:4326", crs or geo.utm_crs(aoi), aoi)).bounds
+    left, top = int(np.floor(west / res)), int(np.ceil(north / res))
+    return (left, top, max(1, top - int(np.floor(south / res))),
+            max(1, int(np.ceil(east / res)) - left))
+
+
+def frame_km2(aoi: dict) -> float:
+    *_, height, width = frame(aoi)
+    return height * width / 1e4
+
+
+def too_large(km2: float, res: float = 10.0) -> str | None:
+    """Why a rectangle of this size cannot be read, or None if it can."""
+    limit = int(config.get("adapters.max_pixels", MAX_GRID_PIXELS)) * res * res / 1e6
+    if km2 <= limit:
+        return None
+    return (f"Images are read for the whole rectangle around an area, which here is {km2:,.0f} "
+            f"km². This installation has room for {limit:,.0f} km² at once. Draw a smaller area, "
+            "or split it into several sites.")
+
+
 def analysis_grid(aoi: dict, crs: str, res: float, buffer_px: int = 0):
     """The pixel grid an area is analysed on: (transform, height, width).
 
     Snapped to whole multiples of the resolution, which is how Sentinel products are laid
     out, so that a 10 m band in its own zone is copied and not blurred by half a pixel."""
     from rasterio.transform import from_origin
-    from rasterio.warp import transform_geom
-    from shapely.geometry import shape
-    minx, miny, maxx, maxy = shape(transform_geom("EPSG:4326", crs, aoi)).bounds
-    left, top = np.floor(minx / res) - buffer_px, np.ceil(maxy / res) + buffer_px
-    width = max(1, int(np.ceil(maxx / res) + buffer_px - left))
-    height = max(1, int(top - np.floor(miny / res) + buffer_px))
-    cap = int(config.get("adapters.max_pixels", MAX_GRID_PIXELS))
-    if width * height > cap:
-        km2 = width * height * res * res / 1e6
-        raise ValueError(
-            f"This area is {width * height:,} pixels on the {res:g} m analysis "
-            f"grid (≈{km2:,.0f} km²), past the {cap:,}-pixel ceiling. That is not "
-            "a big job, it is an out-of-memory crash: split the area into "
-            "smaller projects (adapters.max_pixels raises the ceiling if you "
-            "really mean it).")
-    return from_origin(left * res, top * res, res, res), height, width
+    left, top, height, width = frame(aoi, res, crs)
+    if no := too_large(height * width * res * res / 1e6, res):
+        raise ValueError(no)
+    return (from_origin((left - buffer_px) * res, (top + buffer_px) * res, res, res),
+            height + 2 * buffer_px, width + 2 * buffer_px)
 
 
 def _asset(item: dict, band: str, adapter: str) -> str:

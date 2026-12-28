@@ -92,8 +92,17 @@ They go into `.env` (or the environment), never into `config.yaml`.
 | `CDSE_S3_ACCESS_KEY`, `CDSE_S3_SECRET_KEY` | Photographs straight from Copernicus, with [keys](https://documentation.dataspace.copernicus.eu/APIs/S3.html) you make in a free account. Without them they come from Earth Search on AWS, without an account |
 | `SMTP_PASSWORD` | Email |
 | `MATRIX_TOKEN` | Matrix |
-| `GEE_SERVICE_ACCOUNT_JSON` | Google Earth Engine: needed for battle damage, otherwise off |
+| `GEE_SERVICE_ACCOUNT_JSON` | Google Earth Engine, for battle damage |
 | `SNITCH_VLM_API_KEY` | Descriptions by a vision model, off by default and always marked as unverified |
+
+**Battle damage** is worked out by Google Earth Engine, because the published method is defined there.
+You need a Google Cloud project that is
+[registered for Earth Engine](https://developers.google.com/earth-engine/guides/access), a
+[service account](https://developers.google.com/earth-engine/guides/service_account) in it, and the
+key file of that account. Put the file into the folder `data`, set
+`GEE_SERVICE_ACCOUNT_JSON=/data/key.json` (without Docker: `data/key.json`) and start Snitch again.
+Without Docker two more packages are needed: `.venv/bin/pip install pwtt==0.1.0 earthengine-api`.
+Under Settings you can limit the computing time per day and month.
 
 Everything else is on the Settings page. What you enter there is kept in `data/settings.yaml` and wins
 over `config.yaml`, which holds the defaults. Any setting can also be an environment variable, which

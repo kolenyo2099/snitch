@@ -156,11 +156,7 @@ function Seen({ area, supply, asking, optical }: {
   area: AreaPreview; supply?: Supply; asking: boolean; optical: boolean;
 }) {
   if (area.too_large)
-    return (
-      <Notice tone="bad" title={`That is ${km2(area.area_km2)}, more than fits`}>
-        <p>This installation can watch up to {km2(area.limit_km2)} at once. Draw a smaller area, or
-          split it into several sites.</p>
-      </Notice>);
+    return <Notice tone="bad" title="This is too large for one site"><p>{area.too_large}</p></Notice>;
   const o = supply?.optical, r = supply?.radar;
   return (
     <div className="seen" role="status">

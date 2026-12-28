@@ -87,7 +87,7 @@ def _method(recipe: dict, params: dict, detector: str) -> list[str]:
                                         if prov.get("source") == "default" else None)
     return [
         f"## {recipe['display_name']}", "",
-        f"**Question asked:** {recipe['plain_question']}", "",
+        f"**Question asked:** {recipe['plain_question']}", "", recipe["how"], "",
         f"- Recipe `{recipe['id']}`, version {recipe['version']}; detector {detector}",
         f"- Sensor {recipe['sensor']} at {recipe.get('resolution_m', '?')} m, bands "
         f"{', '.join(recipe['bands'])}",

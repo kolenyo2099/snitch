@@ -2,6 +2,11 @@ id: site_activity_radar
 version: "2.0"
 display_name: "Site activity (radar)"
 plain_question: "Has anything changed at this facility, whatever it is?"
+how: >-
+  Every new radar image is compared with many earlier ones from the same orbit. For every 10 m
+  square it works out how likely such a difference would be if nothing had changed there, allowing
+  for noise, weather and how much that square normally varies. Where it would be very unlikely,
+  the square is marked.
 sensor: S1
 detector: wishart_omnibus
 resolution_m: 10

@@ -378,15 +378,3 @@ def test_password_gate_loopback_trust_and_session_cookie(client, monkeypatch):
         cfg.config.cache_clear()
 
 
-def test_project_creation_refuses_areas_past_the_pixel_cap(client, monkeypatch):
-    from snitch import config as cfg
-    monkeypatch.setenv("SNITCH_ADAPTERS__MAX_PIXELS", "1000")
-    cfg.config.cache_clear()
-    try:
-        # the fixture AOI is ~7.6 km² ≈ 76k px at 10 m — far past 1,000 px
-        r = client.post("/api/v1/projects", json={
-            "name": "too big", "aoi_geojson": AOI, "recipe_ids": ["general_change_optical"]})
-        assert r.status_code == 400 and "pixel" in r.json()["detail"].lower()
-    finally:
-        monkeypatch.delenv("SNITCH_ADAPTERS__MAX_PIXELS")
-        cfg.config.cache_clear()

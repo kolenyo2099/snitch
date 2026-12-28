@@ -107,7 +107,8 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         if status == "failed" and not isinstance(e, Reported):
             # What Snitch raises itself is a sentence. Anything else needs its name, too:
             # "KeyError: 'B04'" says more than "'B04'".
-            why = str(e) if type(e) is RuntimeError else err.strip().splitlines()[-1]
+            why = (str(e) if type(e) in (RuntimeError, ValueError)
+                   else err.strip().splitlines()[-1])
             by_hand = {"remedy": "Start it again in the settings of this site."} \
                 if job["kind"] in ("backtest", "reanalyse") else {}
             db.condition(con, "RUN_FAILED", "error", f"{doing(job['kind'], payload)} failed: {why}",

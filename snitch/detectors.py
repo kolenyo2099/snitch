@@ -83,9 +83,10 @@ class HarmonicResidual:
         needs_baseline=True, min_baseline_observations=30,
         score_units="z", score_polarity="higher_is_more_change",
         default_threshold=3.0,
-        threshold_semantics=("Robust standard deviations of the seasonal model "
-                             "residual. 3.0 means the observation is 3 MAD-sigmas "
-                             "away from what this pixel normally does on this date."),
+        threshold_semantics=("How many times its normal spread the ground lies below its "
+                             "seasonal normal, in the vegetation index or the burn ratio, "
+                             "whichever fell further. The spread is 1.4826 times the median "
+                             "absolute deviation from the seasonal curve."),
         reference={"citation": "Zhu, Z. & Woodcock, C.E. (2014), RSE 144, 152-171.",
                    "url": "https://doi.org/10.1016/j.rse.2014.01.011"},
         param_schema={"harmonics": {"type": "integer", "default": 2, "refit": True},
@@ -283,9 +284,9 @@ class RaddProbabilistic:
         required_bands=["VV", "VH"], needs_baseline=True,
         min_baseline_observations=12, score_units="probability",
         score_polarity="higher_is_more_change", default_threshold=0.75,
-        threshold_semantics=("Posterior probability that backscatter belongs to the "
-                             "lower-return disturbance component after stable-forest "
-                             "median normalisation."),
+        threshold_semantics=("The probability that the trees are gone, given this image and "
+                             "the ones before it. What shifts the echo of the whole forest, "
+                             "such as a dry spell, is taken out first."),
         reference={"citation": "Reiche et al. (2021), ERL 16, 024005.",
                    "url": "https://doi.org/10.1088/1748-9326/abd0a8"},
         param_schema={"flag_probability": {"type": "number", "default": 0.75},
@@ -516,7 +517,7 @@ class BuiltupDual:
         threshold_semantics=("How many times its normal spread the ground lies above its "
                              "seasonal normal. In optical images that is the weaker of the "
                              "built-up index and visible brightness, so both must rise; in "
-                             "radar it is a significant increase in the return."),
+                             "radar it is a significantly stronger echo."),
         reference={"citation": "Zha, Gao & Ni (2003), IJRS 24(3), 583-594.",
                    "url": "https://doi.org/10.1080/01431160304987"},
         param_schema={"threshold": {"type": "number", "default": 3.0},
@@ -576,8 +577,8 @@ class BuiltupDual:
                      (radar >= float(params.get("radar_z_threshold", 3.0)))
                      if radar is not None else np.zeros_like(valid))
         notes = _too_short(baseline, self.spec) + ([] if radar is not None else [
-            "No same-orbit radar observation was available near this optical date; "
-            "confirmation therefore requires three optical observations."])
+            "There was no radar image from the days around this one to check it against, so a "
+            "change has to show on more images before it counts as confirmed."])
         return DetectorResult(np.where(valid, score, np.nan).astype("float32"), valid,
                               {k: float(np.nanmedian(v)) for k, v in residuals.items()
                                if np.isfinite(v).any()},
@@ -666,12 +667,11 @@ class S1RatioFlood:
         needs_baseline=True, min_baseline_observations=8,
         score_units="ratio", score_polarity="higher_is_more_change",
         default_threshold=1.25,
-        threshold_semantics=("Backscatter now divided by the usual, both in decibels: 1.25 "
-                             "is a fall from -16 to -20 dB. It is the UN-SPIDER recommended "
-                             "value. Ground scores 1, no evidence, unless it is also darker "
-                             "than its own history explains. In `otsu` mode the threshold is "
-                             "derived from this scene's own histogram and recorded on the "
-                             "run."),
+        threshold_semantics=("The radar echo now divided by the usual one, both in decibels: "
+                             "1.25 is a fall from -16 to -20 dB, and what UN-SPIDER recommends. "
+                             "Ground scores 1, no evidence, unless it is also darker than its "
+                             "own history explains. With \"otsu\" the threshold is derived from "
+                             "each image instead and stored with the result."),
         reference={"citation": ("UN-SPIDER Recommended Practice: Flood Mapping and "
                                 "Damage Assessment Using Sentinel-1 SAR Data in "
                                 "Google Earth Engine; DeVries et al. (2020), RSE 240, "
@@ -915,10 +915,10 @@ class PwttDamage:
         needs_baseline=False, min_baseline_observations=0,
         score_units="t_statistic", score_polarity="higher_is_more_change",
         default_threshold=3.3,
-        threshold_semantics=("Multi-scale two-sample t statistic on log Sentinel-1 "
-                             "backscatter, pre-conflict period versus the two months "
-                             "ending on this acquisition. The published cut is 3; the "
-                             "reference application ships 3.3."),
+        threshold_semantics=("The t statistic of the published test: how far apart the radar "
+                             "echoes of the two periods lie, measured by how much they vary "
+                             "within each. The publication cuts at 3, the application of its "
+                             "author at 3.3."),
         reference={"citation": "Ballinger (2025), RSE 331, 115025.",
                    "url": "https://doi.org/10.1016/j.rse.2025.115025"},
         param_schema={"war_start": {"type": "string", "default": None},
@@ -935,13 +935,10 @@ class PwttDamage:
 
         aoi, sensed_at = params.get("_aoi"), params.get("_sensed_at")
         if not aoi or not sensed_at:
-            raise ValueError("the PWTT detector needs the AOI and the acquisition "
-                             "date; it is driven by the pipeline, not called directly")
+            raise ValueError("PwttDamage needs _aoi and _sensed_at from the pipeline")
         if not params.get("war_start"):
-            raise ValueError(
-                "This method needs a conflict start date. Set the `war_start` "
-                "parameter on the methodology (the date the pre-conflict reference "
-                "period ends).")
+            raise ValueError("This method needs to know when the fighting began. Enter the "
+                             "date in the settings of this site.")
         settings = pwtt._params({k: params.get(k) for k in
                                  ("pre_interval", "post_interval", "threshold")})
         settings["war_start"] = str(params["war_start"])[:10]

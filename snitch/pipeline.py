@@ -1150,9 +1150,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
         data, float(params.get("saturation_fraction_threshold", 0.05)))
     if clipped:
         caveats.append("SATURATION")
-        result.notes.append(f"{saturated:.0%} of the usable pixels are at the limit of "
-                            f"what {', '.join(clipped)} can record, which compresses "
-                            "differences.")
+        result.notes.append(f"{saturated:.0%} of the visible ground is as bright or as dark as "
+                            f"{', '.join(clipped)} can record.")
     layers = {k: result.aux.pop(k) for k in
               ("_residuals", "_loewner", "_cross_stream_agreement") if k in result.aux}
     if assumptions:
@@ -1391,6 +1390,12 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     summary["no_alert_reason"] = reason
     summary["no_alert_reason_text"] = explain.no_alert_reason(reason) if reason else None
 
+    day = scene.datetime[:10]
+    compared = (f"the image of {day} with what was normal here from "
+                f"{base['meta']['fitted_from'][:10]} to {base['meta']['fitted_to'][:10]}" if base
+                else f"the images up to {day} with those from before "
+                     f"{str(params['war_start'])[:10]}" if params.get("war_start")
+                else f"the images up to {day} with the reference period")
     drafts = {}
     for i, s in enumerate(sightings):
         if not s.reasons:
@@ -1398,14 +1403,11 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
         caveats = scored.caveats + (["CLOUD_NEARBY"] if _cloud_near(look, s.mask) else [])
         direction = _direction(scored, s.mask)
         text = explain.explain(
-            target_date=scene.datetime[:10],
-            baseline_desc=(f"the {base['meta']['fitted_from'][:10]} to "
-                           f"{base['meta']['fitted_to'][:10]} baseline" if base
-                           else "the reference period"),
-            changed_area_m2=s.area_m2, aoi_area_m2=aoi_area_m2, n_components=len(s.areas),
+            compared=compared, changed_area_m2=s.area_m2, aoi_area_m2=aoi_area_m2,
+            n_components=len(s.areas),
             largest_component_m2=max(s.areas), direction=direction or {}, score=s.score,
             history=[h["score"] for h in past], valid_fraction=look.valid_fraction,
-            caveats=caveats, recipe_name=recipe["display_name"], polarity=polarity,
+            caveats=caveats, polarity=polarity,
             lead=alerting.lead(s, needed), notes=scored.layers.get("assumptions"))
         chip_ids = _render_chips(con, p, recipe, adapter, look, s.mask, params, recent,
                                  before=s.event.opened_at if s.event else scene.datetime)

@@ -25,9 +25,9 @@ from typing import Any
 from .config import get
 
 DEFAULTS = {"pre_interval": 12.0, "post_interval": 2.0, "threshold": 3.3}
-#: Above this the synchronous GeoTIFF download is refused rather than left to fail
-#: mid-run with an opaque Earth Engine error. Roughly 16 MB of float32.
-MAX_DOWNLOAD_PX = 4_000_000
+#: Earth Engine hands out pictures of up to 32 MB and 10,000 pixels a side. 4 million pixels
+#: are 16 MB, which leaves room for how it counts.
+MAX_DOWNLOAD_PX, MAX_SIDE_PX = 4_000_000, 10_000
 
 
 def missing() -> str | None:
@@ -40,6 +40,18 @@ def missing() -> str | None:
             or os.environ.get("EARTH_ENGINE_PROJECT") or os.environ.get("GEE_PROJECT_ID")):
         return "a Google Earth Engine account"
     return None
+
+
+def too_large(shape: tuple[int, int], scale: float = 10.0) -> str | None:
+    """Why Earth Engine would not hand out the result for a rectangle of this size, or None."""
+    height, width = shape
+    if height * width <= MAX_DOWNLOAD_PX and max(shape) <= MAX_SIDE_PX:
+        return None
+    return (f"Battle damage comes from Google Earth Engine, which hands out at most "
+            f"{MAX_DOWNLOAD_PX * scale * scale / 1e6:,.0f} km² at once, and "
+            f"{MAX_SIDE_PX * scale / 1000:,.0f} km from end to end. The rectangle around this "
+            f"area is {width * scale / 1000:,.0f} by {height * scale / 1000:,.0f} km. Split the "
+            "area into several sites.")
 
 
 def _init():
@@ -60,8 +72,8 @@ def _init():
                       project=project)
     else:
         if not project:
-            raise ValueError("An Earth Engine cloud project is required: set "
-                             "adapters.gee.project_id or EARTH_ENGINE_PROJECT.")
+            raise ValueError("Earth Engine needs a Google Cloud project. Enter one under "
+                             "Settings.")
         ee.Initialize(project=project)
     ee.data.setDeadline(600_000)
     return ee
@@ -107,19 +119,18 @@ def coverage(aoi, params: dict[str, Any]) -> dict[str, Any]:
 
     if not post_hist:
         raise ValueError(
-            f"No Sentinel-1 scenes were found in the post-event window from "
-            f"{inference_start} to {post_end}. Choose a later inference start date "
-            "or a longer post-event window.")
+            f"There is no radar image of this place from {inference_start} to {post_end}. A "
+            "longer period to compare may help.")
     if not pre_hist:
         raise ValueError(
-            f"No Sentinel-1 scenes were found in the baseline window before "
-            f"{war_start}. Choose a later conflict start date or a shorter baseline.")
+            f"There is no radar image of this place from {pre_start} to {war_start}. A longer "
+            "reference period may help. The satellites have been taking images since 2014.")
     shared = set(pre_hist) & set(post_hist)
     if not shared:
         raise ValueError(
-            f"No overlapping Sentinel-1 orbit coverage between the baseline window "
-            f"ending {war_start} and the post-event window from {inference_start} to "
-            f"{post_end}. Choose a later inference start date or a longer window.")
+            f"No orbit saw this place both from {pre_start} to {war_start} and from "
+            f"{inference_start} to {post_end}, and only images from the same orbit can be "
+            "compared. Longer periods may help.")
     return {"pre_scenes": int(sum(pre_hist[o] for o in shared)),
             "post_scenes": int(sum(post_hist[o] for o in shared)),
             "orbit_count": len(shared),
@@ -256,12 +267,8 @@ def t_statistic_grid(aoi_geojson: dict, params: dict[str, Any], crs: str, transf
     from rasterio.warp import Resampling, reproject
     import httpx
 
-    if shape[0] * shape[1] > MAX_DOWNLOAD_PX:
-        raise ValueError(
-            f"This AOI is {shape[0] * shape[1]:,} pixels at {scale:g} m, above the "
-            f"{MAX_DOWNLOAD_PX:,} that can be fetched from Earth Engine in one "
-            "request. Split the area, or use the one-shot /api/v1/pwtt/assess lane, "
-            "which summarises server-side without downloading the raster.")
+    if no := too_large(shape, scale):
+        raise ValueError(no)
     ee = _init()
     aoi = ee.Geometry(aoi_geojson)
     image = damage_image(aoi, params, validate=False).select("T_statistic")

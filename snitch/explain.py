@@ -39,8 +39,7 @@ DIAGNOSTICS = {
     "QUOTA_LOW": ("warning", "Earth Engine budget nearly used up",
                   "Raise the budget under Settings, or let the work run on this computer."),
     "QUOTA_EXHAUSTED": ("error", "Earth Engine budget used up",
-                        "Turn Earth Engine off for this site, or wait until the budget "
-                        "renews."),
+                        "Raise the budget under Settings, or wait until it renews."),
     "SOURCE_UNREACHABLE": ("error", "Image source not reachable",
                            "Check the internet connection and the credentials under "
                            "Settings. Snitch keeps trying."),
@@ -84,28 +83,29 @@ def problem_title(code: str) -> str:
 
 #: What to keep in mind about an alert: a label for lists, and the sentence behind it.
 CAVEATS = {
-    "LOW_VALID_FRACTION": ("Partly hidden", "Part of the area was obscured on the target date, "
-                           "so the change footprint may be incomplete."),
-    "PERSISTENT_OCCLUSION": ("Hidden before", "This site has been obscured for several "
-                             "consecutive acquisitions, so this change may have begun earlier "
-                             "than the date shown."),
-    "MISREGISTRATION": ("Image out of place", "The target image is slightly misaligned with the "
-                        "baseline; edges of features may register as false change."),
-    "BASELINE_TOO_SHORT": ("Short history", "The baseline has fewer observations than this "
-                           "method needs, so the score scale is less reliable than usual."),
+    "LOW_VALID_FRACTION": ("Partly hidden", "Part of the site was hidden that day, so the "
+                           "change may be larger than shown."),
+    "PERSISTENT_OCCLUSION": ("Hidden before", "The site was hidden on several images in a row "
+                             "before this one, so the change may have begun earlier than the "
+                             "date shown."),
+    "MISREGISTRATION": ("Image out of place", "This image lay slightly out of place. The edges "
+                        "of fields and roofs can then look like changes."),
+    "BASELINE_TOO_SHORT": ("Short history", "There were fewer past images to learn from than "
+                           "this method needs, so it is less certain what is normal here."),
     "BASELINE_SPANS_CONSTELLATION_EVENT": (
-        "Satellites changed", "The baseline spans a known change in the satellite "
-        "constellation, which can shift measured values independently of the ground."),
-    "PROVENANCE_DISCONTINUITY": ("Mixed sources", "The baseline and this observation came from "
-                                 "different data sources or processing levels."),
-    "ADAPTER_FALLBACK": ("Second source", "The primary data source was unavailable; a fallback "
-                         "source served this observation."),
-    "SATURATION": ("Overexposed", "A large share of pixels sit at the index's extreme value, "
-                   "which compresses the measured difference."),
-    "DETECTOR_ASSUMPTION": ("Less sure than usual", "The detection method reported an "
-                            "assumption it could not fully verify."),
-    "ORBIT_MISMATCH": ("Different radar angle", "Radar geometry differs from the baseline; "
-                       "backscatter is geometry-dependent and this comparison is unreliable."),
+        "Satellites changed", "What is normal here was learned from images of different "
+        "satellites, which can shift the numbers a little without any change on the ground."),
+    "PROVENANCE_DISCONTINUITY": ("Mixed sources", "This image comes from another source than "
+                                 "those it was compared with, which can shift the numbers a "
+                                 "little without any change on the ground."),
+    "ADAPTER_FALLBACK": ("Second source", "The usual image source did not answer. This image "
+                         "comes from the next one."),
+    "SATURATION": ("Overexposed", "Much of this image is as bright or as dark as it can be "
+                   "recorded, so the numbers understate the change."),
+    "DETECTOR_ASSUMPTION": ("Less sure than usual", "The method itself had doubts about this "
+                            "result."),
+    "ORBIT_MISMATCH": ("Different radar angle", "The radar looked from another angle than "
+                       "before, which makes this comparison unreliable."),
     "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "
                      "change on that date. A thin edge the cloud mask missed can look like a "
                      "change."),
@@ -125,15 +125,12 @@ def caveats(codes: list[str]) -> list[dict]:
 
 DIRECTION_READINGS = [
     (lambda d: d.get("ndvi", 0) < -0.05 and d.get("nbr", 0) < -0.05,
-     "a pattern consistent with vegetation removal or burning"),
-    (lambda d: d.get("ndvi", 0) < -0.05,
-     "a pattern consistent with loss of green vegetation"),
-    (lambda d: d.get("ndvi", 0) > 0.05,
-     "a pattern consistent with vegetation growth or regrowth"),
-    (lambda d: d.get("mndwi", 0) > 0.05, "a pattern consistent with water spreading"),
-    (lambda d: d.get("mndwi", 0) < -0.05, "a pattern consistent with water receding"),
-    (lambda d: d.get("ndbi", 0) > 0.05,
-     "a pattern consistent with new hard or bare surfaces"),
+     "vegetation that was cleared or burnt"),
+    (lambda d: d.get("ndvi", 0) < -0.05, "less green vegetation"),
+    (lambda d: d.get("ndvi", 0) > 0.05, "more green vegetation"),
+    (lambda d: d.get("mndwi", 0) > 0.05, "water that has spread"),
+    (lambda d: d.get("mndwi", 0) < -0.05, "water that has receded"),
+    (lambda d: d.get("ndbi", 0) > 0.05, "new hard or bare ground"),
 ]
 
 
@@ -166,15 +163,15 @@ def _ordinal_history(score: float, history: list[float],
     """Where this date sits among the earlier ones. "Strongest" follows the method: for a
     probability of no change, the smallest number is the strongest evidence."""
     if not history:
-        return "This is the first scored date at this site."
+        return "This is the first date scored at this site."
     n = len(history) + 1
     if polarity == "lower_is_more_change":
         rank = sum(1 for h in history if h <= score) + 1
     else:
         rank = sum(1 for h in history if h >= score) + 1
     if rank == 1:
-        return f"This is the strongest change in {n} scored dates at this site."
-    return f"This is the {_ordinal(rank)} strongest of {n} scored dates at this site."
+        return f"This is the strongest change on {n} dates at this site."
+    return f"This is the {_ordinal(rank)} strongest on {n} dates at this site."
 
 
 _INDEX_LABEL = {"ndvi": "NDVI", "nbr": "NBR", "ndbi": "NDBI", "mndwi": "MNDWI",
@@ -182,68 +179,67 @@ _INDEX_LABEL = {"ndvi": "NDVI", "nbr": "NBR", "ndbi": "NDBI", "mndwi": "MNDWI",
 
 
 def _direction(direction: dict) -> str:
-    """What changed, in the terms the method measured it. Detectors report different
-    kinds of thing here (an index difference, decibels, a named trend), and each needs
-    its own words; a kind nobody has written words for is left out, never guessed."""
+    """What it looks like, and the numbers that say so. Detectors report different kinds of
+    thing here (an index difference, decibels, a named trend), and each needs its own words; a
+    kind nobody has written words for is left out, never guessed."""
+    def reads(numbers: str, looks: str | None) -> str:
+        return (f"It looks like {looks}: {numbers}." if looks else
+                f"{numbers[0].upper()}{numbers[1:]}.")
     parts = []
     deltas = {k: v for k, v in direction.items()
-              if k in _INDEX_LABEL and isinstance(v, (int, float))}
+              if k in _INDEX_LABEL and isinstance(v, (int, float)) and abs(v) >= 0.005}
     if deltas:
         text = ", ".join(f"{_INDEX_LABEL[k]} {'fell' if v < 0 else 'rose'} by {abs(v):.2f}"
                          for k, v in deltas.items())
-        reading = next((txt for pred, txt in DIRECTION_READINGS if pred(deltas)), None)
-        parts.append(f"{text[0].upper()}{text[1:]} across the changed area"
-                     + (f", {reading}." if reading else "."))
+        parts.append(reads(text, next((looks for fits, looks in DIRECTION_READINGS
+                                       if fits(deltas)), None)))
     for key in ("vh_db", "vv_db"):
         if isinstance(direction.get(key), (int, float)):
             v = direction[key]
-            parts.append(
-                f"Radar return ({key[:2].upper()}) {'fell' if v < 0 else 'rose'} by "
-                f"{abs(v):.1f} dB across the changed area"
-                + (", a pattern consistent with open water or another newly smooth "
-                   "surface." if v < -1 else "."))
+            parts.append(reads(
+                f"the radar echo ({key[:2].upper()}) {'fell' if v < 0 else 'rose'} by "
+                f"{abs(v):.1f} dB",
+                "open water, or ground that has turned smooth" if v < -1 else None))
     if direction.get("backscatter") == "decrease":
-        parts.append("Radar return dropped to the level this method associates with "
-                     "disturbed ground, a pattern consistent with trees being removed.")
+        parts.append(reads("the radar echo fell to what this method expects of disturbed "
+                           "ground", "felled trees"))
     water = {"increase": "larger than", "decrease": "smaller than"}.get(
         direction.get("water_extent"))
     if water:
         size = direction.get("fraction")
         amount = f"{abs(size):.0%} " if isinstance(size, (int, float)) else ""
-        parts.append(f"The water surface is {amount}{water} its usual extent at this time "
-                     "of year.")
+        parts.append(f"The water surface is {amount}{water} usual at this time of year.")
     elif direction.get("water_extent") == "same":
         parts.append("In total the water surface is as large as usual for this time of year.")
     if direction.get("loewner"):
         parts.append({
-            "increase": "Radar return rose in both channels over most of the changed area, "
-                        "as it does when structures, vehicles or rough ground appear.",
-            "decrease": "Radar return fell in both channels over most of the changed area, "
-                        "as it does when structures or vegetation are removed, or a "
-                        "surface becomes smooth or wet.",
-        }.get(direction["loewner"], "The two radar channels did not move together, so the "
-                                    "kind of change is unclear."))
+            "increase": "The radar echo grew in both channels on most of that ground, as it "
+                        "does when buildings, vehicles or rough ground appear.",
+            "decrease": "The radar echo shrank in both channels on most of that ground, as it "
+                        "does when buildings or vegetation go, or when ground turns smooth or "
+                        "wet.",
+        }.get(direction["loewner"], "The two radar channels did not move together, so it "
+                                    "stays open what kind of change this is."))
     return " ".join(parts)
 
 
-def explain(*, target_date: str, baseline_desc: str, changed_area_m2: float,
-            aoi_area_m2: float, n_components: int, largest_component_m2: float,
-            direction: dict, score: float, history: list[float],
+def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_components: int,
+            largest_component_m2: float, direction: dict, score: float, history: list[float],
             valid_fraction: float, caveats: list[str],
-            recipe_name: str, polarity: str = "higher_is_more_change",
-            lead: str | None = None, notes: list[str] | None = None) -> str:
-    where = ("in a single patch." if n_components == 1 else
-             f"across {n_components} patches, the largest being "
-             f"{area(largest_component_m2)}.")
+            polarity: str = "higher_is_more_change", lead: str | None = None,
+            notes: list[str] | None = None) -> str:
+    """The text of an alert, which is most of what a message says. What has changed comes
+    first, then what it looks like, then what that rests on and how sure it is."""
+    where = ("in a single patch" if n_components == 1 else
+             f"in {n_components} patches, the largest {area(largest_component_m2)}")
     parts = [lead] if lead else []
-    parts.append(f"Comparing {target_date} against {baseline_desc}, "
-                 f"{area(changed_area_m2)} ({_share(changed_area_m2, aoi_area_m2)} of the "
-                 f"area) changed {where}")
+    parts.append(f"{area(changed_area_m2)} ({_share(changed_area_m2, aoi_area_m2)} of the "
+                 f"site) changed, {where}.")
     if direction:
         parts.append(_direction(direction))
+    parts.append(f"Compared: {compared}.")
     parts.append(_ordinal_history(score, history, polarity))
-    parts.append(f"{percent(valid_fraction).capitalize()} of the area was usable on the target "
-                 "date.")
+    parts.append(f"{percent(valid_fraction).capitalize()} of the site could be seen that day.")
     for c in caveats:
         # The method's own words beat a sentence saying that it said something.
         if c == "DETECTOR_ASSUMPTION" and notes:

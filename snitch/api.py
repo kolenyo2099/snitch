@@ -29,7 +29,6 @@ from .recipes import REGISTRY as RECIPES
 
 V1 = auth.V1
 
-#: Where images come from unless a site says otherwise, per sensor.
 #: A look back over more ground than this takes hours, and says so.
 SLOW_KM2 = 500.0
 
@@ -147,11 +146,6 @@ def _area(doc: dict) -> dict:
         raise HTTPException(400, f"That area could not be read as a shape: {e}") from None
 
 
-def _limit_km2() -> float:
-    """The largest area that fits in memory, at one 10 m pixel per 100 m²."""
-    return int(config.get("adapters.max_pixels", adapters.MAX_GRID_PIXELS)) * 100 / 1e6
-
-
 def _name(text: Any) -> str:
     name = " ".join(str(text or "").split())
     if not name:
@@ -217,9 +211,13 @@ def _recipe(recipe_id: Any) -> dict:
     return RECIPES[recipe_id]
 
 
-def _settings_for(recipe: dict, given: dict, area_m2: float) -> dict:
+def _settings_for(recipe: dict, given: dict, aoi: dict, area_km2: float) -> dict:
     """Everything this method needs to know, from its defaults and what was given."""
-    return recipes.check(recipe, {**recipe["defaults"], **given}, area_m2)
+    if recipe["detector"] == "pwtt_damage":
+        res = float(recipe["resolution_m"])
+        if no := pwtt.too_large(adapters.frame(aoi, res)[2:], res):
+            raise ValueError(no)
+    return recipes.check(recipe, {**recipe["defaults"], **given}, area_km2 * 1e6)
 
 
 # --- the first screen, and events --------------------------------------------
@@ -340,9 +338,9 @@ class AoiIn(BaseModel):
 def aoi_preview(body: AoiIn):
     """The area as Snitch reads it, and whether it is one it can watch."""
     aoi = _area(body.aoi_geojson)
-    area, limit = geo.area_km2(aoi), _limit_km2()
-    return {"aoi": aoi, "area_km2": area, "limit_km2": limit, "too_large": area > limit,
-            "slow": area > SLOW_KM2, "analysis_crs": geo.utm_crs(aoi)}
+    ground = adapters.frame_km2(aoi)
+    return {"aoi": aoi, "area_km2": geo.area_km2(aoi), "slow": ground > SLOW_KM2,
+            "too_large": adapters.too_large(ground), "analysis_crs": geo.utm_crs(aoi)}
 
 
 @app.post(f"{V1}/aoi/supply")
@@ -426,7 +424,7 @@ def _wanted(p: SiteIn) -> list[tuple[dict, dict]]:
         return [(_recipe(r), given) for r, given in chosen.items()]
     ids = list(dict.fromkeys(p.recipe_ids or ([p.recipe_id] if p.recipe_id else [])))
     if not ids:
-        raise ValueError("Choose at least one thing to watch for (a recipe).")
+        raise ValueError("Choose at least one thing to watch for.")
     chosen = [_recipe(r) for r in ids]
     nowhere = sorted(k for k in p.params if not any(k in r["defaults"] for r in chosen))
     if nowhere:
@@ -449,16 +447,13 @@ def list_projects(c=Depends(con), limit: int = 50, cursor: int | None = None):
 def create_project(p: SiteIn, c=Depends(con)):
     aoi = _area(p.aoi_geojson)
     area = geo.area_km2(aoi)
-    if area > _limit_km2():
-        raise HTTPException(
-            400, f"That area is {area:,.0f} km², or {area / 100:,.0f} million pixels of "
-                 f"10 m. This installation can hold {_limit_km2():,.0f} km² in memory. "
-                 "Split the area into several sites.")
+    if no := adapters.too_large(adapters.frame_km2(aoi)):
+        raise HTTPException(400, no)
 
     def checked():
         wanted = _wanted(p)
         chosen = [r for r, _ in wanted]
-        return (_name(p.name), [(r, _settings_for(r, given, area * 1e6))
+        return (_name(p.name), [(r, _settings_for(r, given, aoi, area))
                                 for r, given in wanted],
                 _orbit(chosen, p.s1_relative_orbit, p.s1_pass_direction),
                 _sources(p.adapter_preference, {r["sensor"] for r in chosen}),
@@ -670,7 +665,8 @@ def add_methodology(uuid: str, body: AddMethodIn, c=Depends(con)):
         sensors = {r["sensor"] for r in have}
         # A list that Snitch made grows with the site. One that somebody made does not.
         chosen = None if sources == _sources(None, sensors) else sources
-        return (recipe, _settings_for(recipe, body.params, p["aoi_area_km2"] * 1e6), orbit,
+        return (recipe, _settings_for(recipe, body.params, json.loads(p["aoi_geojson"]),
+                                      p["aoi_area_km2"]), orbit,
                 _sources(chosen, sensors | {recipe["sensor"]}))
     recipe, params, (orbit, direction), sources = _asked(checked)
     if recipe in have:
@@ -823,10 +819,11 @@ def start_backtest(uuid: str, years: int = 3, methodology: int | None = None,
         raise HTTPException(400, "Look back between 1 and 8 years. Sentinel-2 has images "
                                  "since 2017.")
     warning = None
-    if p["aoi_area_km2"] > SLOW_KM2:
-        warning = (f"This site is {p['aoi_area_km2']:,.0f} km². Looking back {years} years "
-                   f"over it will take about {p['aoi_area_km2'] * years / 900.0:.0f} hours. "
-                   "New images go first in the meantime.")
+    ground = adapters.frame_km2(json.loads(p["aoi_geojson"]))
+    if ground > SLOW_KM2:
+        warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back {years} "
+                   f"years over it will take about {ground * years / 900:.0f} hours. New images "
+                   "go first in the meantime.")
         db.condition(c, "SLOW_BACKTEST", "info", warning, project_id=p["id"])
     waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
                         " status IN ('queued','leased') AND"

@@ -2,6 +2,10 @@ id: battle_damage_radar
 version: "1.0"
 display_name: "Battle damage"
 plain_question: "Which buildings here have been destroyed since the fighting started?"
+how: >-
+  It compares the radar echo of every built-up square in the weeks before each new image with the
+  months before the fighting, and marks those that differ by more than chance explains. Google
+  Earth Engine does the calculation, with the program its author published.
 sensor: S1
 detector: pwtt_damage
 resolution_m: 10

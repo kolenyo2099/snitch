@@ -133,6 +133,21 @@ def test_a_job_that_works_again_takes_its_complaint_back(con):
     assert attempt() == []
 
 
+@pytest.mark.parametrize("error, words", [
+    (RuntimeError("The archive said no."), "failed: The archive said no."),
+    (ValueError("This site is too large."), "failed: This site is too large."),
+    (KeyError("B04"), "failed: KeyError: 'B04'")])
+def test_a_failure_is_told_as_a_sentence(con, error, words):
+    @worker.handler("moody")
+    def _moody(c, job, payload):
+        raise error
+    db.enqueue(con, "moody", {})
+    con.execute("UPDATE job SET max_attempts=1")
+    assert worker.run_one(con)
+    said = con.execute("SELECT message FROM diagnostic").fetchone()["message"]
+    assert said.endswith(words) and "Error" not in said.replace("KeyError", "")
+
+
 def test_progress_renews_a_leased_job(con):
     """A job that reports progress is still running: its lease must be pushed out,
     or the next worker reclaims and double-executes it."""

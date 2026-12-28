@@ -2,6 +2,10 @@ id: construction_optical
 version: "2.0"
 display_name: "Construction"
 plain_question: "Is something being built here?"
+how: >-
+  A building site is brighter and less green than the ground was before. It looks for places that
+  have changed in this way compared with their usual look at that time of year, and asks radar
+  whether something solid has appeared there. If both agree, one image is enough.
 sensor: S2
 secondary_sensor: S1
 detector: builtup_dual

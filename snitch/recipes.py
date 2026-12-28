@@ -12,7 +12,7 @@ from . import masks
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "recipes")
-REQUIRED = {"id", "version", "display_name", "plain_question", "sensor",
+REQUIRED = {"id", "version", "display_name", "plain_question", "how", "sensor",
             "detector", "bands", "mask_chain", "defaults", "reference",
             "limitations"}
 

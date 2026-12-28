@@ -102,6 +102,60 @@ def test_a_file_from_a_gis_is_read_whole(client):
     assert make(client, aoi_geojson=doc)["area_km2"] == pytest.approx(seen["area_km2"])
 
 
+def aoi_of(shape):
+    from shapely.geometry import mapping
+    return json.loads(json.dumps(mapping(shape)))
+
+
+def test_a_site_whose_images_could_never_be_read_is_refused_at_once(client):
+    """Images are read for the whole rectangle around an area. A pipeline of 200 km² was let in
+    for its size, shown as watched, and then failed on every single image."""
+    from shapely.geometry import LineString, MultiPolygon, box
+    for shape in (LineString([(10, 45), (12, 46.3)]).buffer(0.005),
+                  MultiPolygon([box(10, 45, 10.05, 45.05), box(11, 46, 11.05, 46.05)])):
+        seen = client.post(f"{V1}/aoi/preview", json={"aoi_geojson": aoi_of(shape)}).json()
+        assert seen["area_km2"] < 250 and seen["slow"]
+        assert "whole rectangle" in seen["too_large"]
+        assert refused(client, aoi_geojson=aoi_of(shape)) == seen["too_large"]
+
+
+@pytest.mark.parametrize("corner", [(0.02, 0.02), (0.05, 0.001)])
+def test_the_limit_that_lets_a_site_in_is_the_one_its_images_are_read_under(
+        client, monkeypatch, corner):
+    from shapely.geometry import LineString
+    from snitch import adapters, config, geo
+    aoi = aoi_of(LineString([(7.0, 60.0), (7.0 + corner[0], 60.0 + corner[1])]).buffer(0.003))
+    *_, height, width = adapters.frame(aoi)
+
+    def limit(pixels):
+        monkeypatch.setenv("SNITCH_ADAPTERS__MAX_PIXELS", str(pixels))
+        config.config.cache_clear()
+    limit(height * width)
+    make(client, aoi_geojson=aoi)
+    _, *read = adapters.analysis_grid(aoi, geo.utm_crs(aoi), 10.0, buffer_px=5)
+    assert read == [height + 10, width + 10], "the strip a method needs around it is no reason"
+    limit(height * width - 1)
+    refused(client, aoi_geojson=aoi)
+    with pytest.raises(ValueError, match="several sites"):
+        adapters.analysis_grid(aoi, geo.utm_crs(aoi), 10.0)
+
+
+def test_battle_damage_is_refused_where_earth_engine_would_not_hand_out_the_result(client):
+    """It would have failed on every image, a week after somebody relied on it."""
+    from shapely.geometry import box
+    method = {"recipe_id": "battle_damage_radar", "params": {"war_start": "2022-02-24"},
+              "s1_relative_orbit": 43}
+    town, region, front = (aoi_of(box(*b)) for b in (
+        (30, 50, 30.1, 50.1), (30, 50, 30.35, 50.25), (33, 50, 33.01, 51)))
+    make(client, aoi_geojson=town, **method)
+    for aoi in (region, front):                 # 700 km², and a strip 110 km long
+        assert "at most 400 km² at once, and 100 km" in refused(client, aoi_geojson=aoi,
+                                                                **method)
+        site = make(client, aoi_geojson=aoi)
+        r = client.post(f"{V1}/projects/{site['uuid']}/methodologies", json=method)
+        assert r.status_code == 400 and "Split the area" in r.json()["detail"]
+
+
 def test_the_supply_of_images_counts_looks_not_files(client, monkeypatch):
     """Two tiles of one overpass are one image, and an orbit that shows half the site is no
     recommendation, however often it comes by."""

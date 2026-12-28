@@ -2,6 +2,10 @@ id: vegetation_loss_optical
 version: "1.1"
 display_name: "Vegetation loss"
 plain_question: "Has vegetation been cleared or damaged here?"
+how: >-
+  For every 10 m square it learns how green the ground usually is on each day of the year, from
+  about two years of images. On a new image it marks the squares that are much less green than
+  that, compared with how much they normally vary.
 sensor: S2
 detector: harmonic_residual
 resolution_m: 10

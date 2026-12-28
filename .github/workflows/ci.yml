@@ -1,9 +1,14 @@
 name: CI
 
+# On every branch, so that a mistake shows before it is merged.
 on:
   push:
-    branches: [main]
   pull_request:
+
+# A newer push makes the check of the one before pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:

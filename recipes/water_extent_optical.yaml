@@ -2,6 +2,10 @@ id: water_extent_optical
 version: "2.0"
 display_name: "Water extent"
 plain_question: "Is this lake, reservoir, river, or pond changing size?"
+how: >-
+  Water reflects green light and swallows infrared. That is how it tells water from land on every
+  image. It then compares the outline with the one that is normal for the day of the year, and
+  reports when the water has gained or lost more than a set share of its surface.
 sensor: S2
 detector: mndwi_extent
 resolution_m: 10

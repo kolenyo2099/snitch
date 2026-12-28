@@ -2,6 +2,10 @@ id: general_change_optical
 version: "2.0"
 display_name: "General change"
 plain_question: "Has anything at all changed here?"
+how: >-
+  For every 10 m square it learns how the ground looks on each day of the year in six colours,
+  three of them infrared. On a new image it marks the squares that are far from that in several
+  colours at once. A shadow, which darkens all of them alike, does not count.
 sensor: S2
 detector: seasonal_distance
 resolution_m: 10

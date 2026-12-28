@@ -178,7 +178,7 @@ def test_clearing_raises_one_explained_alert(env):
     assert a["changed_area_m2"] > 20_000
     assert a["n_components"] == 1
     assert "hectares" in a["explanation_text"]
-    assert "consistent with vegetation" in a["explanation_text"]
+    assert "It looks like vegetation that was cleared" in a["explanation_text"]
     assert json.loads(a["geometry_geojson"])["type"] == "MultiPolygon"
     # Real rendered chips, not stubs: the overlay must be an actual PNG artifact.
     for col in ("before_chip_id", "after_chip_id", "overlay_chip_id"):

@@ -2,6 +2,10 @@ id: flood_radar
 version: "2.0"
 display_name: "Flooding"
 plain_question: "Is this area flooded?"
+how: >-
+  Open water throws a radar beam away from the satellite, so flooded ground turns dark on a radar
+  image. Every new image is compared with the ground's own past. Ground that is much darker than
+  usual, by more than it normally varies, counts as flooded.
 sensor: S1
 detector: s1_ratio_flood
 resolution_m: 10

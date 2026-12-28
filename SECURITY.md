@@ -48,7 +48,8 @@ something in front of it that has accounts.
 - What leaves the computer: the outline of a site goes to the image archives when they are searched;
   alerts with place and pictures go to the channels you turn on; a place you look up by name goes to
   OpenStreetMap, and so do the map tiles you look at. With the vision model switched on, pictures of
-  changes go to the address you entered for it. With Earth Engine switched on, outlines go to Google.
+  changes go to the address you entered for it. Outlines go to Google for sites that are watched for
+  battle damage or have Earth Engine switched on.
 - Channels and the vision model have to use `https`, unless they are on this computer.
 - Backups contain the database, the pictures, `settings.yaml` and `config.yaml`, but not `.env`. Keep
   them where only you can read them.

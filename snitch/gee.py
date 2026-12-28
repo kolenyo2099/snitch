@@ -108,16 +108,16 @@ def check_budget(con, estimate: float, project_id: int | None = None) -> dict:
     for scope, remaining, budget in (("monthly", q["monthly_remaining"], q["monthly_budget"]),
                                      ("daily", q["daily_remaining"], q["daily_cap"])):
         if estimate > remaining:
+            why = (f"the {scope} Earth Engine budget of {budget:g} EECU-hours has "
+                   f"{remaining:g} left, and this needs about {estimate:g}")
             db.diagnostic(con, "QUOTA_EXHAUSTED", "error",
-                          f"The estimated {estimate} EECU-hours for this task exceed the "
-                          f"{remaining} remaining in the {scope} budget of {budget}; it was "
-                          "not submitted and the local backend will serve this project.",
-                          project_id=project_id, detail={"estimate": estimate, **q})
-            raise QuotaExceeded(f"{scope} budget: {estimate} > {remaining}")
+                          f"Not started: {why}.", project_id=project_id,
+                          detail={"estimate": estimate, **q})
+            raise QuotaExceeded(why)
     if q["monthly_remaining"] - estimate < 0.2 * q["monthly_budget"]:
         db.diagnostic(con, "QUOTA_LOW", "warning",
-                      f"This task leaves {round(q['monthly_remaining'] - estimate, 4)} of "
-                      f"{q['monthly_budget']} monthly EECU-hours.",
+                      f"After this job {q['monthly_remaining'] - estimate:g} of the "
+                      f"{q['monthly_budget']:g} EECU-hours of this month are left.",
                       project_id=project_id, detail={"estimate": estimate, **q})
     return q
 
@@ -272,9 +272,9 @@ def _batch_export(ee, coll, geom, crs: str, res: float, estimate: float):
     bucket = get("adapters.gee.export_bucket")
     if not bucket:
         raise QuotaExceeded(
-            f"this task is estimated at {estimate} EECU-hours, above the batch-export "
-            "threshold, and adapters.gee.export_bucket is not configured; synchronous "
-            "downloads are not used for work this size")
+            f"this needs about {estimate:g} EECU-hours. Work of that size goes through a "
+            "bucket in Cloud Storage, and none is entered under Settings "
+            "(adapters.gee.export_bucket)")
     prefix = f"snitch/{int(time.time())}"
     task = ee.batch.Export.image.toCloudStorage(
         image=coll.toBands(), description="snitch-export", bucket=bucket,
@@ -348,8 +348,8 @@ def adapter_for(con, project, purpose: str):
     health = a.health()
     if not health["ok"]:
         db.diagnostic(con, "ADAPTER_FALLBACK", "warning",
-                      f"The GEE backend is enabled for this project but unavailable "
-                      f"({health.get('error')}); the local path served this {purpose}.",
+                      f"Google Earth Engine did not answer ({health.get('error')}). The "
+                      "images were read from the other sources instead.",
                       project_id=project["id"], detail={"used": "local"})
         return None
     try:

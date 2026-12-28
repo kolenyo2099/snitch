@@ -274,7 +274,7 @@ _ADDED_COLUMNS = {
     # What the person decided about the event as a whole, and what each notification
     # channel last said about it.
     "incident": (("user_status", "TEXT NOT NULL DEFAULT 'new'"), ("user_note", "TEXT"),
-                 ("told_json", "TEXT NOT NULL DEFAULT '{}'")),
+                 ("decided_at", "TEXT"), ("told_json", "TEXT NOT NULL DEFAULT '{}'")),
     # A backtest needs a baseline from before the years it scores; monitoring needs one
     # from the years just gone. Sharing one made every change of the last three years
     # look new on the first night.
@@ -326,6 +326,11 @@ def _migrate(con) -> None:
     for p in con.execute("SELECT id FROM project").fetchall():
         ensure_methodologies(con, p["id"])
     recipes.upgrade(con)
+
+
+#: Status of a methodology that was switched off: it keeps its history and looks at nothing
+#: new. Any other status means it is on.
+OFF = "off"
 
 
 def ensure_methodologies(con, project_id: int) -> list:
@@ -446,11 +451,11 @@ def reap(con) -> int:
         (now(), "The worker stopped without finishing this job on every attempt; it may "
                 "have run out of memory.", now())).fetchall()
     for job in dead:
-        diagnostic(con, "RUN_FAILED", "error",
-                   f"A {job['kind']} job was abandoned: the worker stopped {job['attempts']}"
-                   " times while running it, which usually means it ran out of memory. Try "
-                   "a smaller area.", project_id=job["project_id"],
-                   detail={"job_id": job["id"], "kind": job["kind"]})
+        condition(con, "RUN_FAILED", "error",
+                  f"A {job['kind']} job was abandoned: the worker stopped {job['attempts']}"
+                  " times while running it, which usually means it ran out of memory. Try "
+                  "a smaller area.", project_id=job["project_id"], key=job["kind"],
+                  detail={"job_id": job["id"], "kind": job["kind"]})
     return len(dead)
 
 
@@ -511,8 +516,7 @@ def finish(con, job_id: int, error: str | None = None):
 
 def _normalise(code: str, severity: str, detail: dict | None) -> tuple[str, dict]:
     from .explain import DIAGNOSTICS
-    expected_severity, remedy = DIAGNOSTICS.get(
-        code, (severity, "Review the diagnostic details and retry when the cause is resolved."))
+    expected_severity, _, remedy = DIAGNOSTICS.get(code, (severity, "", None))
     # Preserve an intentionally stronger call-site severity, but normalize ordinary
     # writes to the stable taxonomy.
     levels = {"info": 0, "warning": 1, "error": 2}

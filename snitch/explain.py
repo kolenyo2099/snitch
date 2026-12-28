@@ -3,35 +3,83 @@ from __future__ import annotations
 
 # Stable diagnostic metadata. Call sites still supply the event-specific message, while
 # this registry keeps severity and recovery advice consistent across API and UI.
+#: Per code: how bad it is at least, what to call it, and what to do about it.
 DIAGNOSTICS = {
-    "NO_ACQUISITION": ("info", "Wait for the next scheduled pass or verify the AOI and date range."),
-    "ACQUISITION_OVERDUE": ("warning", "Check source health; if optical scenes stay obscured, add a radar monitor."),
-    "LOW_VALID_FRACTION": ("info", "Nothing to do. The next image is scored as usual."),
-    "PERSISTENT_OCCLUSION": ("warning", "Pair this optical monitor with a radar recipe that can observe through clouds."),
-    "MISREGISTRATION": ("warning", "Look at the edges of the change first. The image was shifted back into place where automatic co-registration could improve the match."),
-    "ORBIT_MISMATCH": ("error", "The satellite may no longer fly this orbit over the site. Create a monitor on an orbit that still has recent passes."),
-    "BASELINE_TOO_SHORT": ("error", "Refit the baseline once more clear images exist, or add a radar method, which clouds do not affect."),
-    "BASELINE_SPANS_CONSTELLATION_EVENT": ("warning", "Refit the baseline on one side of the constellation event when practical."),
-    "ADAPTER_FALLBACK": ("warning", "No action is required; verify source health if fallback use persists."),
-    "PROVENANCE_DISCONTINUITY": ("warning", "Refit the baseline with the current adapter before treating small changes as real."),
-    "SATURATION": ("warning", "Inspect the source bands and use another acquisition if clipping is widespread."),
-    "DETECTOR_ASSUMPTION": ("warning", "Review the detector note and adjust the recipe or baseline before relying on the result."),
-    "QUOTA_LOW": ("warning", "Reduce the requested GEE workload or increase the configured quota budget."),
-    "QUOTA_EXHAUSTED": ("error", "Use the local backend or wait for the GEE quota window to reset."),
-    "SOURCE_UNREACHABLE": ("error", "Check network and source credentials, then retry; configured fallbacks are attempted automatically."),
-    "RUN_FAILED": ("error", "Open the details for the recorded error. An image that could not be scored is tried again at the next check."),
-    "NOTIFICATION_FAILED": ("error", "Check this channel under Settings and send a test message. The alerts themselves are safe in Snitch."),
-    "WORKER_DOWN": ("error", "Start the worker again: `docker compose up -d worker`, or the worker command from the README. Everything that was waiting is picked up."),
-    "WORKER_STUCK": ("error", "Restart the worker. The job goes back in the queue."),
-    "SCHEDULER_DOWN": ("error", "Start the Snitch server again. Checks that were missed are made up for."),
-    "SCHEDULE_INVALID": ("error", "Set the schedule of this site again."),
-    "AREA_EXCLUDED": ("warning", "Changes on the excluded ground are never reported. Raise the slope or height limit of the method, or use a method without a terrain rule."),
-    "DISK_LOW": ("error", "Free some space. Without it new images cannot be stored and monitoring stops."),
-    "MASK_UNAVAILABLE": ("warning", "Inspect the run's mask breakdown and use a source that publishes the missing mask when needed."),
-    "CLOUD_MASK_SUBSTITUTED": ("info", "Sentinel-2's own scene classification masks clouds, shadows and cirrus, but misses thin haze and small clouds more often than the layers this method prefers."),
-    "METHOD_UPDATED": ("info", "Nothing to do. Re-score the history under Methods if you want to compare old dates with new ones."),
-    "SLOW_BACKTEST": ("info", "Let the job finish, or shorten the date range to get results sooner."),
+    "NO_ACQUISITION": ("info", "No image taken lately",
+                       "Nothing to do. The satellites skip a pass now and then."),
+    "ACQUISITION_OVERDUE": ("warning", "Nobody has seen this site for a while",
+                            "If clouds are the cause, add a radar method: radar sees through "
+                            "them. Otherwise check the image sources under Settings."),
+    "LOW_VALID_FRACTION": ("info", "Last image too cloudy",
+                           "Nothing to do. The next image is scored as usual."),
+    "PERSISTENT_OCCLUSION": ("warning", "Several cloudy images in a row",
+                             "Add a radar method to this site: radar sees through clouds."),
+    "MISREGISTRATION": ("warning", "Image slightly out of place",
+                        "Look at the edges of the change first. The image was shifted back "
+                        "into place where that improved the match."),
+    "ORBIT_MISMATCH": ("error", "No radar images from the chosen orbit",
+                       "The satellite may no longer pass here on this orbit. Choose another "
+                       "orbit in the settings of this site."),
+    "BASELINE_TOO_SHORT": ("error", "Too few clear images to learn from",
+                           "Snitch tries again by itself. A radar method needs no clear sky."),
+    "BASELINE_SPANS_CONSTELLATION_EVENT": (
+        "warning", "Learned from images of different satellites",
+        "Learn again once a full year has passed since the change."),
+    "ADAPTER_FALLBACK": ("warning", "Images came from the second source",
+                         "Nothing to do. If this keeps happening, check the image sources "
+                         "under Settings."),
+    "PROVENANCE_DISCONTINUITY": ("warning", "Images now come from another source",
+                                 "Learn again what is normal here before trusting small "
+                                 "changes."),
+    "SATURATION": ("warning", "Overexposed image",
+                   "Check the change on the next image before relying on it."),
+    "DETECTOR_ASSUMPTION": ("warning", "The method is less sure than usual",
+                            "Read the note before relying on this result."),
+    "QUOTA_LOW": ("warning", "Earth Engine budget nearly used up",
+                  "Raise the budget under Settings, or let the work run on this computer."),
+    "QUOTA_EXHAUSTED": ("error", "Earth Engine budget used up",
+                        "Turn Earth Engine off for this site, or wait until the budget "
+                        "renews."),
+    "SOURCE_UNREACHABLE": ("error", "Image source not reachable",
+                           "Check the internet connection and the credentials under "
+                           "Settings. Snitch keeps trying."),
+    "RUN_FAILED": ("error", "An image could not be scored",
+                   "It is tried again at the next check. If it keeps failing, the message "
+                   "above says why."),
+    "NOTIFICATION_FAILED": ("error", "Messages are not getting through",
+                            "Check this channel under Settings and send a test message. The "
+                            "alerts themselves are safe in Snitch."),
+    "WORKER_DOWN": ("error", "The background worker is not running",
+                    "Start it again: `docker compose up -d worker`, or the worker command "
+                    "from the README. Everything that was waiting is picked up."),
+    "WORKER_STUCK": ("error", "The background worker is stuck",
+                     "Restart the worker. The job goes back in the queue."),
+    "SCHEDULER_DOWN": ("error", "The Snitch server is not running",
+                       "Start it again. Checks that were missed are made up for."),
+    "SCHEDULE_INVALID": ("error", "The schedule cannot be read",
+                         "Set the schedule of this site again."),
+    "AREA_EXCLUDED": ("warning", "Part of the site is left out",
+                      "Changes on that ground are never reported. Raise the slope or height "
+                      "limit of the method, or use a method without a terrain rule."),
+    "DISK_LOW": ("error", "Almost out of disk space",
+                 "Free some space. Without it new images cannot be stored and monitoring "
+                 "stops."),
+    "MASK_UNAVAILABLE": ("warning", "A cloud mask is missing",
+                         "Look at the image itself before relying on a change near clouds."),
+    "CLOUD_MASK_SUBSTITUTED": ("info", "Simpler cloud mask in use",
+                               "Sentinel-2's own scene classification masks clouds, shadows "
+                               "and cirrus, but misses thin haze and small clouds more often "
+                               "than the layers this method prefers."),
+    "METHOD_UPDATED": ("info", "Method improved",
+                       "Nothing to do. Re-score the history in the settings of this site if "
+                       "you want to compare old dates with new ones."),
+    "SLOW_BACKTEST": ("info", "Looking back takes long here",
+                      "Let it finish. New images go first in the meantime."),
 }
+
+
+def problem_title(code: str) -> str:
+    return DIAGNOSTICS[code][1] if code in DIAGNOSTICS else code.replace("_", " ").capitalize()
 
 CAVEAT_SENTENCES = {
     "LOW_VALID_FRACTION": "Part of the area was obscured on the target date, so the "

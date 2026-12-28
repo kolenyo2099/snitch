@@ -61,14 +61,13 @@ def _noop(con, job, payload):
 
 
 def _load_handlers():
-    from . import export, notify, pipeline
+    from . import notify, pipeline
     HANDLERS.update({
         "poll": pipeline.poll,
         "baseline": pipeline.fit_baseline,
         "run": pipeline.run_scene,
         "backtest": pipeline.backtest,
         "reanalyse": pipeline.reanalyse,
-        "export": export._export_job,
         "notify": notify.deliver,
     })
 
@@ -92,6 +91,7 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
             raise KeyError(f"no handler for job kind {job['kind']!r}")
         fn(con, job, payload)
         db.finish(con, job["id"])
+        db.resolve(con, job["project_id"], "RUN_FAILED", key=job["kind"])
         log.info("job done", extra={"extra": about})
     except StopWorker:
         _rollback(con)              # never leave a half-open transaction behind
@@ -104,11 +104,11 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         status = db.finish(con, job["id"], error=err)
         log.error("job failed", extra={"extra": {**about, "error": str(e)}})
         if status == "failed" and not isinstance(e, Reported):
-            db.diagnostic(con, "RUN_FAILED", "error",
-                          f"{_doing(job['kind'], payload)} failed:"
-                          f" {err.strip().splitlines()[-1]}",
-                          project_id=job["project_id"],
-                          detail={"traceback": err, "job_id": job["id"]})
+            db.condition(con, "RUN_FAILED", "error",
+                         f"{_doing(job['kind'], payload)} failed:"
+                         f" {err.strip().splitlines()[-1]}",
+                         project_id=job["project_id"], key=job["kind"],
+                         detail={"traceback": err, "job_id": job["id"]})
     finally:
         done.set()
     return True
@@ -121,7 +121,7 @@ def _doing(kind: str, payload: dict) -> str:
         return f"Scoring the image of {at}" if at else "Scoring an image"
     return {"poll": "Checking for new images", "baseline": "Learning what is normal",
             "backtest": "The rehearsal on past images",
-            "reanalyse": "Re-scoring past images", "export": "Building the export",
+            "reanalyse": "Re-scoring past images",
             "notify": "Sending a notification"}.get(kind, f"Job {kind}")
 
 

@@ -3,24 +3,8 @@ import json
 import numpy as np
 import pytest
 from affine import Affine
-from fastapi.testclient import TestClient
 
-AOI = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [0.02, 0.0], [0.02, 0.02],
-                                           [0.0, 0.02], [0.0, 0.0]]]}
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SNITCH_DATA_DIR", str(tmp_path))
-    from snitch import config, db
-    config.config.cache_clear()
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
-    from snitch import api, scheduler
-    monkeypatch.setattr(scheduler, "start", lambda: type("S", (), {
-        "add_job": lambda *a, **k: None, "remove_job": lambda *a, **k: None,
-        "get_job": lambda *a, **k: None})())
-    with TestClient(api.app) as c:
-        yield c
+from conftest import AOI
 
 
 def test_health_reports_credential_presence_never_values(client, monkeypatch):
@@ -120,24 +104,25 @@ def test_mask_artifact_has_browser_renderable_overlay(client):
     assert image.content.startswith(b"\x89PNG")
 
 
-def test_acknowledged_diagnostic_leaves_dashboard_feed(client):
+def _wrong(client) -> list[str]:
+    return [g["message"] for g in client.get("/api/v1/diagnostics/summary").json()["items"]]
+
+
+def test_an_acknowledged_or_cleared_problem_is_no_longer_shown(client):
     from snitch import db
     con = db.connect()
     db.diagnostic(con, "RUN_FAILED", "error", "fixture failure")
     diag_id = con.execute("SELECT id FROM diagnostic ORDER BY id DESC").fetchone()["id"]
-    con.close()
-    assert any(item.get("id") == diag_id for item in client.get("/api/v1/feed").json()["items"])
-    client.post(f"/api/v1/diagnostics/{diag_id}/acknowledge")
-    assert not any(item.get("id") == diag_id
-                   for item in client.get("/api/v1/feed").json()["items"])
+    assert _wrong(client) == ["fixture failure"]
+    assert client.post(f"/api/v1/diagnostics/{diag_id}/acknowledge").status_code == 200
+    assert _wrong(client) == []
 
-    con = db.connect()
     db.diagnostic(con, "RUN_FAILED", "error", "resolved fixture")
-    resolved_id = con.execute("SELECT id FROM diagnostic ORDER BY id DESC").fetchone()["id"]
-    con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=?", (db.now(), resolved_id))
+    con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=(SELECT MAX(id) FROM"
+                " diagnostic)", (db.now(),))
     con.close()
-    assert not any(item.get("id") == resolved_id
-                   for item in client.get("/api/v1/feed").json()["items"])
+    assert _wrong(client) == []
+    assert client.post("/api/v1/diagnostics/999/acknowledge").status_code == 404
 
 
 def test_gee_toggle_refuses_without_configuration_and_health_reports_quota(client):
@@ -172,26 +157,15 @@ def test_artifact_path_survives_a_moved_data_dir(client, tmp_path):
     assert r.status_code == 200 and r.content == b"\x89PNG-ish"
 
 
-def test_feed_hides_diagnostics_from_deleted_projects_but_keeps_global_ones(client):
+def test_problems_of_a_deleted_site_go_with_it_and_those_of_snitch_stay(client, records):
     from snitch import db
-    con = db.connect()
-    pid = con.execute(
-        "INSERT INTO project(uuid, name, aoi_geojson, aoi_area_km2, analysis_crs,"
-        " recipe_id, recipe_version, params_json, adapter_preference, schedule_cron,"
-        " status, created_at, updated_at) VALUES"
-        " ('gone-uuid','Gone','{}',1,'EPSG:4326','construction_optical','1.0','{}',"
-        " '[]','0 3 * * *','active',datetime('now'),datetime('now'))").lastrowid
-    db.diagnostic(con, "RUN_FAILED", "error", "belongs to a project", project_id=pid)
-    db.diagnostic(con, "RUN_FAILED", "error", "global, no project")
-    con.commit(); con.close()
-
-    codes = [i["message"] for i in client.get("/api/v1/feed").json()["items"]]
-    assert "belongs to a project" in codes and "global, no project" in codes
-
-    client.delete("/api/v1/projects/gone-uuid")
-    codes = [i["message"] for i in client.get("/api/v1/feed").json()["items"]]
-    assert "belongs to a project" not in codes, "deleted project still leaks into the feed"
-    assert "global, no project" in codes, "a project-less diagnostic must survive"
+    site = records.site()
+    db.diagnostic(records.con, "RUN_FAILED", "error", "belongs to a site",
+                  project_id=site["id"])
+    db.diagnostic(records.con, "RUN_FAILED", "error", "belongs to none")
+    assert sorted(_wrong(client)) == ["belongs to a site", "belongs to none"]
+    client.delete(f"/api/v1/projects/{site['uuid']}")
+    assert _wrong(client) == ["belongs to none"]
 
 
 def test_diagnostics_group_and_acknowledge_by_code(client):

@@ -1,7 +1,10 @@
 """Recipe registry: YAML files under recipes/, loaded once at startup."""
+from __future__ import annotations
 import glob
 import json
 import os
+from dataclasses import dataclass
+from datetime import date
 
 import yaml
 
@@ -12,6 +15,174 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 REQUIRED = {"id", "version", "display_name", "plain_question", "sensor",
             "detector", "bands", "mask_chain", "defaults", "reference",
             "limitations"}
+
+
+@dataclass(frozen=True)
+class Param:
+    """One setting of a method: what it is called, what it does, what it may be. The settings
+    form is generated from this, so no setting can exist without an explanation."""
+    label: str
+    help: str
+    kind: str = "number"                #: number, integer, choice, date or list
+    unit: str = ""
+    least: float | None = None
+    most: float | None = None
+    choices: tuple = ()
+    #: One that people without a remote-sensing background can judge. The rest is folded away.
+    everyday: bool = False
+
+
+PARAMS: dict[str, Param] = {
+    "threshold": Param(
+        "Alert threshold", "How far from normal the ground must be.", least=0, everyday=True),
+    "min_mapping_unit_m2": Param(
+        "Smallest change to report", "Patches smaller than this are ignored. One image pixel "
+        "is 100 m².", unit="m²", least=100, everyday=True),
+    "consecutive_confirmations": Param(
+        "Images needed to confirm", "How many clear images in a row must show the same change "
+        "before it counts as confirmed. 1 confirms at first sight.", "integer", least=1,
+        most=10, everyday=True),
+    "exit_ratio": Param(
+        "Closing level", "An event stays open while its ground still scores above this share "
+        "of the threshold. Lower keeps events open longer.", least=0.05, most=1),
+    "cloudscore_threshold": Param(
+        "Cloud Score+ cutoff", "Pixels less clear than this are hidden. Used only when images "
+        "come from Google Earth Engine.", least=0, most=1),
+    "s2cloudless_threshold": Param(
+        "s2cloudless cutoff", "Pixels more likely to be cloud than this are hidden. Used only "
+        "when images come from Google Earth Engine.", least=0, most=1),
+    "harmonics": Param(
+        "Seasonal detail", "How closely the seasonal curve follows the ground: 1 is a plain "
+        "yearly wave, 3 follows two harvests a year.", "integer", least=1, most=3),
+    "water_index": Param(
+        "Water cutoff", "Pixels with a water index (MNDWI) above this count as water.",
+        least=-1, most=1),
+    "severity_breaks": Param(
+        "Severity classes", "Limits between the burn severity classes, in dNBR.", "list"),
+    "optical_z_threshold": Param(
+        "Optical limit", "How many normal spreads the optical signal must be off.", least=0),
+    "radar_z_threshold": Param(
+        "Radar limit", "How many normal spreads the radar signal must be off.", least=0),
+    "enl": Param(
+        "Equivalent number of looks", "How much averaging the radar product already had. 4.4 "
+        "fits the Sentinel-1 images used here.", least=1, most=100),
+    "threshold_mode": Param(
+        "How the threshold is set", "\"fixed\" uses the threshold above. \"otsu\" derives one "
+        "from each image, which suits floods that cover a large part of the site.", "choice",
+        choices=("fixed", "otsu")),
+    "polarisation": Param(
+        "Polarisation", "VH sees flooded ground best; VV copes better with wind on open "
+        "water.", "choice", choices=("VH", "VV")),
+    "max_slope_deg": Param(
+        "Steepest slope", "Steeper ground is left out: radar cannot be trusted there.",
+        unit="°", least=0, most=90),
+    "max_hand_m": Param(
+        "Highest ground above the river", "Ground further above the nearest stream than this "
+        "cannot flood and is left out.", unit="m", least=0, most=1000),
+    "hand_drainage_area_m2": Param(
+        "Smallest stream", "Land that must drain through a point before it counts as a "
+        "stream.", unit="m²", least=10_000),
+    "flag_probability": Param(
+        "First sign", "Probability of disturbance at which ground is flagged.", least=0.5,
+        most=0.999),
+    "confirmation_probability": Param(
+        "Certainty to confirm", "Probability of disturbance at which it counts as confirmed.",
+        least=0.5, most=0.9999),
+    "war_start": Param(
+        "Start of the fighting", "Images from before this date show the undamaged town.",
+        "date", everyday=True),
+    "pre_interval": Param("Reference period", "Months of images from before that date.",
+                          unit="months", least=1, most=60),
+    "post_interval": Param("Period compared", "Months of images up to each new one.",
+                           unit="months", least=0.5, most=24),
+    "min_scenes_per_orbit": Param(
+        "Fewest images per orbit", "Orbits with fewer images than this are left out.",
+        "integer", least=2, most=100),
+}
+
+
+def _show(value) -> str:
+    return f"{value:g}" if isinstance(value, (int, float)) else str(value)
+
+
+def _check_one(key: str, value, low=None, high=None):
+    """``value`` in the type its setting calls for, or a ValueError that names the setting."""
+    p = PARAMS[key]
+    low, high = p.least if low is None else low, p.most if high is None else high
+
+    def no(wanted: str):
+        raise ValueError(f"{p.label} must be {wanted}")
+    if p.kind == "choice":
+        if value not in p.choices:
+            no("one of " + ", ".join(p.choices))
+        return value
+    if p.kind == "date":
+        try:
+            return date.fromisoformat(str(value)[:10]).isoformat()
+        except ValueError:
+            no("a date like 2024-02-24")
+    if p.kind == "list":
+        if not isinstance(value, list) or not all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) for x in value) \
+                or sorted(set(value)) != value:
+            no("a rising list of numbers")
+        return value
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value \
+            or abs(value) == float("inf"):
+        no("a number")
+    if p.kind == "integer":
+        if value != int(value):
+            no("a whole number")
+        value = int(value)
+    if low is not None and value < low or high is not None and value > high:
+        no(f"between {_show(low)} and {_show(high)}" if None not in (low, high) else
+           f"at least {_show(low)}" if high is None else f"at most {_show(high)}")
+    return value
+
+
+def _limits(recipe: dict, key: str) -> tuple:
+    """What this method itself says about one of its settings."""
+    from .detectors import REGISTRY as DETECTORS
+    own = DETECTORS[recipe["detector"]].spec.param_schema.get(key, {})
+    return own.get("minimum"), own.get("maximum")
+
+
+def check(recipe: dict, params: dict, area_m2: float | None = None) -> dict:
+    """The given settings for this recipe, checked. Raises ValueError in words for people."""
+    unknown = sorted(set(params) - set(recipe["defaults"]))
+    if unknown:
+        raise ValueError(f"{recipe['display_name']} has no setting called "
+                         f"{', '.join(unknown)}")
+    out = {}
+    for key, value in params.items():
+        if value is None:
+            raise ValueError(f"{PARAMS[key].label} ({key}) is needed for "
+                             f"{recipe['display_name']}")
+        out[key] = _check_one(key, value, *_limits(recipe, key))
+    smallest = out.get("min_mapping_unit_m2")
+    if smallest and area_m2 and smallest > area_m2:
+        raise ValueError(f"{PARAMS['min_mapping_unit_m2'].label} ({smallest:,.0f} m²) is "
+                         f"larger than the site itself ({area_m2:,.0f} m²), so nothing would "
+                         "ever be reported")
+    return out
+
+
+def settings(recipe: dict) -> list[dict]:
+    """The settings form of a recipe, everyday ones first."""
+    from .detectors import REGISTRY as DETECTORS
+    spec = DETECTORS[recipe["detector"]].spec
+    out = []
+    for key, default in recipe["defaults"].items():
+        p = PARAMS[key]
+        low, high = _limits(recipe, key)
+        out.append({
+            "key": key, "label": p.label, "kind": p.kind, "unit": p.unit,
+            "help": f"{p.help} {spec.threshold_semantics}" if key == "threshold" else p.help,
+            "least": p.least if low is None else low, "most": p.most if high is None else high,
+            "choices": list(p.choices), "everyday": p.everyday, "default": default,
+            "origin": recipe.get("default_provenance", {}).get(key),
+            "relearn": bool(spec.param_schema.get(key, {}).get("refit"))})
+    return sorted(out, key=lambda x: not x["everyday"])
 
 
 def load() -> dict:
@@ -28,6 +199,9 @@ def load() -> dict:
         if missing_provenance:
             raise ValueError(f"{path}: defaults missing provenance for "
                              f"{sorted(missing_provenance)}")
+        unknown = set(r["defaults"]) - set(PARAMS)
+        if unknown:
+            raise ValueError(f"{path}: settings without an explanation {sorted(unknown)}")
         unknown = set(r["mask_chain"]) - set(masks.KNOWN)
         if unknown:
             raise ValueError(f"{path}: unknown masks {sorted(unknown)}")

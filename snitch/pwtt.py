@@ -46,6 +46,18 @@ DEFAULTS = {"pre_interval": 12.0, "post_interval": 2.0, "threshold": 3.3}
 MAX_DOWNLOAD_PX = 4_000_000
 
 
+def missing() -> str | None:
+    """What has to be set up before this can run here, or None."""
+    from importlib.util import find_spec
+    if find_spec("pwtt") is None or find_spec("ee") is None:
+        return "the optional packages pwtt and earthengine-api"
+    if not (os.environ.get("GEE_SERVICE_ACCOUNT_JSON")
+            or get("adapters.gee.service_account_json") or get("adapters.gee.project_id")
+            or os.environ.get("EARTH_ENGINE_PROJECT") or os.environ.get("GEE_PROJECT_ID")):
+        return "a Google Earth Engine account"
+    return None
+
+
 def _init():
     """Initialise Earth Engine from whichever credential this machine has.
 

@@ -240,14 +240,14 @@ def about(con, items: list[tuple[str, str | None]]) -> Message:
         state, *where = _standing(first)
         return Message(
             id=f"{first['uuid']}-{why or 'alert'}",
-            title=f"{first['project_name']}: {_headline(first)}",
+            title=f"{first['project_name']}: {headline(first)}",
             text="\n".join([state, f"Method: {first['method']}.",
                             first["explanation_text"], *where]),
             url=data["alerts"][0]["url"], pictures=_pictures(con, first), data=data)
     text, pictures = [], {}
     for n, (a, reason) in enumerate(alerts, 1):
-        headline = _headline(a)
-        text.append("\n".join([f"{n}. {headline[0].upper()}{headline[1:]} "
+        news = headline(a)
+        text.append("\n".join([f"{n}. {news[0].upper()}{news[1:]} "
                                f"({a['method']})", *_standing(a),
                                f"{_base_url()}/alerts/{a['uuid']}"]))
         if n <= MOST_PICTURED:
@@ -255,12 +255,13 @@ def about(con, items: list[tuple[str, str | None]]) -> Message:
     return Message(
         id="-".join([first["uuid"], str(len(alerts)), why or "alert"]),
         title=f"{first['project_name']}: {len(alerts)} changes. Largest: "
-              + _headline(max((a for a, _ in alerts), key=lambda a: a["changed_area_m2"])),
+              + headline(max((a for a, _ in alerts), key=lambda a: a["changed_area_m2"])),
         text="\n\n".join(text), pictures=pictures, data=data,
         url=f"{_base_url()}/projects/{first['project_uuid']}")
 
 
-def _headline(a) -> str:
+def headline(a: dict) -> str:
+    """What is new about an event, in a few words."""
     from .explain import area
     reasons = (a["reason"] or "").split(",")
     if "grew" in reasons:

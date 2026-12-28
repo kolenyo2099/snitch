@@ -1,20 +1,34 @@
+x-snitch: &snitch
+  build: .
+  volumes: ["./data:/data", "./config.yaml:/app/config.yaml", "./recipes:/app/recipes:ro"]
+  restart: unless-stopped
+
+# Both processes need the same: the worker fetches images and sends the messages, the api
+# shows which credentials are present and sends the test messages. Values come from .env.
+x-environment: &environment
+  SNITCH_DATA_DIR: /data
+  # Behind a reverse proxy every visitor arrives from "this computer", so that alone must
+  # not let anybody in. Set SNITCH_UI__PASSWORD in .env.
+  SNITCH_UI__TRUST_LOCAL: "false"
+  SNITCH_UI__PASSWORD: "${SNITCH_UI__PASSWORD:-}"
+  SNITCH_UI__BASE_URL: "${SNITCH_UI__BASE_URL:-}"
+  CDSE_CLIENT_ID: "${CDSE_CLIENT_ID:-}"
+  CDSE_CLIENT_SECRET: "${CDSE_CLIENT_SECRET:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  MATRIX_TOKEN: "${MATRIX_TOKEN:-}"
+  SNITCH_VLM_API_KEY: "${SNITCH_VLM_API_KEY:-}"
+  GEE_SERVICE_ACCOUNT_JSON: "${GEE_SERVICE_ACCOUNT_JSON:-}"
+
 services:
   api:
-    build: .
-    command: uvicorn snitch.api:app --host 0.0.0.0 --port 8000
-    # localhost by default: this API is single-password at best. To expose it,
-    # put a TLS reverse proxy in front or change the binding deliberately.
+    <<: *snitch
+    # This computer only. To let others in, put a TLS reverse proxy in front. As nothing else
+    # can reach the port, what the proxy says about its visitors is believed.
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["./data:/data", "./config.yaml:/app/config.yaml",
-              "./recipes:/app/recipes:ro"]
+    command: uvicorn snitch.api:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips="*"
     environment:
-      SNITCH_DATA_DIR: /data
-      # Server posture: a reverse proxy arrives from loopback too, so loopback
-      # must not be trusted here — set SNITCH_UI__PASSWORD in .env (see
-      # .env.example) and every caller has to present it.
-      SNITCH_UI__TRUST_LOCAL: "false"
-      SNITCH_UI__PASSWORD: "${SNITCH_UI__PASSWORD:-}"
-    restart: unless-stopped
+      <<: *environment
+      SNITCH_LOG_NAME: api
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)"]
       interval: 30s
@@ -23,15 +37,12 @@ services:
       start_period: 15s
 
   worker:
-    build: .
+    <<: *snitch
     command: ["python", "-c", "from snitch.worker import main; main()"]
-    volumes: ["./data:/data", "./config.yaml:/app/config.yaml",
-              "./recipes:/app/recipes:ro"]
     environment:
-      SNITCH_DATA_DIR: /data
+      <<: *environment
       SNITCH_LOG_NAME: worker
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
-    # scale with: docker compose up -d --scale worker=3
+    # More at once: docker compose up -d --scale worker=3

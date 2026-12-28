@@ -418,16 +418,56 @@ def test_a_reviewed_event_stays_quiet_until_it_grows(con):
     assert _told(con, event, db.now())[1]
 
 
-def test_the_reader_decides_how_much_they_want_to_hear(con, monkeypatch):
+@pytest.fixture
+def setting(monkeypatch):
+    def to(name, value):
+        monkeypatch.setenv(f"SNITCH_ALERTS__{name.upper()}", value)
+        config.config.cache_clear()
+    yield to
+    monkeypatch.undo()
+    config.config.cache_clear()
+
+
+def test_the_reader_decides_how_much_they_want_to_hear(con, setting):
     site = Site(con, needed=2)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
     event = site.events()[0]["id"]
-    monkeypatch.setenv("SNITCH_ALERTS__NOTIFY_PROVISIONAL", "false")
-    config.config.cache_clear()
-    assert _told(con, event, db.now()) == ("not confirmed yet", False)
-    monkeypatch.setenv("SNITCH_ALERTS__NOTIFY_PROVISIONAL", "true")
-    monkeypatch.setenv("SNITCH_ALERTS__NOTIFY_MIN_SEVERITY", "high")
-    config.config.cache_clear()
+    con.execute("UPDATE alert SET severity='medium'")
+    setting("notify_first_sighting", "never")
+    assert _told(con, event, db.now()) == ("seen once, waiting for confirmation", False)
+    setting("notify_first_sighting", "low")
+    setting("notify_min_severity", "high")
     assert _told(con, event, db.now()) == ("below the high severity you asked for", False)
-    monkeypatch.undo()
-    config.config.cache_clear()
+    setting("notify_min_severity", "medium")
+    assert _told(con, event, db.now()) == ("opened", True)
+
+
+def test_a_small_change_seen_once_waits_for_a_second_look(con):
+    """About half of the small ones are gone on the next image. A large one is worth being
+    told about twice."""
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    event = site.events()[0]["id"]
+    con.execute("UPDATE alert SET severity='low'")
+    assert _told(con, event, db.now()) == ("seen once, waiting for confirmation", False)
+    con.execute("UPDATE alert SET severity='high'")
+    assert alerting.worth_telling(con, event, "email", db.now())["reason"] == "opened"
+    con.execute("UPDATE alert SET severity='low'")
+    site.see("2025-01-06", site.scene((HERE, 5.0)))
+    con.execute("UPDATE alert SET severity='low'")
+    assert _told(con, event, db.now()) == ("opened", True), "confirmed, and never mentioned"
+
+
+def test_not_sure_yet_means_ask_me_again_when_you_know_more(con):
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    first = con.execute("SELECT uuid FROM alert").fetchone()["uuid"]
+    assert alerting.decide(con, [first], "unclear", "could be shade") == 1
+    assert site.events()[0]["decided_at"]
+    site.see("2025-01-06", site.scene((HERE, 5.0)))
+    event = site.events()[0]
+    assert (event["user_status"], event["user_note"]) == ("new", "could be shade")
+    # A decision that was sure stays: confirming what somebody already judged is no news.
+    alerting.decide(con, [first], "true")
+    site.see("2025-01-11", site.scene((HERE, 5.0)))
+    assert site.events()[0]["user_status"] == "true"

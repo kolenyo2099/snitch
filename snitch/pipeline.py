@@ -181,8 +181,8 @@ def poll(con, job, payload):
             payload.get("scheduled") and project["status"] != "active"):
         return {"enqueued": 0, "skipped": project["status"] if project else "deleted"}
     wanted = payload.get("methodology_id")
-    ids = [wanted] if wanted is not None else [
-        r["id"] for r in db.ensure_methodologies(con, project["id"])]
+    ids = [r["id"] for r in db.ensure_methodologies(con, project["id"])
+           if wanted in (None, r["id"]) and r["status"] != db.OFF]
     total, first_error = 0, None
     for methodology_id in ids:
         try:
@@ -1196,6 +1196,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     scene = adapters.scene_ref(payload["item"], payload["adapter"],
                                scene_id=payload["scene_id"])
     kind, supersedes = payload.get("kind", "forward"), payload.get("supersedes")
+    if kind == "forward" and m["status"] == db.OFF:
+        return {"skipped": "switched off"}
     if kind == "forward" and not supersedes and _already_scored(con, m["id"], scene):
         return {"skipped": "already scored"}    # the worker died after storing the result
     baseline_id = (payload.get("baseline_artifact_id") or m["baseline_artifact_id"]

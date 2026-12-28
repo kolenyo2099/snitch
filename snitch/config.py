@@ -9,8 +9,10 @@ this module."""
 from __future__ import annotations
 import copy
 import os
+import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -54,9 +56,11 @@ SETTINGS: dict[str, Setting] = {
     "alerts.notify_min_severity": Setting(
         "low", "Only send notifications for changes at or above this severity. Quieter "
                "changes still appear in Snitch.", choices=("low", "medium", "high")),
-    "alerts.notify_provisional": Setting(
-        True, "Notify on the first sighting of a change that a method still wants to "
-              "confirm. Off means waiting for the confirmation."),
+    "alerts.notify_first_sighting": Setting(
+        "medium", "When a change has been seen only once, send a message straight away if it "
+                  "is at least this severe. Smaller ones wait until they are confirmed. "
+                  "\"never\" waits for every one.",
+        choices=("low", "medium", "high", "never")),
     "alerts.notification_cooldown_hours": Setting(
         24, "Least time between two notifications about the same event.", minimum=0),
     "alerts.notify_problems": Setting(
@@ -347,6 +351,52 @@ def _edit_text(text: str, updates: dict[str, Any]) -> str:
     for start, end, new in sorted(spans, reverse=True):
         text = text[:start] + new + text[end:]
     return text
+
+
+def check(dotted: str, value: Any) -> Any:
+    """``value`` as this setting takes it. Raises ValueError with what it wants instead."""
+    s = SETTINGS.get(dotted)
+    if s is None:
+        raise ValueError("unknown setting")
+    if s.env_only:
+        raise ValueError("this is read from the environment, never from the settings file")
+    if overridden(dotted):
+        raise ValueError(f"overridden by the environment variable {env_name(dotted)}")
+    if isinstance(value, str):
+        value = value.strip()
+    if value in (None, ""):
+        if s.default is None:
+            return None
+        raise ValueError("cannot be empty")
+    if s.type == "bool":
+        if not isinstance(value, bool):
+            raise ValueError("must be on or off")
+    elif s.type in ("int", "float"):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or value != value or abs(value) == float("inf"):
+            raise ValueError("must be a number")
+        if s.type == "int":
+            if value != int(value):
+                raise ValueError("must be a whole number")
+            value = int(value)
+        if s.minimum is not None and value < s.minimum:
+            raise ValueError(f"must be at least {s.minimum:g}")
+    elif s.type == "list":
+        value = re.split(r"[\n,;]", value) if isinstance(value, str) else value
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise ValueError("must be a list")
+        value = [x.strip() for x in value if x.strip()]
+    elif not isinstance(value, str):
+        raise ValueError("must be text")
+    if s.choices and value not in s.choices:
+        raise ValueError("must be one of " + ", ".join(s.choices))
+    if s.outbound:
+        # Alert data goes here, and sometimes a credential.
+        u = urlsplit(value)
+        if not u.hostname or u.scheme != "https" and u.hostname not in (
+                "localhost", "127.0.0.1", "::1"):
+            raise ValueError("must be an https address")
+    return value
 
 
 def save(updates: dict[str, Any]) -> None:

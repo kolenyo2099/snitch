@@ -295,7 +295,8 @@ class RaddProbabilistic:
         param_schema={"flag_probability": {"type": "number", "default": 0.75},
                       "confirmation_probability": {"type": "number", "default": 0.975},
                       "disturbance_prior": {"type": "number", "default": 0.05},
-                      "threshold": {"type": "number", "default": 0.75}},
+                      "threshold": {"type": "number", "default": 0.75,
+                                    "minimum": 0.5, "maximum": 0.999}},
     )
     POLS = ("VV", "VH")
 
@@ -468,7 +469,7 @@ class MNDWIExtent:
                              "not."),
         reference={"citation": "Xu (2006), IJRS 27(14), 3025-3033.",
                    "url": "https://doi.org/10.1080/01431160600589179"},
-        param_schema={"threshold": {"type": "number", "default": 0.10},
+        param_schema={"threshold": {"type": "number", "default": 0.10, "minimum": 0.005},
                       "water_index": {"type": "number", "default": 0.0}},
     )
     SPREADS, LEAST = 3.0, 0.05
@@ -686,7 +687,8 @@ class S1RatioFlood:
                                        "enum": ["VH", "VV"]},
                       "threshold_mode": {"type": "string", "default": "fixed",
                                          "enum": ["fixed", "otsu"]},
-                      "threshold": {"type": "number", "default": 1.25},
+                      "threshold": {"type": "number", "default": 1.25, "minimum": 1.01,
+                                    "maximum": 3.0},
                       "max_slope_deg": {"type": "number", "default": 5.0}},
         kernel_radius_px=5,             # 50 m, as published
     )
@@ -784,7 +786,8 @@ class WishartOmnibus:
                                 "polarimetric SAR data. IEEE TGRS 54(5), 3007-3024."),
                    "url": "https://doi.org/10.1109/TGRS.2015.2510160"},
         param_schema={"enl": {"type": "number", "default": 4.4, "refit": True},
-                      "threshold": {"type": "number", "default": 0.01}},
+                      "threshold": {"type": "number", "default": 0.01, "minimum": 1e-12,
+                                    "maximum": 0.2}},
     )
 
     POLS = ("VV", "VH")

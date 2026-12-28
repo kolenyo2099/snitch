@@ -2,23 +2,8 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
 from snitch import db
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SNITCH_DATA_DIR", str(tmp_path))
-    from snitch import config, db as _db
-    config.config.cache_clear()
-    monkeypatch.setattr(_db, "DB_PATH", str(tmp_path / "t.db"))
-    from snitch import api, scheduler
-    monkeypatch.setattr(scheduler, "start", lambda: type("S", (), {
-        "add_job": lambda *a, **k: None, "remove_job": lambda *a, **k: None,
-        "get_job": lambda *a, **k: None})())
-    with TestClient(api.app) as c:
-        yield c
 
 
 @pytest.fixture
@@ -84,22 +69,28 @@ def test_the_last_methodology_cannot_be_removed(client):
     assert "at least one" in r.json()["detail"]
 
 
-def test_a_radar_recipe_is_refused_when_the_sources_cannot_serve_it(client):
-    """The optical default preference cannot load S1, and silently falling back to a
-    radar source is what produced the `band B02 not in S1..._GRDH` failures."""
-    # without a relative orbit, radar is refused on geometry grounds first
+def test_radar_can_be_added_to_a_site_that_so_far_had_only_optical_images(client):
+    """It is what Snitch recommends for a cloudy site, so it has to work."""
     p = _create(client, recipe_id="vegetation_loss_optical")
+    url = f"/api/v1/projects/{p['uuid']}/methodologies"
+    r = client.post(url, json={"recipe_id": "flood_radar"})
+    assert r.status_code == 400 and "relative orbit" in r.json()["detail"]
+
+    r = client.post(url, json={"recipe_id": "flood_radar", "s1_relative_orbit": 88,
+                               "s1_pass_direction": "ascending"})
+    assert r.status_code == 201, r.text
+    p = client.get(f"/api/v1/projects/{p['uuid']}").json()
+    assert p["s1_relative_orbit"] == 88 and p["s1_pass_direction"] == "ASCENDING"
+    assert p["adapter_preference"] == ["cdse", "earthsearch", "planetary"], \
+        "the source list Snitch chose has to grow with the site"
+
+
+def test_a_source_list_somebody_chose_is_not_changed_behind_their_back(client):
+    p = _create(client, recipe_id="vegetation_loss_optical", s1_relative_orbit=88,
+                adapter_preference=["earthsearch"])
     r = client.post(f"/api/v1/projects/{p['uuid']}/methodologies",
                     json={"recipe_id": "flood_radar"})
-    assert r.status_code == 400
-    assert "relative orbit" in r.json()["detail"]
-
-    # with an orbit set, it is the optical-only source list that refuses it
-    p2 = _create(client, recipe_id="vegetation_loss_optical", s1_relative_orbit=88)
-    r2 = client.post(f"/api/v1/projects/{p2['uuid']}/methodologies",
-                     json={"recipe_id": "flood_radar"})
-    assert r2.status_code == 400
-    assert "S1" in r2.json()["detail"]
+    assert r.status_code == 400 and "S1" in r.json()["detail"]
 
 
 def test_mixing_sensors_requires_a_preference_that_serves_both(client):

@@ -516,7 +516,7 @@ def _inherit(con, incident_id: int, methodology_id: int, geometry: dict,
     best = None
     for r in con.execute(
             "SELECT a.geometry_geojson, a.sensed_at, i.id, i.user_status, i.user_note,"
-            " i.told_json FROM alert a"
+            " i.decided_at, i.told_json FROM alert a"
             " JOIN incident i ON i.id=a.incident_id WHERE i.methodology_id=? AND i.id!=?"
             " AND (i.user_status!='new' OR i.told_json!='{}')",
             (methodology_id, incident_id)):
@@ -526,9 +526,10 @@ def _inherit(con, incident_id: int, methodology_id: int, geometry: dict,
             best = (gap, r)
     if best:
         r = best[1]
-        con.execute("UPDATE incident SET user_status=?, user_note=?, told_json=?"
-                    " WHERE id=?",
-                    (r["user_status"], r["user_note"], r["told_json"], incident_id))
+        con.execute("UPDATE incident SET user_status=?, user_note=?, decided_at=?,"
+                    " told_json=? WHERE id=?",
+                    (r["user_status"], r["user_note"], r["decided_at"], r["told_json"],
+                     incident_id))
 
 
 def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
@@ -578,16 +579,53 @@ def last_seen(con, incident_id: int) -> str | None:
 
 
 def status_for_new_alert(con, incident_id: int, s: Sighting) -> str:
-    """A verdict covers the ground it was given for. New ground needs a new look; anything
-    else about an event already judged stays judged."""
-    if "grew" in s.reasons:
+    """A verdict covers the ground it was given for. New ground needs a new look, and so
+    does a confirmation of what somebody was not sure about; anything else about an event
+    already judged stays judged."""
+    verdict = con.execute("SELECT user_status FROM incident WHERE id=?",
+                          (incident_id,)).fetchone()["user_status"]
+    if "grew" in s.reasons or verdict == "unclear" and "confirmed" in s.reasons:
         con.execute("UPDATE incident SET user_status='new' WHERE id=?", (incident_id,))
         return "new"
-    return con.execute("SELECT user_status FROM incident WHERE id=?",
-                       (incident_id,)).fetchone()["user_status"]
+    return verdict
+
+
+VERDICTS = ("new", "acknowledged", "true", "false", "unclear")
+
+
+def decide(con, uuids: list[str], verdict: str | None = None,
+           note: str | None = None) -> int:
+    """What somebody says about an alert they say about its event, so every alert of that
+    event carries it. Returns how many events that were."""
+    said = {**({"user_status": verdict} if verdict is not None else {}),
+            **({"user_note": note.strip() or None} if note is not None else {})}
+    if not said or not uuids:
+        return 0
+    marks = ",".join("?" * len(uuids))
+    rows = con.execute(f"SELECT DISTINCT COALESCE(-incident_id, id) k, incident_id, id FROM"
+                       f" alert WHERE uuid IN ({marks}) GROUP BY k", uuids).fetchall()
+    sets, values = ",".join(f"{k}=?" for k in said), tuple(said.values())
+    with db.transaction(con):
+        for r in rows:
+            if r["incident_id"] is None:        # from before alerts were grouped
+                con.execute(f"UPDATE alert SET {sets} WHERE id=?", (*values, r["id"]))
+                continue
+            con.execute(f"UPDATE incident SET {sets}, decided_at=? WHERE id=?",
+                        (*values, None if verdict == "new" else db.now(),
+                         r["incident_id"]))
+            con.execute(f"UPDATE alert SET {sets} WHERE incident_id=?",
+                        (*values, r["incident_id"]))
+    return len(rows)
 
 
 # --- telling someone -------------------------------------------------------
+
+def tell_at_first_sight(severity: str) -> bool:
+    """Small changes seen once vanish again about as often as not. Large or unusual ones are
+    worth a message before a second image confirms them."""
+    bar = LEVELS.get(config.get("alerts.notify_first_sighting", "medium"))
+    return bar is not None and LEVELS.get(severity, 0) >= bar
+
 
 def worth_telling(con, incident_id: int, channel: str, now_iso: str) -> dict:
     """Rule 5. Is there something about this event that this channel has not said yet?
@@ -607,14 +645,14 @@ def worth_telling(con, incident_id: int, channel: str, now_iso: str) -> dict:
         return {**no, "reason": "replaced by a newer result"}
     if event["user_status"] != "new":
         return {**no, "reason": "already reviewed"}
+    alerts = [a for a in alerts
+              if a["confidence"] == "confirmed" or tell_at_first_sight(a["severity"])]
+    if not alerts:
+        return {**no, "reason": "seen once, waiting for confirmation"}
     level = max((a["severity"] for a in alerts), key=lambda x: LEVELS.get(x, 0))
     floor = config.get("alerts.notify_min_severity", "low")
     if LEVELS.get(level, 0) < LEVELS.get(floor, 0):
         return {**no, "reason": f"below the {floor} severity you asked for"}
-    if not config.get("alerts.notify_provisional", True):
-        alerts = [a for a in alerts if a["confidence"] == "confirmed"]
-        if not alerts:
-            return {**no, "reason": "not confirmed yet"}
 
     told = json.loads(event["told_json"]).get(channel)
     if told is None:

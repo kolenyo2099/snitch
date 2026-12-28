@@ -61,7 +61,7 @@ def test_failed_job_retries_with_backoff(con):
 
 def test_load_handlers_explicitly_registers_backtest_even_after_cache(con):
     worker._load_handlers()
-    expected = {"poll", "baseline", "run", "backtest", "reanalyse", "export"}
+    expected = {"poll", "baseline", "run", "backtest", "reanalyse", "notify"}
     assert expected <= worker.HANDLERS.keys()
     worker.HANDLERS.pop("backtest")
     worker._load_handlers()
@@ -100,7 +100,7 @@ def test_diagnostic_includes_stable_severity_and_remedy(con):
     db.diagnostic(con, "MISREGISTRATION", "info", "Shift exceeded tolerance.")
     row = con.execute("SELECT severity, detail_json FROM diagnostic").fetchone()
     assert row["severity"] == "warning"
-    assert "automatic co-registration" in json.loads(row["detail_json"])["remedy"]
+    assert "shifted back" in json.loads(row["detail_json"])["remedy"]
 
 
 def test_legacy_terrawatch_files_are_adopted(tmp_path, monkeypatch):

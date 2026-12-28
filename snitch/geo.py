@@ -1,20 +1,38 @@
 """AOI helpers: area, analysis CRS, footprints, and moving between rasters and shapes."""
 import math
 
+from shapely import force_2d
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
 
+def _outlines(doc) -> list:
+    """Every polygon in a GeoJSON document of whatever kind."""
+    kind = doc.get("type") if isinstance(doc, dict) else None
+    if kind == "FeatureCollection":
+        return [g for f in doc.get("features") or [] for g in _outlines(f)]
+    if kind == "Feature":
+        return _outlines(doc.get("geometry"))
+    if kind == "GeometryCollection":
+        return [x for g in doc.get("geometries") or [] for x in _outlines(g)]
+    return [shape(doc)] if kind in ("Polygon", "MultiPolygon") else []
+
+
 def clean(aoi: dict) -> dict:
-    """Normalise a user-drawn geometry before it is stored or sent to a STAC API.
+    """The area of any GeoJSON document, as one valid polygon or multipolygon.
 
     Hand-drawn polygons routinely carry duplicate consecutive vertices (a stray
     double-click) or self-intersections (a bowtie). Earth Search rejects the former
     with a bare 400 -- "Cannot determine orientation: edges adjacent to (x,y)
     coincide" -- which surfaced as an unexplained coverage-check failure. buffer(0)
-    drops the duplicates and splits the bowtie into a valid MultiPolygon.
+    drops the duplicates and splits the bowtie into a valid MultiPolygon. Files exported
+    from a GIS hold features, often several, and sometimes heights.
     """
-    fixed = shape(aoi).buffer(0)
+    outlines = _outlines(aoi)
+    if not outlines:
+        raise ValueError("There is no area in it, only points or lines. Snitch needs at "
+                         "least one polygon.")
+    fixed = unary_union([force_2d(g).buffer(0) for g in outlines])
     if fixed.is_empty:
         raise ValueError("That shape encloses no area. Draw it again.")
     minx, miny, maxx, maxy = fixed.bounds
@@ -107,6 +125,18 @@ def landmark(geometry: dict) -> tuple[float, float] | None:
     largest = max(getattr(g, "geoms", [g]), key=lambda part: part.area)
     point = largest.representative_point()
     return point.x, point.y
+
+
+def part_of(aoi: dict, point: tuple[float, float]) -> str:
+    """Which part of a site a point is in, the way people say it: "north-east", "centre"."""
+    w, s, e, n = shape(aoi).bounds
+
+    def third(value, low, high, names):
+        share = (value - low) / (high - low) if high > low else 0.5
+        return names[0] if share < 1 / 3 else names[2] if share > 2 / 3 else names[1]
+    ns = third(point[1], s, n, ("south", "", "north"))
+    ew = third(point[0], w, e, ("west", "", "east"))
+    return "-".join(x for x in (ns, ew) if x) or "centre"
 
 
 def bbox(aoi: dict) -> tuple:

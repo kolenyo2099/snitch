@@ -256,7 +256,7 @@ def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels):  
     assert notify.problems(con) == []
     m = sent[0][1]
     assert m.title == "t is not being watched properly"
-    assert m.text.startswith("t: No source answered. Check network")
+    assert m.text.startswith("t: No source answered. Check the internet connection")
 
     # It comes and goes. One message a week is plenty.
     db.resolve(con, site.project, "SOURCE_UNREACHABLE")

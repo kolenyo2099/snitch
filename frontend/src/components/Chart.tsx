@@ -114,8 +114,7 @@ export function Chart({ method, items, only, told }: {
             {measure === "score" && plot.limit !== null && <>
               <line className="limit" x1={LEFT} x2={width - RIGHT} y1={plot.limit}
                     y2={plot.limit} />
-              <text className="limit-text" x={width - RIGHT} y={plot.limit - 6}
-                    textAnchor="end">Threshold {score(method.threshold, method.polarity)}</text>
+              <text className="limit-text" {...plot.named}>{plot.name}</text>
             </>}
           </svg>
         )}
@@ -158,7 +157,9 @@ function layout(items: Result[], method: Method, measure: Measure, range: string
   const last = items.length ? Date.parse(items.at(-1)!.t) : 0;
   const from = range === "all" ? -Infinity : last - Number(range) * DAY;
   const some = items.filter((r) => Date.parse(r.t) >= from);
-  const none = { marks: [] as Mark[], yTicks: [], xTicks: [], line: "", limit: null, bar: 4 };
+  const name = `Threshold ${score(method.threshold, method.polarity)}`;
+  const none = { marks: [] as Mark[], yTicks: [], xTicks: [], line: "", limit: null, bar: 4,
+                 name, named: {} };
   if (!some.length || !width) return none;
   const t0 = Date.parse(some[0].t), t1 = Math.max(Date.parse(some.at(-1)!.t), t0 + 20 * DAY);
   const inner = width - LEFT - RIGHT, pad = 12;
@@ -190,10 +191,30 @@ function layout(items: Result[], method: Method, measure: Measure, range: string
     marks,
     line: scored.map((m, i) => `${i ? "L" : "M"}${m.x.toFixed(1)},${m.y!.toFixed(1)}`).join(""),
     limit: limit === null ? null : y(limit),
+    name, named: limit === null ? {} : freePlace(y(limit), scored, name.length * 6.6, width),
     bar: Math.min(14, Math.max(3, (gaps[0] ?? 24) - 2)),
     yTicks: steps.map((s) => ({ y: y(s.v), text: s.text })),
     xTicks: dateTicks(t0, t1, inner).map((d) => ({ x: x(d.ms), text: d.text })),
   };
+}
+
+/** Where the name of the threshold covers no data: at the right end if it can, or else at the
+ *  first free place along the line, above it or below. */
+function freePlace(limit: number, line: Mark[], text: number, width: number) {
+  const right = width - RIGHT - text;
+  const covers = (x: number, top: number) => line.some((a, i) => {
+    const b = line[i + 1] ?? a, x0 = x - 6, x1 = x + text + 6;
+    if (b.x < x0 || a.x > x1) return false;
+    const at = (v: number) => b.x === a.x ? a.y!
+      : a.y! + ((b.y! - a.y!) * (Math.min(Math.max(v, a.x), b.x) - a.x)) / (b.x - a.x);
+    const [low, high] = [at(x0), at(x1)].sort((p, q) => p - q);
+    return high > top - 5 && low < top + 19;
+  });
+  for (let x = right; x >= LEFT + 4; x -= 20) {
+    if (!covers(x, limit - 18)) return { x, y: limit - 6 };
+    if (limit + 20 < HEIGHT - BOTTOM && !covers(x, limit + 3)) return { x, y: limit + 16 };
+  }
+  return { x: right, y: limit - 6 };
 }
 
 function nice(span: number, about: number): number {

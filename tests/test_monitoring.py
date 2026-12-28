@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import alerting, db, dem, geo, worker
+from snitch import alerting, db, dem, explain, geo, worker
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -240,6 +240,14 @@ def test_too_few_clear_images_is_said_once_and_asked_again_next_week(site):
     assert method(con, p)["baseline_artifact_id"] and method(con, p)["baseline_error"] is None
     assert not problems(con)
     assert len(runs(con, status="ok")) == 3
+
+
+@pytest.mark.parametrize("share, words", [(0.6999, "69%"), (0.7, "70%"), (0.29, "29%"),
+                                          (0.9999, "99%"), (1.0, "100%"), (0.004, "under 1%"),
+                                          (0.0, "0%")])
+def test_what_could_be_seen_is_never_rounded_up(share, words):
+    """"70% was visible, and 70% are needed" is no reason not to score an image."""
+    assert explain.percent(share) == words
 
 
 def test_a_blind_spell_is_one_open_record_until_it_clears(site):

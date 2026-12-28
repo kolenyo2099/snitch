@@ -1,5 +1,6 @@
 """Deterministic explanation. Always present, never optional (spec §12.1)."""
 from __future__ import annotations
+import math
 
 # Stable diagnostic metadata. Call sites still supply the event-specific message, while
 # this registry keeps severity and recovery advice consistent across API and UI.
@@ -149,6 +150,12 @@ def area(m2: float) -> str:
     return f"{m2 / 10_000:,.{0 if m2 >= 1_000_000 else 1}f} hectares"
 
 
+def percent(share: float) -> str:
+    """How much of a site could be seen, rounded down: 69.7% must not read as the 70% it falls
+    short of, and 100% means all of it."""
+    return "under 1%" if 0 < share < 0.01 else f"{math.floor(share * 100 + 1e-9)}%"
+
+
 def _share(part: float, whole: float) -> str:
     pct = 100 * part / whole if whole else 0.0
     return "less than 0.1%" if 0 < pct < 0.1 else f"{pct:.1f}%"
@@ -235,7 +242,8 @@ def explain(*, target_date: str, baseline_desc: str, changed_area_m2: float,
     if direction:
         parts.append(_direction(direction))
     parts.append(_ordinal_history(score, history, polarity))
-    parts.append(f"{valid_fraction * 100:.0f}% of the area was usable on the target date.")
+    parts.append(f"{percent(valid_fraction).capitalize()} of the area was usable on the target "
+                 "date.")
     for c in caveats:
         # The method's own words beat a sentence saying that it said something.
         if c == "DETECTOR_ASSUMPTION" and notes:

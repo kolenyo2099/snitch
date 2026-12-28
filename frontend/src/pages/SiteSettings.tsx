@@ -192,7 +192,7 @@ function MethodCard({ s, m, recipe, reload }: {
       {(draft.changed || rescore) && past > 0 && (
         <label className="row top"><input type="checkbox" checked={rescore}
           onChange={(e) => setRescore(e.target.checked)} />
-          <span>Score the {plural(past, "past image")} again with these settings
+          <span>Score the past images again with these settings
             <span className="dim small block">Otherwise they count from the next image on. Old
               results stay on record, and nobody is notified about past images.</span></span>
         </label>)}
@@ -260,6 +260,8 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
     ? i.score! < limit : i.score! > limit).length;
   const key = keyOf(draft), got = tried?.key === key ? tried.result : undefined;
   const isNew = Object.keys(draft.values).length > 0;
+  const stricter = m.threshold !== null && (m.polarity === "lower_is_more_change"
+    ? limit < m.threshold : limit > m.threshold);
   return (
     <div className="rehearsal">
       <p>{over} of the {plural(scored.length, "image")} scored so far{" "}
@@ -270,14 +272,17 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
                 onClick={() => run("try", async () =>
                   onTried({ key, result: await api.rehearse(s.uuid, m.id, draft.values) }))}>
           {busy && <Spinner />}How many events would that be?</button>
-        <span className="grow" role="status">{got && <Verdict got={got} isNew={isNew} />}</span>
+        <span className="grow" role="status">{got && <Verdict got={got} isNew={isNew}
+                                                                        stricter={stricter} />}</span>
       </div>
       {error && <ErrorBox error={error} />}
     </div>
   );
 }
 
-function Verdict({ got, isNew }: { got: Rehearsed; isNew: boolean }) {
+function Verdict({ got, isNew, stricter }: {
+  got: Rehearsed; isNew: boolean; stricter: boolean;
+}) {
   const { now, then } = got;
   if (!got.from) return <>The scores of these images are no longer on the disk.</>;
   return (
@@ -288,6 +293,8 @@ function Verdict({ got, isNew }: { got: Rehearsed; isNew: boolean }) {
       {isNew && then.events === now.events && ", as many as with the current settings"}.
       {then.events > 0 && ` ${then.confirmed === then.events ? "All" : then.confirmed || "None"
         } confirmed.`}
+      {stricter && then.events > now.events && " A stricter threshold can break one large or "
+        + "lasting event into several."}
       {got.not_shown.length > 0 && <> This leaves out “{got.not_shown.join("”, “")}”: only scoring
         the past images again shows what that does.</>}
     </>

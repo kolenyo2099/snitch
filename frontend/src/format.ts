@@ -74,8 +74,10 @@ export function km2(v: number): string {
   return `${grouped(v, v < 1 ? 2 : v < 100 ? 1 : 0)}\u00a0km²`;
 }
 
+/** Rounded down, as in ``explain.percent``: 69.7% must not read as the 70% it falls short of,
+ *  and 100% means all of it. */
 export const percent = (share: number) =>
-  share > 0 && share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;
+  share > 0 && share < 0.01 ? "under 1%" : `${Math.floor(share * 100 + 1e-9)}%`;
 
 const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const power = (n: number) =>

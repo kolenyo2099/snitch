@@ -170,6 +170,6 @@ function Everything({ all, chosen, onChange }: {
   }, [chosen, all.length]);
   return (
     <label className="row all"><input ref={box} type="checkbox" checked={chosen === all.length}
-      onChange={(e) => onChange(e.target.checked)} />Select all {all.length}</label>
+      onChange={(e) => onChange(e.target.checked)} />Select all</label>
   );
 }

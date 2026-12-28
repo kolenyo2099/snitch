@@ -284,8 +284,8 @@ def _admit(con, project, recipe, scenes, methodology_id: int):
         if cover < floor:
             _write_observation(con, project, s, valid_fraction=0.0, mask_summary={},
                                status="rejected", rejection_reason=(
-                                   f"{_OFF_FRAME} {cover:.0%} of the site. At least "
-                                   f"{floor:.0%} are needed to score it."))
+                                   f"{_OFF_FRAME} {explain.percent(cover)} of the site. At "
+                                   f"least {floor:.0%} are needed to score it."))
             continue
         out.append(s)
     return out
@@ -374,9 +374,9 @@ def _check_visibility(con, project, recipe):
     floor = _floor(recipe)
     # One cloudy image is weather, not a fault. Several in a row is what follows.
     db.condition(con, "LOW_VALID_FRACTION", "info",
-                 f"Only {blind[0]['valid_fraction']:.0%} of the site was visible on "
-                 f"{blind[0]['sensed_at'][:10]}; at least {floor:.0%} is needed to score an "
-                 "image.", project_id=project["id"], key=sensor)
+                 f"{explain.percent(blind[0]['valid_fraction']).capitalize()} of the site was "
+                 f"visible on {blind[0]['sensed_at'][:10]}; at least {floor:.0%} is needed to "
+                 "score an image.", project_id=project["id"], key=sensor)
     if len(blind) >= 3:
         db.condition(con, "PERSISTENT_OCCLUSION", "warning",
                      f"None of the last {len(blind)} images, since "
@@ -548,9 +548,10 @@ def _report_masks(con, project, recipe, look: Look) -> None:
     key = recipe["id"]
     if look.data.get("_scoreable_fraction", 1.0) < 0.5:
         db.condition(con, "AREA_EXCLUDED", "warning",
-                     f"This method can only watch {look.data['_scoreable_fraction']:.0%} of "
-                     "the site: the rest is too steep, too high above the river, or "
-                     "permanent water.", project_id=pid, key=key)
+                     "This method can only watch "
+                     f"{explain.percent(look.data['_scoreable_fraction'])} of the site: the "
+                     "rest is too steep, too high above the river, or permanent water.",
+                     project_id=pid, key=key)
     else:
         db.resolve(con, pid, "AREA_EXCLUDED", key=key)
 
@@ -1338,13 +1339,13 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
                "threshold": params.get("threshold", det.spec.default_threshold),
                "units": det.spec.score_units, "polarity": det.spec.score_polarity,
                "no_alert_reason": "gated", "no_alert_reason_text":
-                   f"Not scored: {vf:.0%} of the site was visible, and this method needs "
-                   f"at least {floor:.0%}."}
+                   f"Not scored: {explain.percent(vf)} of the site was visible, and this method "
+                   f"needs at least {floor:.0%}."}
     with db.transaction(con):
         obs_id = _write_observation(
             con, p, scene, vf, look.masked, "partial" if vf > 0 else "rejected",
-            rejection_reason=(f"{vf:.0%} of the site was visible. At least {floor:.0%} are "
-                              "needed to score it."),
+            rejection_reason=(f"{explain.percent(vf).capitalize()} of the site was visible. "
+                              f"At least {floor:.0%} are needed to score it."),
             adapter_name=look.adapter, picture=look.picture)
         _insert_run(con, {**row, "status": "skipped", "skip_reason": "gated",
                           "target_observation_id": obs_id, "mask_raster_id": mask_id,

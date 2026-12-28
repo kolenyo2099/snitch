@@ -303,7 +303,7 @@ tr:not(.news) td { color: var(--dim); }
 
 /* --- events ------------------------------------------------------------------------------------ */
 
-.events { display: grid; gap: 12px; }
+.events { display: grid; gap: 12px; container-type: inline-size; }
 .event { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; padding: 14px;
          background: var(--panel); border: 1px solid var(--line); border-radius: var(--round);
          position: relative; }
@@ -324,6 +324,17 @@ tr:not(.news) td { color: var(--dim); }
 .verdicts { display: flex; flex-wrap: wrap; gap: 8px; }
 .what .verdicts { margin-top: auto; padding-top: 6px; }
 .what .verdicts .btn { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+/* By the width of the list, not of the window: beside the sites there is less of it. */
+@container (max-width: 760px) {
+  .what .verdicts .icon { display: none; }
+  .what .verdicts .btn { padding: 4px 9px; }
+  .pair { grid-auto-columns: 124px; }
+}
+@container (max-width: 620px) {
+  .event { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pair { grid-auto-columns: minmax(0, 1fr); }
+  .what .verdicts .btn { flex: 1 1 auto; padding: 4px 6px; }
+}
 .listhead { margin: 0 0 10px; }
 .all { cursor: pointer; }
 .bulk, .savebar { position: sticky; bottom: 16px; z-index: 10; display: flex; flex-wrap: wrap;
@@ -556,11 +567,9 @@ aside .map { height: 300px; }
   .mast nav a { padding: 0 9px; } .mast nav a.active::after { left: 9px; right: 9px; }
   .mast .new { width: 40px; padding: 0; } .mast .new span { display: none; }
   .panel { padding: 16px; }
-  .event { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .pair { grid-auto-columns: minmax(0, 1fr); }
   .map { height: 340px; } .map.tall { height: 56vh; }
   .verdicts { width: 100%; }
-  .verdicts .btn, .what .verdicts .btn { flex: 1 1 auto; padding: 4px 6px; font-size: 14px; }
+  .verdicts .btn { flex: 1 1 auto; padding: 4px 6px; font-size: 14px; }
   .verdicts .icon { display: none; }
   .actions.row { gap: 6px; } .actions .btn { padding: 6px 9px; font-size: 14px; gap: 5px; }
   .problems li, .notice { flex-wrap: wrap; }
@@ -575,6 +584,15 @@ aside .map { height: 300px; }
   .filters > .segmented { width: 100%; } .filters > .segmented label { flex: 1; text-align: center; }
   .bulk, .savebar { bottom: 8px; padding-left: 14px; }
   .facts > div { grid-template-columns: 108px minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .segmented label { padding-inline: 7px; font-size: 14px; }
+  .verdicts { gap: 6px; } .verdicts .btn, .what .verdicts .btn { padding-inline: 3px; }
+}
+/* The narrowest phones, and a desktop page enlarged to 400 %. */
+@media (max-width: 370px) {
+  .mast .bar { padding: 0 6px 0 12px; gap: 2px; }
+  .mast nav { gap: 0; } .mast nav a { padding: 0 6px; gap: 4px; font-size: 14px; }
 }
 @media (pointer: coarse) {
   .btn, .btn.small, .what .verdicts .btn, input:not([type="checkbox"], [type="radio"]), select {

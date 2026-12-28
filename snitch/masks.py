@@ -163,6 +163,15 @@ LABELS = {"nodata": "Missing data", "cloudscore_plus": "Cloud Score+",
           "hand": "The height above river mask",
           "water_permanent": "The permanent water mask"}
 
+#: Why ground could not be seen or was left out, for somebody looking at one image.
+CAUSES = {"nodata": "No data in the image", "cloudscore_plus": "Cloud, by Cloud Score+",
+          "s2cloudless": "Cloud, by s2cloudless",
+          "scl_shadow": "Cloud or shadow, by Sentinel-2's own map",
+          "clear_sky": "Cloud, haze or shadow, compared with clear days here",
+          "snow": "Snow or ice", "slope": "Steep ground",
+          "hand": "Too high above the river to flood", "water_permanent": "Permanent water",
+          "coregistration_edges": "Edges lost when the image was lined up"}
+
 
 def inside_aoi(data: dict, params: dict, shape: tuple) -> np.ndarray | None:
     """Which pixels of the grid lie inside the drawn area. The grid is the area's bounding

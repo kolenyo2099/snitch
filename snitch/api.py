@@ -235,16 +235,22 @@ def events(c=Depends(con), site: str | None = None, method: str | None = None,
            review: str | None = None, state: str | None = None,
            severity: str | None = None, confidence: str | None = None,
            since: str | None = None, until: str | None = None, geometry: bool = False,
-           limit: int = 50, cursor: str | None = None):
-    """One entry per event, newest first. ``review`` is waiting (for a verdict), early (one
+           sort: Literal["newest", "largest"] = "newest", limit: int = 50,
+           cursor: str | None = None):
+    """One entry per event, newest first unless ``sort`` says otherwise. ``review`` is waiting (for a verdict), early (one
     image shows it so far), new, true, false, unclear, acknowledged or decided; ``state`` is
     open or closed; ``since`` and ``until`` are days."""
-    if cursor and not cursor.rpartition("|")[2].isdigit():
-        raise HTTPException(400, "That is not a cursor this list handed out.")
+    if cursor:
+        last, _, number = cursor.rpartition("|")
+        try:
+            status.SORTS[sort][1](last), int(number)
+        except ValueError:
+            raise HTTPException(400, "That is not a cursor this list handed out.") from None
     return status.events(
         c, project_id=_project(c, site)["id"] if site else None, recipe_id=method,
         review=review, state=state, severity=severity, confidence=confidence, since=since,
-        until=until, geometry=geometry, limit=max(1, min(limit, 500)), cursor=cursor)
+        until=until, geometry=geometry, sort=sort, limit=max(1, min(limit, 500)),
+        cursor=cursor)
 
 
 @app.get(f"{V1}/alerts/{{uuid}}")
@@ -258,7 +264,7 @@ def alert_detail(uuid: str, c=Depends(con)):
     d = _row(a)
     d["run"] = _row(run)
     d["methodology"] = _row(m)
-    d["recipe"] = RECIPES.get(m["recipe_id"])
+    d["recipe"] = _described(RECIPES.get(m["recipe_id"]))
     d["site"] = {"uuid": p["uuid"], "name": p["name"], "status": p["status"],
                  "aoi": json.loads(p["aoi_geojson"])}
     d["event"] = status.event(c, a["incident_id"]) if a["incident_id"] else None
@@ -888,7 +894,7 @@ def run_detail(uuid: str, c=Depends(con)):
                   (r["project_id"],)).fetchone()
     d["site"] = {"uuid": p["uuid"], "name": p["name"], "aoi": json.loads(p["aoi_geojson"])}
     m = db.methodology(c, r["project_id"], r["methodology_id"])
-    d["recipe"] = RECIPES.get(m["recipe_id"])
+    d["recipe"] = _described(RECIPES.get(m["recipe_id"]))
     d["alerts"] = [_row(a) for a in c.execute(
         "SELECT uuid, severity, confidence, reason, changed_area_m2, new_area_m2,"
         " user_status, incident_id, geometry_geojson FROM alert WHERE run_id=?"
@@ -909,8 +915,9 @@ def run_detail(uuid: str, c=Depends(con)):
     d["learned_from"] = dict(learned) if learned["n"] else None
     layers = ((d.get("summary") or {}).get("aux") or {}).get("mask_layers") or {}
     #: What hid part of the site, one raster per reason.
-    d["masks"] = [{"id": i, "label": masks.LABELS.get(name, name)}
+    d["masks"] = [{"id": i, "label": masks.CAUSES.get(name, name)}
                   for name, i in layers.items()]
+    d["hidden"] = _hidden(d.get("summary") or {})
     for name, sign, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
         near = c.execute(
             "SELECT uuid, sensed_at FROM run WHERE methodology_id=? AND status IN"
@@ -919,6 +926,14 @@ def run_detail(uuid: str, c=Depends(con)):
             (r["methodology_id"], r["sensed_at"])).fetchone()
         d[name] = dict(near) if near else None
     return d
+
+
+def _hidden(summary: dict) -> list[dict]:
+    """What kept part of the site from being judged, and how much of it, largest first."""
+    counted = {k: n for k, n in (summary.get("mask_summary") or {}).items() if n}
+    unseen, total = 1 - (summary.get("valid_fraction") or 0), sum(counted.values())
+    return [{"label": masks.CAUSES.get(k, k), "share": unseen * n / total}
+            for k, n in sorted(counted.items(), key=lambda kv: -kv[1])]
 
 
 # --- problems ----------------------------------------------------------------------
@@ -977,14 +992,19 @@ def acknowledge(diag_id: int, c=Depends(con)):
 
 @app.get(f"{V1}/recipes")
 def list_recipes():
-    out = []
-    for r in RECIPES.values():
-        spec = DETECTORS[r["detector"]].spec
-        out.append({**r, "settings": recipes.settings(r), "units": spec.score_units,
-                    "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-                    "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_radar(r),
-                    "missing": pwtt.missing() if r["detector"] == "pwtt_damage" else None})
-    return out
+    return [_described(r) for r in RECIPES.values()]
+
+
+def _described(recipe: dict | None) -> dict | None:
+    """A recipe with its settings explained and what its numbers mean. None for a method
+    that a later version no longer has."""
+    if not recipe:
+        return None
+    spec = DETECTORS[recipe["detector"]].spec
+    return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
+            "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
+            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_radar(recipe),
+            "missing": pwtt.missing() if recipe["detector"] == "pwtt_damage" else None}
 
 
 @app.get(f"{V1}/detectors")
@@ -1042,7 +1062,7 @@ class ConfigIn(BaseModel):
 
 
 @app.put(f"{V1}/config")
-def put_config(body: ConfigIn):
+def put_config(body: ConfigIn, request: Request, response: Response):
     good, rejected = {}, {}
     for name, value in body.values.items():
         s = config.SETTINGS.get(name)
@@ -1052,12 +1072,17 @@ def put_config(body: ConfigIn):
             good[name] = config.check(name, value)
         except ValueError as e:
             rejected[name] = str(e)
+    for name, why in auth.shuts_out(request, good).items():
+        rejected[name] = why
+        del good[name]
     if good:
         try:
             config.save(good)
         except OSError as e:
             raise HTTPException(500, f"{config.PATH} cannot be written: {e.strerror}. "
                                      "Nothing was changed.") from None
+    if "ui.password" in good:
+        auth.stay_in(request, response)
     return {"applied": {k: "restart" if config.SETTINGS[k].restart else "live"
                         for k in good}, "rejected": rejected}
 

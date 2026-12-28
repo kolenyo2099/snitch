@@ -254,7 +254,7 @@ def upgrade(con) -> int:
                 con, "METHOD_UPDATED", "info",
                 f"{recipe['display_name']} works differently since version "
                 f"{recipe['version']}. {note} Scores from before the update are not "
-                "comparable with new ones; re-score the history to compare them."
+                "comparable with new ones."
                 + (f" Set back to the new default: {', '.join(lost)}." if lost else ""),
                 project_id=m["project_id"],
                 detail={"recipe": recipe["id"], "from": m["recipe_version"],

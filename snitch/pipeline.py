@@ -1662,11 +1662,11 @@ def reanalyse(con, job, payload):
     con.execute("UPDATE incident SET state='superseded' WHERE methodology_id=? AND NOT"
                 f" EXISTS (SELECT 1 FROM alert WHERE incident_id=incident.id AND"
                 f" {db.live_alert()})", (m["id"],))
-    note = f"Done: {n} dates re-scored"
+    note = f"Done: {n} dates scored again"
     if failures:
         note += f"; {failures} could not be read and keep their old result"
         db.diagnostic(con, "RUN_FAILED", "warning",
-                      f"{failures} of {len(rows)} dates could not be re-scored with the new "
+                      f"{failures} of {len(rows)} dates could not be scored with the new "
                       "settings. They keep their old result.", project_id=p["id"])
     db.progress(con, job, len(rows), len(rows), note)
     return {"reanalysed": n, "failed": failures}

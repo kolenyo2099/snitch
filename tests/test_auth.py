@@ -71,6 +71,50 @@ def test_a_new_password_ends_every_old_session(visitor, locked, monkeypatch):
     assert visitor.get(SITES).status_code == 401
 
 
+def put(who, **values):
+    values = {k.replace("__", "."): v for k, v in values.items()}
+    return who.put("/api/v1/config", json={"values": values}).json()
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    """A settings file that may be written to."""
+    path = tmp_path / "config.yaml"
+    path.write_text("ui:\n  password: first\n  trust_local: true\n")
+    monkeypatch.setattr(config, "PATH", str(path))
+    config.config.cache_clear()
+    yield path
+    config.config.cache_clear()
+
+
+def test_whoever_sets_a_new_password_stays_in_and_everybody_else_is_out(
+        server, visitor, settings):
+    from fastapi.testclient import TestClient
+    with TestClient(server, base_url="http://snitch.example.org",
+                    client=("203.0.113.9", 1)) as other:
+        for who in (visitor, other):
+            who.post("/api/v1/auth/login", json={"password": "first"})
+        assert put(visitor, ui__password="second")["rejected"] == {}
+        assert visitor.get(SITES).status_code == 200
+        assert other.get(SITES).status_code == 401
+
+
+def test_no_click_can_lock_everybody_out(client, visitor, settings):
+    """Only the settings file on the server could undo it."""
+    visitor.post("/api/v1/auth/login", json={"password": "first"})
+    out = put(visitor, ui__password=None, alerts__cooldown_days=20)
+    assert "another" in out["rejected"]["ui.password"], "it would shut out this visitor"
+    assert out["applied"] == {"alerts.cooldown_days": "live"}, "the rest still counts"
+    assert visitor.get(SITES).status_code == 200
+
+    out = put(client, ui__password=None, ui__trust_local=False)
+    assert set(out["rejected"]) == {"ui.password", "ui.trust_local"}
+    assert put(client, ui__password=None)["rejected"] == {}, "from here it is safe"
+    assert "ui.trust_local" in put(client, ui__trust_local=False)["rejected"]
+    assert client.get(SITES).status_code == 200
+    assert put(client, ui__password="new", ui__trust_local=False)["rejected"] == {}
+
+
 def test_guessing_gets_slower_and_slower(visitor, locked, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(auth.time, "time", lambda: now[0])

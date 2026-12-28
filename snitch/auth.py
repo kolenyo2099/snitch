@@ -9,7 +9,7 @@ import hmac
 import time
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -88,6 +88,30 @@ def _refusal() -> tuple[int, str]:
                  "Docker: in the file .env) and start Snitch again.")
 
 
+def shuts_out(request: Request, changes: dict) -> dict[str, str]:
+    """Which of these settings would leave nobody able to get in, or not the person who is
+    changing them, and why. What a click has locked, only the settings file can open."""
+    mine = [k for k in ("ui.password", "ui.trust_local") if k in changes]
+    pw, local = (changes.get(k, config.get(k)) for k in ("ui.password", "ui.trust_local"))
+    if not mine or pw or (local and from_here(request)):
+        return {}
+    why = ("Without a password only the computer Snitch runs on gets in, and this is another "
+           "one." if local else "Nobody could get in any more. Set a password first.")
+    return dict.fromkeys(mine, why)
+
+
+def _give_cookie(response: Response, request: Request, pw: str) -> None:
+    response.set_cookie(COOKIE, _token(pw), httponly=True, samesite="lax", path="/",
+                        secure=request.url.scheme == "https", max_age=30 * 24 * 3600)
+
+
+def stay_in(request: Request, response: Response) -> None:
+    """A new password signs everybody out, but not the person who has just set it."""
+    pw = password()
+    if pw and COOKIE in request.cookies:
+        _give_cookie(response, request, pw)
+
+
 async def gate(request: Request, call_next):
     """Everything under /api needs one of the two. The page itself holds no data."""
     path = request.url.path
@@ -124,8 +148,7 @@ def login(body: LoginIn, request: Request):
         raise HTTPException(401, "That is not the password.")
     _wrong.pop(who, None)
     out = JSONResponse({"ok": True})
-    out.set_cookie(COOKIE, _token(pw), httponly=True, samesite="lax", path="/",
-                   secure=request.url.scheme == "https", max_age=30 * 24 * 3600)
+    _give_cookie(out, request, pw)
     return out
 
 

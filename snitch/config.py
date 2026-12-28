@@ -55,14 +55,13 @@ def kind_of(value: Any) -> str:
 
 SETTINGS: dict[str, Setting] = {
     "alerts.notify_min_severity": Setting(
-        "Least severity to send", "low",
+        "Lowest severity to send", "low",
         "Quieter changes are not sent. They still appear in Snitch.",
         choices=("low", "medium", "high")),
     "alerts.notify_first_sighting": Setting(
         "Send at first sight from", "medium",
         "A change that only one image shows is sent straight away if it is at least this "
-        "severe. Smaller ones wait until a second image confirms them. \"never\" waits for "
-        "every one.",
+        "severe. Smaller ones wait until a second image confirms them.",
         choices=("low", "medium", "high", "never")),
     "alerts.notification_cooldown_hours": Setting(
         "Hours between messages", 24, "Least time between two messages about the same event.",

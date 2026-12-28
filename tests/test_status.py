@@ -183,17 +183,31 @@ def test_turning_pages_loses_nothing_and_repeats_nothing(client, records):
     made = [records.alert(site, days[i // 3], run=runs[days[i // 3]],
                           corner=(0.001 * i, 0.001))
             for i in range(10)]           # three events on each day
-    seen, cursor = [], None
-    for _ in range(10):
-        page = client.get(f"{V1}/events", params={"limit": 4, "cursor": cursor} if cursor
-                          else {"limit": 4}).json()
-        assert page["total"] == 10
-        seen += [e["alert"] for e in page["items"]]
-        cursor = page["next_cursor"]
-        if not cursor:
-            break
-    assert sorted(seen) == sorted(made)
-    assert client.get(f"{V1}/events?cursor=nonsense").status_code == 400
+    for sort in ("newest", "largest"):      # all of the same size: the harder case
+        seen, cursor = [], None
+        for _ in range(10):
+            page = client.get(f"{V1}/events", params={"limit": 4, "sort": sort, **(
+                {"cursor": cursor} if cursor else {})}).json()
+            assert page["total"] == 10
+            seen += [e["alert"] for e in page["items"]]
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        assert sorted(seen) == sorted(made)
+        assert client.get(f"{V1}/events?cursor=nonsense&sort={sort}").status_code == 400
+    assert client.get(f"{V1}/events?cursor=2025-05-01|3&sort=largest").status_code == 400
+
+
+def test_the_largest_changes_can_come_first(client, records):
+    site = records.site()
+    small = records.alert(site, "2025-05-03", area=1_000)
+    large = records.alert(site, "2025-05-01", corner=(0.004, 0.004), area=90_000)
+    middle = records.alert(site, "2025-05-02", corner=(0.008, 0.008), area=20_000)
+    def order(sort):
+        return [e["alert"] for e in client.get(f"{V1}/events?sort={sort}").json()["items"]]
+    assert order("newest") == [small, middle, large]
+    assert order("largest") == [large, middle, small]
+    assert client.get(f"{V1}/events?sort=random").status_code == 422
 
 
 def test_finding_events_again(client, records):
@@ -392,3 +406,17 @@ def test_an_overview_of_a_large_event_is_still_small(client, records):
     assert "geometry" not in look(client)["review"][0]
     assert "geometry" in client.get(f"{V1}/events?geometry=true").json()["items"][0]
     assert len(json.dumps(look(client))) < 6_000
+
+
+def test_an_image_says_what_hid_the_ground_and_how_much_of_it(client, records):
+    """Each cause gets its share of the whole site, so the shares add up to what was not
+    seen. A mask that removed nothing, or could not run, is no cause."""
+    site = records.site()
+    records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
+        "cloudscore_plus": 300, "snow": 100, "nodata": 0, "s2cloudless": None})
+    records.run(site, "2025-05-06", valid_fraction=1.0, mask_summary={"nodata": 0})
+    cloudy, clear = (client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
+                     records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
+    assert [(h["label"], round(h["share"], 3)) for h in cloudy] == [
+        ("Cloud, by Cloud Score+", 0.45), ("Snow or ice", 0.15)]
+    assert clear == []

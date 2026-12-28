@@ -103,6 +103,8 @@ def site(con, p, stopped: dict | None = None) -> dict:
     """One site, and in a sentence whether it is being watched. ``stopped`` is a problem
     that keeps every site from being watched."""
     asked, wrong, busy = methods(con, p["id"]), problems(con, p["id"]), work(con, p["id"])
+    if p["status"] != "active":             # "the next image will do" helps nobody here
+        wrong = [g for g in wrong if g["severity"] != "info"]
     aoi = json.loads(p["aoi_geojson"])
     last_seen = con.execute("SELECT MAX(sensed_at) t FROM run WHERE project_id=?"
                             " AND status='ok' AND kind!='backtest'",
@@ -348,15 +350,18 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
 #: Newest alert that still counts of every event that still counts.
 _LATEST = (
     "SELECT * FROM (SELECT a.id alert_id, a.incident_id, a.sensed_at, a.severity,"
-    " a.confidence, COUNT(*) OVER (PARTITION BY a.incident_id) n,"
+    " a.confidence, a.changed_area_m2, COUNT(*) OVER (PARTITION BY a.incident_id) n,"
     " ROW_NUMBER() OVER (PARTITION BY a.incident_id ORDER BY a.sensed_at DESC, a.id DESC) k"
     f" FROM alert a WHERE {db.live_alert('a')}) WHERE k=1")
+#: What a list of events can be ordered by, most of it first.
+SORTS = {"newest": ("l.sensed_at", str), "largest": ("l.changed_area_m2", float)}
 
 
 def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
            review: str | None = None, state: str | None = None, severity: str | None = None,
            confidence: str | None = None, since: str | None = None, until: str | None = None,
-           limit: int = 50, cursor: str | None = None, geometry: bool = False) -> dict:
+           sort: str = "newest", limit: int = 50, cursor: str | None = None,
+           geometry: bool = False) -> dict:
     """Events, the latest news first. One event is one entry, however many alerts it led
     to. ``review`` is a verdict, "decided" for any of them, "waiting" for what somebody
     should look at, or "early" for what only one image showed so far."""
@@ -387,19 +392,20 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     only("l.sensed_at>=?", since)
     only("l.sensed_at<?", f"{until}T99" if until else None)     # the whole last day
     total = con.execute("SELECT COUNT(*) n" + sql, args).fetchone()["n"]
+    by, kind = SORTS[sort]
     if cursor:
-        at, _, last_id = cursor.rpartition("|")
-        sql += " AND (l.sensed_at, i.id)<(?,?)"
-        args += [at, int(last_id)]
-    rows = con.execute("SELECT i.*, l.alert_id, l.n, l.sensed_at latest_at" + sql +
-                       " ORDER BY l.sensed_at DESC, i.id DESC LIMIT ?",
+        last, _, last_id = cursor.rpartition("|")
+        sql += f" AND ({by}, i.id)<(?,?)"
+        args += [kind(last), int(last_id)]
+    rows = con.execute(f"SELECT i.*, l.alert_id, l.n, {by} position" + sql +
+                       f" ORDER BY {by} DESC, i.id DESC LIMIT ?",
                        [*args, limit + 1]).fetchall()
     items = [_event(con, r, con.execute("SELECT * FROM alert WHERE id=?",
                                         (r["alert_id"],)).fetchone(), r["n"], geometry)
              for r in rows[:limit]]
     more = 0 < limit < len(rows)
     return {"items": items, "total": total,
-            "next_cursor": (f"{rows[limit - 1]['latest_at']}|{rows[limit - 1]['id']}"
+            "next_cursor": (f"{rows[limit - 1]['position']}|{rows[limit - 1]['id']}"
                             if more else None)}
 
 

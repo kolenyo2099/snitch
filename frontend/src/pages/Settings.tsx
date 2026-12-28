@@ -1,263 +1,323 @@
-import { useState } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
-import { useApi } from "../useApi";
-import { Async, ErrorBox } from "../components/Async";
-import { ConfigEditor } from "../components/ConfigEditor";
-import { DetectorSpec, Recipe } from "../types";
+import { Commands, Problems } from "../components/Problems";
+import {
+  Confirm, ErrorBox, Facts, Field, Fold, Icon, Loading, Notice, Spinner, Switch, Tag,
+} from "../components/ui";
+import { bytes, CHANNEL, moment, plural, relative } from "../format";
+import { useAction, useApi, useTitle } from "../hooks";
+import type { Channel, Health, Setting, Settings as All, Values } from "../types";
 
-const GB = (b: number) => (b / 1e9).toFixed(2) + " GB";
+const RULES = ["alerts.notify_min_severity", "alerts.notify_first_sighting",
+  "alerts.notification_cooldown_hours", "alerts.notify_problems"];
+const ACCESS = ["ui.base_url", "ui.password", "ui.trust_local"];
+const SOURCES = ["cdse", "earthsearch", "planetary"];
+const STORAGE = ["storage.max_artifact_gb", "storage.gc_enabled"];
+const CHANNELS = ["email", "slack", "matrix", "webhook", "desktop"];
 
-const QUEUE_LABEL: Record<string, string> = {
-  queued: "waiting", leased: "running", done: "finished", failed: "failed",
-};
+/** Settings while they are being changed. Nothing counts until it is saved. */
+interface Form {
+  keys: All;
+  /** What the control shows: the text as it was typed, or else the setting itself. */
+  value: (key: string) => unknown;
+  /** ``null`` removes a saved secret. An empty field only keeps it. */
+  set: (key: string, value: unknown) => void;
+  removed: (key: string) => boolean;
+  changed: (prefix: string) => boolean;
+  errors: Record<string, string>;
+}
+
+/** What was typed, as the server wants it: numbers as numbers, and one entry per line. */
+const read = (s: Setting, v: unknown) => typeof v !== "string" ? v
+  : s.type === "list" ? v.split("\n").map((x) => x.trim()).filter(Boolean)
+  : (s.type === "int" || s.type === "float") && v.trim() && Number.isFinite(+v) ? +v : v;
+
+const differs = (s: Setting, v: unknown) => s.secret
+  // What a secret holds is never sent to the browser.
+  ? v === null ? !!s.set : v !== ""
+  : JSON.stringify(v ?? "") !== JSON.stringify(s.value ?? "");
 
 export default function Settings() {
-  const [pw, setPw] = useState(localStorage.getItem("snitch_password") || "");
-  const [gcResult, setGc] = useState<any>();
-  const [gcErr, setGcErr] = useState<string>();
-  const [gcBusy, setGcBusy] = useState(false);
+  useTitle("Settings");
+  const { data, error, reload } = useApi(api.settings, []);
+  const channels = useApi(api.channels, []);
+  const health = useApi(() => api.health(), [], 60);
+  const [edits, setEdits] = useState<Values>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<string>();
+  const { busy, error: failed, run } = useAction();
+  if (!data) return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
 
-  const health = useApi<any>(() => api.healthFull(), []);
-  const registry = useApi<{ recipes: Recipe[]; detectors: DetectorSpec[] }>(async () => {
-    const [recipes, detectors] = await Promise.all([api.recipes(), api.detectors()]);
-    return { recipes, detectors };
-  }, []);
-
-  const runGc = async (dry: boolean) => {
-    if (!dry && !confirm("Permanently delete every artifact that no record references? "
-                         + "This cannot be undone.")) return;
-    setGcBusy(true); setGcErr(undefined);
-    try { setGc(await api.gc(dry)); if (!dry) health.reload(); }
-    catch (e: any) { setGcErr(e.message || "The cleanup request failed."); }
-    finally { setGcBusy(false); }
+  const keys = data.keys;
+  const changes = Object.fromEntries(Object.entries(edits)
+    .map(([k, v]) => [k, read(keys[k], v)] as const).filter(([k, v]) => differs(keys[k], v)));
+  const form: Form = {
+    keys, errors, value: (k) => k in edits ? edits[k] : keys[k]?.value,
+    set: (k, v) => {
+      setNote(undefined);
+      setErrors(({ [k]: _, ...others }) => others);
+      setEdits((e) => ({ ...e, [k]: v }));
+    },
+    removed: (k) => keys[k].secret && k in changes && changes[k] === null,
+    changed: (prefix) => Object.keys(changes).some((k) => k.startsWith(prefix)),
   };
+  const n = Object.keys(changes).length;
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void run("save", async () => {
+      const { applied, rejected } = await api.saveSettings(changes);
+      setErrors(rejected);
+      setEdits(Object.fromEntries(Object.entries(edits).filter(([k]) => k in rejected)));
+      setNote(Object.keys(rejected).length ? undefined
+        : Object.values(applied).includes("restart") ? "Saved. Restart Snitch for all of it to count."
+        : "Saved");
+      await Promise.all([reload(), channels.reload(), health.reload()]);
+    });
+  };
+  const shown = new Set([...RULES, ...ACCESS, ...STORAGE, ...SOURCES.map((s) => `adapters.${s}.enabled`),
+    ...Object.keys(keys).filter((k) => k.startsWith("notifications.")
+      || k.startsWith("adapters.gee."))]);
+  const rest = Object.keys(keys).filter((k) => !shown.has(k));
 
   return (
-    <>
-      <h1 className="page">Settings</h1>
-      <p className="sub">Everything the <code>config.yaml</code> used to hold, editable
-        right here. Environment overrides (<code>SNITCH_SECTION__KEY</code>) still win.</p>
+    <form className="settings narrow" onSubmit={save} noValidate>
+      <h1>Settings</h1>
+      {!!health.data?.problems.length
+        && <Problems items={health.data.problems} onChange={health.reload} />}
 
-      {/* Everything below reports on the server. If the server cannot be reached, say
-          so once at the top — the panels used to render "not configured" and zeroes,
-          which reads as a finding about the user's setup rather than a failed request. */}
-      {health.error && (
-        <ErrorBox error={health.error} what="Server status" onRetry={health.reload} />
-      )}
+      <Part title="Messages" text="How you hear about a change when this page is not open.">
+        {!channels.data?.items.some((c) => c.enabled) && channels.data && (
+          <Notice tone="warn" icon="bell" title="Nobody is told when something changes">
+            <p>Switch on at least one way below, save, and send a test message.</p></Notice>)}
+        <ul className="channels">{CHANNELS.map((id) => (
+          <ChannelCard key={id} id={id} form={form} onTested={channels.reload}
+                       state={channels.data?.items.find((c) => c.id === id)} />))}</ul>
+        <h3>When to send</h3>
+        <Rows keys={RULES} form={form} />
+      </Part>
 
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))" }}>
-        <ConfigEditor onSaved={health.reload} />
+      <Part title="Access">
+        <Rows keys={ACCESS} form={form} />
+        <SignOut />
+      </Part>
 
-        <div className="panel">
-          <h3 className="card">Data sources</h3>
-          <table>
-            <thead><tr><th scope="col">Adapter</th><th scope="col">Reachable</th></tr></thead>
-            <tbody>
-              {(health.data?.adapters || []).map((a: any) => (
-                <tr key={a.adapter}>
-                  <th scope="row" className="mono" style={{ fontWeight: 400 }}>{a.adapter}</th>
-                  <td>{a.ok ? <span style={{ color: "var(--green)" }}>ok</span>
-                            : <span style={{ color: "var(--red)" }}>{a.error || a.status}</span>}</td>
-                </tr>
-              ))}
-              {health.loading && !health.data &&
-                <tr><td colSpan={2} className="muted">checking…</td></tr>}
-              {health.data && !health.data.adapters?.length &&
-                <tr><td colSpan={2} className="muted">No adapters are enabled.</td></tr>}
-              {health.error && !health.data &&
-                <tr><td colSpan={2} className="muted">Unknown — the server did not answer.</td></tr>}
-            </tbody>
-          </table>
-          <button onClick={health.reload} disabled={health.loading} style={{ marginTop: 8 }}>
-            {health.loading ? "Checking…" : "Re-check"}
-          </button>
-        </div>
+      <Part title="Image sources" text="Where satellite images come from.">
+        <Sources form={form} health={health.data} />
+      </Part>
 
-        <div className="panel">
-          <h3 className="card">Credentials</h3>
-          <p className="tiny muted">Presence only. Values are never logged, exported, or
-            returned by the API.</p>
-          <table>
-            <tbody>
-              {Object.entries(health.data?.credentials || {}).flatMap(([svc, envs]: any) =>
-                Object.entries(envs).map(([env, present]: any) => (
-                  <tr key={env}>
-                    <th scope="row" className="mono" style={{ fontWeight: 400 }}>{svc} / {env}</th>
-                    <td>{present
-                      ? <span style={{ color: "var(--green)" }}>set</span>
-                      : <span className="muted">not set</span>}</td>
-                  </tr>
-                )))}
-              {!health.data &&
-                <tr><td colSpan={2} className="muted">
-                  {health.error ? "Unknown — the server did not answer." : "checking…"}
-                </td></tr>}
-            </tbody>
-          </table>
-          <p className="tiny muted">
-            Set these as environment variables on the API process (or in the{" "}
-            <code>environment:</code> block of <code>docker-compose.yml</code>) and
-            restart it. Without CDSE credentials, Snitch falls back to the open
-            Earth Search catalogue, which is recorded on every run that uses it.
-          </p>
-        </div>
+      <Part title="Storage and background work">
+        <Storage form={form} health={health.data} reload={health.reload} />
+      </Part>
 
-        <div className="panel">
-          <h3 className="card">Google Earth Engine</h3>
-          <p className="tiny">
-            Optional accelerator for baseline fitting, backtests, and Cloud Score+ masks.
-            Never required: deleting the credentials leaves every project working on the
-            local path. Runs that used GEE are marked, because that is a
-            reproducibility-relevant fact.
-          </p>
-          <table>
-            <tbody>
-              <tr><th scope="row">Configured</th><td>{!health.data
-                ? <span className="muted">{health.error ? "unknown" : "checking…"}</span>
-                : health.data.gee?.configured
-                  ? <span style={{ color: "var(--green)" }}>yes</span>
-                  : <span className="muted">no — projects stay on the local path</span>}</td></tr>
-              <tr><th scope="row">Monthly EECU-hours</th><td>{health.data
-                ? `${health.data.gee.monthly_used} of ${health.data.gee.monthly_budget} used`
-                : "—"}</td></tr>
-              <tr><th scope="row">Today</th><td>{health.data
-                ? `${health.data.gee.daily_used} of ${health.data.gee.daily_cap} used`
-                : "—"}</td></tr>
-            </tbody>
-          </table>
-          <p className="tiny muted">
-            A task estimated above the remaining budget is refused before submission,
-            not truncated mid-run.
-          </p>
-          <p className="tiny muted">
-            Noncommercial projects have a monthly EECU-hour quota that resets on the first
-            of the month. Exceeding it degrades to restricted mode rather than cutting you
-            off. A daily EECU cap can be set in the Cloud console, and noncommercial status
-            requires annual reverification.{" "}
-            <a href="https://developers.google.com/earth-engine/guides/noncommercial_tiers"
-               target="_blank" rel="noreferrer">Tier guide ↗</a>
-          </p>
-        </div>
+      <Fold title="All other settings" count={rest.length} open={rest.some((k) => k in errors)}>
+        <Rows keys={rest} form={form} />
+        <p className="dim small">Stored in <code>{data.path}</code>. Environment variables come
+          before the file.</p>
+      </Fold>
 
-        <div className="panel">
-          <h3 className="card">Storage and queue</h3>
-          <table>
-            <tbody>
-              <tr><th scope="row">Artifacts</th>
-                  <td>{health.data ? GB(health.data.storage.artifact_bytes) : "—"}</td></tr>
-              <tr><th scope="row">Disk free</th>
-                  <td>{health.data ? GB(health.data.storage.disk_free_bytes) : "—"}</td></tr>
-              <tr><th scope="row">Background jobs</th>
-                  <td>
-                    {/* This was a raw JSON dump: {"done":6,"queued":2}. */}
-                    {health.data
-                      ? Object.entries(health.data.queue || {}).length
-                        ? Object.entries(health.data.queue).map(([k, v]) =>
-                            `${v} ${QUEUE_LABEL[k] || k}`).join(" · ")
-                        : "none"
-                      : "—"}
-                    {health.data?.worker && !health.data.worker.ok && (
-                      <div className="tiny" style={{ color: "var(--amber)" }}>
-                        {health.data.worker.hint}
-                      </div>
-                    )}
-                  </td></tr>
-            </tbody>
-          </table>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button disabled={gcBusy} onClick={() => runGc(true)}>Preview cleanup</button>
-            <button className="danger" disabled={gcBusy || !health.data?.storage?.gc_enabled}
-                    title={health.data && !health.data.storage?.gc_enabled
-                      ? "Enable storage.gc_enabled in the Configuration panel above first"
-                      : undefined}
-                    onClick={() => runGc(false)}>
-              Delete unreferenced artifacts
-            </button>
-          </div>
-          {gcErr && <ErrorBox error={gcErr} what="The cleanup" />}
-          {health.data && !health.data.storage?.gc_enabled && (
-            <p className="tiny muted">
-              Deletion is disabled by <code>storage.gc_enabled: false</code> — flip it in
-              the Configuration panel above and this button unlocks.
-            </p>
-          )}
-          {gcResult && (
-            <p className="tiny muted" role="status" aria-live="polite">
-              {gcResult.dry_run ? "Would delete" : "Deleted"} {gcResult.count} artifacts
-              ({GB(gcResult.bytes)}). Only artifacts referenced by zero records are ever removed.
-            </p>
-          )}
-        </div>
+      {(n > 0 || note || failed) && (
+        <div className="savebar" role="status">
+          {failed && <ErrorBox error={failed} />}
+          {n > 0 ? <>
+            <span className="grow">{Object.keys(errors).length
+              ? "Some values were not accepted. See the notes in red."
+              : `${plural(n, "change")} not saved yet`}</span>
+            <button type="button" className="btn quiet" onClick={() => { setEdits({}); setErrors({}); }}>
+              Discard</button>
+            <button type="submit" className="btn primary" disabled={!!busy}>{busy && <Spinner />}Save</button>
+          </> : note && <span className="done"><Icon name="check" size={16} />{note}</span>}
+        </div>)}
+    </form>
+  );
+}
 
-        <div className="panel">
-          <h3 className="card">Access</h3>
-          <p className="tiny muted">If <code>ui.password</code> is set in config.yaml,
-            enter it here to reach the API from this browser. Saving signs this
-            browser in (a cookie, so imagery and export links work); the password
-            itself is kept in this browser only.</p>
-          <div className="row">
-            <label className="tiny muted">
-              API password
-              <input type="password" value={pw} autoComplete="current-password"
-                     aria-label="API password" style={{ display: "block" }}
-                     onChange={(e) => setPw(e.target.value)} />
-            </label>
-            <button style={{ alignSelf: "flex-end" }}
-                    onClick={async () => {
-                      try { await api.login(pw); } catch { /* cookie is best-effort;
-                             the header alone still authenticates API calls */ }
-                      localStorage.setItem("snitch_password", pw);
-                      location.reload();
-                    }}>
-              Save
-            </button>
-            <button className="tiny muted" style={{ alignSelf: "flex-end", background: "none" }}
-                    onClick={async () => {
-                      try { await api.logout(); } catch { /* already signed out */ }
-                      localStorage.removeItem("snitch_password");
-                      location.reload();
-                    }}>
-              Sign out
-            </button>
-          </div>
-        </div>
+function Part({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
+  return (
+    <section className="panel" aria-label={title}>
+      <h2>{title}</h2>
+      {text && <p className="dim">{text}</p>}
+      {children}
+    </section>
+  );
+}
 
-        <div className="panel" style={{ gridColumn: "1 / -1" }}>
-          <h3 className="card">Recipe registry</h3>
-          <Async state={registry} what="The recipe registry">
-            {({ recipes, detectors }) => (
-              <div style={{ overflowX: "auto" }}>
-                <table>
-                  <thead><tr><th scope="col">Question</th><th scope="col">Method</th>
-                    <th scope="col">What the threshold means</th>
-                    <th scope="col">Reference</th></tr></thead>
-                  <tbody>
-                    {recipes.map((r) => {
-                      const d = detectors.find((x) => x.id === r.detector);
-                      return (
-                        <tr key={r.id}>
-                          <td>{r.plain_question}<div className="tiny muted">{r.id} v{r.version}</div></td>
-                          <td className="tiny mono">{r.detector}
-                            <div className="muted">{r.sensor} · {r.resolution_m} m</div></td>
-                          <td className="tiny">{d?.threshold_semantics}</td>
-                          <td className="tiny">
-                            <a href={r.reference.url} target="_blank" rel="noreferrer"
-                               title={r.reference.citation}>
-                              {r.reference.citation.slice(0, 60)}… ↗
-                            </a>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!recipes.length &&
-                      <tr><td colSpan={4} className="muted">No recipes are registered.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Async>
-        </div>
+const Rows = ({ keys, form }: { keys: string[]; form: Form }) =>
+  <>{keys.filter((k) => form.keys[k]).map((k) => <Row key={k} name={k} form={form} />)}</>;
+
+/** One setting. What kind of control it needs follows from its type. */
+function Row({ name, form }: { name: string; form: Form }) {
+  const s: Setting = form.keys[name], value = form.value(name), removed = form.removed(name);
+  const help = <>{s.help && <Commands text={s.help} />}
+    {s.env && <> Set by the environment variable <code>{s.env}</code>, so it cannot be changed
+      here.</>}
+    {s.secret && s.set && !s.readOnly && <>{" "}
+      <button type="button" className="link" onClick={() => form.set(name, removed ? "" : null)}>
+        {removed ? "Keep it" : "Remove the saved one"}</button></>}</>;
+  if (s.type === "bool")
+    return (
+      <div className="field">
+        <Switch checked={!!value} disabled={s.readOnly} label={s.label}
+                onChange={(on) => form.set(name, on)} />
+        {form.errors[name] && <p className="error">{form.errors[name]}</p>}
+        <p className="help">{help}</p>
+      </div>);
+  const text = Array.isArray(value) ? value.join("\n") : value == null ? "" : String(value);
+  const number = s.type === "int" || s.type === "float";
+  const change = (e: { target: { value: string } }) => form.set(name, e.target.value);
+  return (
+    <Field label={s.label} help={help} error={form.errors[name]}>
+      {(ids) => s.choices.length
+        ? <select {...ids} value={text} disabled={s.readOnly} onChange={change}>
+            {s.choices.map((c) => <option key={c} value={c}>{CHOICE[c] ?? c}</option>)}</select>
+        : s.type === "list"
+        ? <textarea rows={2} {...ids} value={text} disabled={s.readOnly} onChange={change} />
+        : <input {...ids} value={text} disabled={s.readOnly} min={s.minimum ?? undefined}
+                 type={s.secret ? "password" : number ? "number" : "text"}
+                 step={s.type === "float" ? "any" : undefined}
+                 autoComplete={s.secret ? "new-password" : "off"}
+                 placeholder={removed ? "Will be removed when you save"
+                   : s.secret && s.set ? "Saved. Leave empty to keep it" : undefined}
+                 onWheel={(e) => { if (number) e.currentTarget.blur(); }} onChange={change} />}
+    </Field>
+  );
+}
+
+const CHOICE: Record<string, string> = {
+  low: "Low", medium: "Medium", high: "High", never: "Never, always wait for a second image",
+};
+
+function ChannelCard({ id, form, state, onTested }: {
+  id: string; form: Form; state?: Channel; onTested: () => void;
+}) {
+  const prefix = `notifications.${id}.`, key = `${prefix}enabled`;
+  const { busy, error, run } = useAction();
+  const [sent, setSent] = useState(false);
+  const on = !!form.value(key), unsaved = form.changed(prefix);
+  const rest = Object.keys(form.keys).filter((k) => k.startsWith(prefix) && k !== key);
+  const last = state?.last;
+  return (
+    <li className={on ? "on" : ""}>
+      <div className="row between wrap">
+        <Switch checked={on} disabled={form.keys[key].readOnly} onChange={(v) => form.set(key, v)}
+                label={<><strong>{CHANNEL[id]}</strong>
+                  <span className="dim block">{form.keys[key].help}</span></>} />
+        {state?.enabled && last && <Tag tone={last.status === "sent" ? "good" : "bad"}
+          icon={last.status === "sent" ? "check" : "warning"} title={moment(last.at)}>
+          {last.status === "sent" ? "Last sent" : "Last one failed"} {relative(last.at)}</Tag>}
       </div>
+      {on && (
+        <div className="inside">
+          <Rows keys={rest} form={form} />
+          {state?.enabled && last?.status === "failed" && !sent
+            && <ErrorBox error={last.error ?? "The last message could not be sent."} />}
+          <div className="row wrap">
+            <button type="button" className="btn" disabled={!!busy || unsaved || !state?.enabled}
+                    onClick={() => run("test", async () => {
+                      setSent(false);
+                      const got = await api.testChannel(id);
+                      onTested();
+                      if (!got.ok) throw new Error(got.error ?? "It could not be sent.");
+                      setSent(true);
+                    })}>{busy && <Spinner />}Send test message</button>
+            {unsaved || !state?.enabled ? <span className="dim">Save first, then test.</span>
+              : sent && <span className="done" role="status"><Icon name="check" size={16} />
+                  Sent. Check that it arrived.</span>}
+          </div>
+          {error && <ErrorBox error={error} />}
+        </div>)}
+    </li>
+  );
+}
+
+function SignOut() {
+  const session = useApi(api.session, []);
+  const { busy, error, run } = useAction();
+  if (!session.data?.password_set || session.data.local) return null;
+  return (
+    <div className="row"><button type="button" className="btn" disabled={!!busy} onClick={() =>
+      run("out", async () => { await api.logout(); location.href = "/"; })}>Sign out</button>
+      {error && <ErrorBox error={error} />}</div>
+  );
+}
+
+function Sources({ form, health }: { form: Form; health?: Health }) {
+  const [asked, setAsked] = useState<Health["adapters"]>();
+  const { busy, error, run } = useAction();
+  const gee = Object.keys(form.keys).filter((k) => k.startsWith("adapters.gee."));
+  const secrets = Object.values(health?.credentials.cdse ?? {});
+  return (
+    <>
+      {SOURCES.map((id) => {
+        const found = asked?.find((a) => a.adapter === id);
+        return (
+          <div key={id} className="row between wrap source">
+            <div className="grow"><Row name={`adapters.${id}.enabled`} form={form} />
+              {id === "cdse" && secrets.length > 0 && !secrets.every(Boolean) && (
+                <p className="small under-switch">Not set up: it needs the environment variables{" "}
+                  <Commands text={Object.keys(health!.credentials.cdse).map((k) => `\`${k}\``)
+                    .join(" and ")} />.</p>)}
+            </div>
+            {found && <Tag tone={found.ok ? "good" : "bad"} icon={found.ok ? "check" : "warning"}
+                           title={found.error}>{found.ok ? "Answers" : "No answer"}</Tag>}
+          </div>);
+      })}
+      <div className="row"><button type="button" className="btn" disabled={!!busy}
+        onClick={() => run("ask", async () => setAsked((await api.health(true)).adapters))}>
+        {busy && <Spinner />}See whether they answer</button></div>
+      {error && <ErrorBox error={error} />}
+      <Fold title="Google Earth Engine" open={!!form.value("adapters.gee.enabled")}>
+        {health?.gee.configured && (
+          <Facts items={[
+            ["Used this month", `${health.gee.monthly_used.toFixed(1)} of ${health.gee.monthly_budget} EECU-hours`],
+            ["Used today", `${health.gee.daily_used.toFixed(1)} of ${health.gee.daily_cap} EECU-hours`],
+          ]} />)}
+        <Rows keys={gee} form={form} />
+      </Fold>
+    </>
+  );
+}
+
+function Storage({ form, health, reload }: { form: Form; health?: Health; reload: () => void }) {
+  const [found, setFound] = useState<{ count: number; bytes: number }>();
+  const [note, setNote] = useState<string>();
+  const { busy, error, run, clear } = useAction();
+  const allowed = useMemo(() => !!form.keys["storage.gc_enabled"].value, [form.keys]);
+  const w = health?.worker;
+  return (
+    <>
+      {health && (
+        <Facts items={[
+          ["Background worker", w!.ok ? w!.last_seen_at ? `Running, last sign of life ${
+            relative(w!.last_seen_at)}` : "Has not been started yet"
+            : <span className="bad">{w!.hint && <Commands text={w!.hint} />}</span>],
+          ["Pictures and rasters", bytes(health.storage.artifact_bytes)],
+          ["Free on the disk", bytes(health.storage.disk_free_bytes)],
+        ]} />)}
+      <Rows keys={STORAGE} form={form} />
+      <div className="row wrap">
+        <button type="button" className="btn" disabled={!!busy} onClick={() => run("dry", async () => {
+          const got = await api.cleanUp(true);
+          if (got.count) setFound(got); else setNote("There is nothing to clean up.");
+        })}>{busy === "dry" && <Spinner />}Look for files nothing needs</button>
+        {note && <span className="dim" role="status">{note}</span>}
+      </div>
+      {error && !found && <ErrorBox error={error} />}
+      {found && (
+        <Confirm title="Clean up" action={allowed ? "Delete them" : "Close"} danger={allowed}
+                 busy={busy === "clean"} error={error}
+                 onClose={() => { setFound(undefined); clear(); }}
+                 onConfirm={async () => {
+                   if (!allowed) { setFound(undefined); return; }
+                   if (await run("clean", async () => {
+                     const got = await api.cleanUp(false);
+                     setNote(`${plural(got.count, "file")} deleted, ${bytes(got.bytes)} freed.`);
+                   })) { setFound(undefined); reload(); }
+                 }}>
+          <p>{plural(found.count, "file")} of {bytes(found.bytes)} are not used by any site, result
+            or alert.</p>
+          {!allowed && <p>To delete them, switch on “{form.keys["storage.gc_enabled"].label}” first
+            and save.</p>}
+        </Confirm>)}
     </>
   );
 }

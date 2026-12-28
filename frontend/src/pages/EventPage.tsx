@@ -1,0 +1,288 @@
+import { useContext, useMemo, useState } from "react";
+import { Link, Navigate, useParams } from "react-router";
+import { api, download, file } from "../api";
+import { eventName, place, Tags, Verdicts } from "../components/Events";
+import { ChipPicture, chipLabel, colours, Compare } from "../components/Pictures";
+import { About } from "../components/Recipes";
+import {
+  Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Spinner, Switch,
+} from "../components/ui";
+import {
+  area, capital, CHANNEL, coordinates, dates, day, moment, percent, relative, score, SEVERITY,
+  story, tight,
+} from "../format";
+import { useAction, useApi, useRemembered, useTitle, Waiting } from "../hooks";
+import { SiteMap } from "../map";
+import type { AlertDetail, Message, Now } from "../types";
+
+/** One change: what it looks like, where it is, how sure that is, and what became of it. */
+export default function EventPage() {
+  const { uuid = "" } = useParams();
+  const { data: a, error, reload, put } = useApi(() => api.alert(uuid), [uuid], 120);
+  useTitle(a && `${a.event ? eventName(a.event) : "Event"}, ${a.site.name}`);
+  if (!a || a.uuid !== uuid)
+    return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
+  // An event has one page. A link in an older message leads to where it stands today.
+  const latest = a.event && a.event.alert !== uuid ? a.event.alert : a.replaced_by?.alert;
+  if (latest) return <Navigate to={`/alerts/${latest}`} replace />;
+  if (!a.event) return <Alone a={a} />;
+  return <Inside key={uuid} a={a} e={a.event} onChange={put} />;
+}
+
+type Event = NonNullable<AlertDetail["event"]>;
+
+function Inside({ a, e, onChange }: { a: AlertDetail; e: Event; onChange: (a: AlertDetail) => void }) {
+  const { busy, error, run } = useAction();
+  const { recount } = useContext(Waiting);
+  const save = (what: string, body: Parameters<typeof api.annotate>[1]) =>
+    run(what, async () => { onChange(await api.annotate(a.uuid, body)); recount(); });
+  const [writing, setWriting] = useState(false);
+  // The explanation usually says them already.
+  const caveats = e.caveats.filter((c) => !a.explanation_text.includes(c.text));
+  return (
+    <article className="eventpage">
+      <Back to={`/projects/${a.site.uuid}`}>{a.site.name}</Back>
+      <header>
+        <h1>{eventName(e)}</h1>
+        <p className="lead">{[place(e, false), story(e)].filter(Boolean).join(". ")}.</p>
+        <Tags e={e} />
+      </header>
+      {a.replaced_by && (
+        <Notice tone="warn" title="This change is no longer found">
+          <p>The image was scored again with other settings, and nothing was reported on this
+            ground any more. <Link to={`/runs/${a.replaced_by.run}`}>See the new result</Link></p>
+        </Notice>)}
+      <section className="decide" aria-label="Your verdict">
+        <div className="row wrap">
+          <h2>Is this a real change?</h2>
+          <Verdicts value={e.user_status} what="this event"
+                    onChange={(user_status) => save("verdict", { user_status })} />
+          <span className="dim small grow" role="status">{busy === "verdict" ? "Saving…"
+            : e.user_status !== "new" && e.decided_at ? `Decided ${relative(e.decided_at)}` : ""}</span>
+          {!e.user_note && !writing && (
+            <button type="button" className="btn quiet" onClick={() => setWriting(true)}>
+              <Icon name="note" size={16} />Add a note</button>)}
+          <NextEvent uuid={a.uuid} />
+        </div>
+        {writing
+          ? <NoteForm note={e.user_note ?? ""} busy={busy === "note"} onClose={() => setWriting(false)}
+                      onSave={(user_note) => save("note", { user_note })} />
+          : e.user_note && (
+            <p className="note"><Icon name="note" size={16} />
+              <span className="grow">{e.user_note}</span>
+              <button type="button" className="btn quiet small" onClick={() => setWriting(true)}>Edit</button></p>)}
+        {error && <ErrorBox error={error} />}
+      </section>
+      <div className="split">
+        <div>
+          <Look e={e} />
+          <p className="explain">{dates(a.explanation_text)}</p>
+          {a.explanation_llm && (
+            <Notice icon="info" title="A vision model describes it like this (unverified)">
+              <p>{a.explanation_llm}</p></Notice>)}
+          {caveats.length > 0 && (
+            <section>
+              <h2>Keep in mind</h2>
+              <ul className="plainlist">{caveats.map((c) =>
+                <li key={c.code}><strong>{c.label}.</strong> {c.text}</li>)}</ul>
+            </section>)}
+        </div>
+        <aside>
+          <Where a={a} e={e} />
+          <Numbers e={e} />
+        </aside>
+      </div>
+      <Story e={e} />
+      <Details a={a} e={e} />
+    </article>
+  );
+}
+
+function NextEvent({ uuid }: { uuid: string }) {
+  const { data } = useApi(() => api.events({ review: "waiting", limit: 100 }), [uuid]);
+  if (!data) return null;
+  const at = data.items.findIndex((e) => e.alert === uuid);
+  const others = data.items.filter((e) => e.alert !== uuid);
+  const next = data.items[at + 1] ?? others[0];
+  if (!next || next.alert === uuid) return null;
+  const left = data.total - (at >= 0 ? 1 : 0);
+  return (
+    <Link className="btn" to={`/alerts/${next.alert}`}>Next to review ({left})
+      <Icon name="right" size={16} /></Link>
+  );
+}
+
+function NoteForm({ note, busy, onSave, onClose }: {
+  note: string; busy: boolean; onSave: (note: string) => Promise<boolean>; onClose: () => void;
+}) {
+  const [text, setText] = useState(note);
+  return (
+    <form className="noteform" onSubmit={async (e) => {
+      e.preventDefault();
+      if (text === note || await onSave(text)) onClose();
+    }}>
+      <textarea autoFocus rows={3} maxLength={5000} aria-label="Note" value={text}
+                placeholder="What do you know about this place?"
+                onChange={(e) => setText(e.target.value)} />
+      <div className="row">
+        <button type="submit" className="btn primary" disabled={busy}>{busy && <Spinner />}Save note</button>
+        <button type="button" className="btn quiet" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function Look({ e }: { e: Event }) {
+  const { before, after, outlined } = e.pictures;
+  const [marked, setMarked] = useRemembered("outline", "yes");
+  const now = (marked === "yes" ? outlined : after) ?? outlined ?? after;
+  const what = now?.about ? colours(now.about) : null;
+  if (!now) return <ChipPicture chip={null} alt="" />;
+  return (
+    <figure className="look">
+      {before
+        ? <Compare before={file(before.id)} after={file(now.id)} alt={eventName(e)}
+                   ratio={now.size ? now.size[0] / now.size[1] : undefined}
+                   labels={[chipLabel("Before", before), chipLabel("After", now)]} />
+        : <ChipPicture chip={now} alt={`${eventName(e)}, ${chipLabel("after", now)}`} />}
+      <figcaption>
+        <Switch checked={marked === "yes"} label="Outline the change"
+                onChange={(on) => setMarked(on ? "yes" : "no")} />
+        <span className="dim small">
+          {!before && "There is no clear picture from before. "}
+          {what && <span title={what.scale}>{capital(what.plain)}.</span>}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function Where({ a, e }: { a: AlertDetail; e: Event }) {
+  const outlines = useMemo(() => [{ id: a.uuid, geometry: a.geometry, at: e.location,
+                                    label: capital(tight(e.headline)) }], [a.uuid]);
+  const at = e.location;
+  const point = at && `${at.lat.toFixed(5)},${at.lon.toFixed(5)}`;
+  return (
+    <section>
+      <SiteMap aoi={a.site.aoi} outlines={outlines} label="Where the change is" />
+      {at && (
+        <p className="row wrap small links">
+          <span className="mono">{coordinates(at)}</span>
+          <CopyButton text={coordinates(at)} label="Copy the coordinates" />
+          <a href={`https://www.openstreetmap.org/?mlat=${at.lat.toFixed(5)}&mlon=${
+               at.lon.toFixed(5)}#map=15/${at.lat.toFixed(5)}/${at.lon.toFixed(5)}`}
+             target="_blank" rel="noopener noreferrer">OpenStreetMap<Icon name="external" size={13} /></a>
+          <a href={`https://www.google.com/maps/@?api=1&map_action=map&center=${
+               encodeURIComponent(point!)}&zoom=16&basemap=satellite`}
+             target="_blank" rel="noopener noreferrer">Google Maps<Icon name="external" size={13} /></a>
+        </p>)}
+    </section>
+  );
+}
+
+const LATEST: Record<Now, string> = {
+  seen: "The change is there", faint: "The change is fading",
+  hidden: "This ground was hidden, under cloud for instance", gone: "The change is not visible",
+};
+
+function Numbers({ e }: { e: Event }) {
+  return (
+    <Facts items={[
+      ["Happened", e.not_yet
+        ? <>Between <Link to={`/runs/${e.not_yet.run}`}>{day(e.not_yet.t)}</Link>, when a clear image
+            did not show it, and {day(e.opened_at)}</>
+        : `Before ${day(e.opened_at)}, when it was first seen`],
+      ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}`],
+      ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
+        && <span className="dim">, {area(e.largest_area_m2)} at its largest</span>}</>],
+      [SEVERITY[e.severity], e.severity_basis],
+      ["Certainty", e.confidence === "confirmed" ? "Confirmed: enough clear images show it"
+        : "Seen once. A second image has to confirm it"],
+      ["State", e.state === "closed" ? `Ended on ${day(e.closed_at)}` : "Going on"],
+    ]} />
+  );
+}
+
+const SAW: Record<Now, string> = {
+  seen: "Change visible", faint: "Fading", hidden: "Ground hidden", gone: "Not visible",
+};
+
+function told(messages: Message[]): string | null {
+  if (!messages.length) return null;
+  const name = (m: Message) => CHANNEL[m.channel] ?? m.channel;
+  const sent = messages.filter((m) => m.status === "sent").map(name);
+  const failed = messages.filter((m) => m.status === "failed");
+  const skipped = messages.filter((m) => m.status === "skipped" && m.reason);
+  return [sent.length && `Sent by ${[...new Set(sent)].join(", ")}`,
+          ...failed.map((m) => `${name(m)} failed: ${m.error}`),
+          !sent.length && !failed.length && skipped.length && `Not sent: ${skipped[0].reason}`,
+  ].filter(Boolean).join(". ");
+}
+
+/** Every image since it began, and every time there was news. */
+function Story({ e }: { e: Event }) {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => {
+    const alerts = new Map(e.alerts.map((a) => [a.sensed_at, a]));
+    const out = e.sightings.map((s) => ({ ...s, alert: alerts.get(s.t) }));
+    const seen = new Set(e.sightings.map((s) => s.t));
+    for (const a of e.alerts)
+      if (!seen.has(a.sensed_at))
+        out.push({ t: a.sensed_at, state: "seen", area: a.area_m2, run: "", alert: a });
+    return out.sort((x, y) => y.t.localeCompare(x.t));
+  }, [e]);
+  const few = 8, shown = all ? rows : rows.filter((r, i) => i < few || r.alert);
+  return (
+    <section>
+      <h2>How it went</h2>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Image</th><th>What it showed</th><th className="num">Size</th><th>News</th></tr></thead>
+          <tbody>{shown.map((r) => (
+            <tr key={r.t} className={r.alert ? "news" : ""}>
+              <td>{r.run ? <Link to={`/runs/${r.run}`}>{day(r.t)}</Link> : day(r.t)}</td>
+              <td>{SAW[r.state]}</td>
+              <td className="num">{r.area ? area(r.area) : ""}</td>
+              <td>{r.alert && <><strong>{capital(tight(r.alert.headline))}</strong>
+                {told(r.alert.messages) && <span className="small dim block">{told(r.alert.messages)}
+                  </span>}</>}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      {shown.length < rows.length && <button type="button" className="btn quiet" onClick={() => setAll(true)}>
+        Show all {rows.length} images</button>}
+    </section>
+  );
+}
+
+function Details({ a, e }: { a: AlertDetail; e: Event }) {
+  const r = a.run;
+  return (
+    <Fold title="Method, numbers and files">
+      <Facts items={[
+        ["Strength", `${score(a.score, e.method.polarity)} (reported ${
+          e.method.polarity === "lower_is_more_change" ? "below" : "above"} ${
+          score(a.threshold, e.method.polarity)})`],
+        ["Share of the site", percent(a.changed_fraction)],
+        ["Detector", `${r.detector_id} ${r.detector_version}`],
+        ["Worked out", `${moment(r.finished_at)}, ${r.compute_backend === "local"
+          ? "on this installation" : `on ${r.compute_backend}`}`],
+        ["Image", <Link to={`/runs/${r.uuid}`}>{r.scene_id}</Link>],
+        ["Everything about it", <a href={download.alert(a.uuid)} download>
+          <Icon name="download" size={15} /> Pictures, outline, numbers and settings (ZIP)</a>],
+      ]} />
+      {a.recipe && <About recipe={a.recipe} />}
+    </Fold>
+  );
+}
+
+/** From the first versions, which did not tie alerts together to events. */
+function Alone({ a }: { a: AlertDetail }) {
+  return (
+    <article className="eventpage">
+      <Back to={`/projects/${a.site.uuid}`}>{a.site.name}</Back>
+      <h1>Change on {day(a.sensed_at)}</h1>
+      <p className="explain">{dates(a.explanation_text)}</p>
+      <p><Link className="btn" to={`/runs/${a.run.uuid}`}>See the image</Link></p>
+    </article>
+  );
+}

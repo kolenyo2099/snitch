@@ -71,8 +71,8 @@ DIAGNOSTICS = {
                                "and cirrus, but misses thin haze and small clouds more often "
                                "than the layers this method prefers."),
     "METHOD_UPDATED": ("info", "Method improved",
-                       "Nothing to do. Re-score the history in the settings of this site if "
-                       "you want to compare old dates with new ones."),
+                       "Nothing to do. To compare old dates with new ones, use \"Score past "
+                       "images again\" in the settings of this site."),
     "SLOW_BACKTEST": ("info", "Looking back takes long here",
                       "Let it finish. New images go first in the meantime."),
 }

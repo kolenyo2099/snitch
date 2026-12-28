@@ -1,123 +1,365 @@
+/** What the API sends. The words are the ones used on screen: a site is a place, a method
+ *  is what to watch it for, an event is one change on one piece of ground, and an alert is
+ *  one moment at which there was news about it. */
+
+export type Point = [number, number];
+export type Shape =
+  | { type: "Polygon"; coordinates: Point[][] }
+  | { type: "MultiPolygon"; coordinates: Point[][][] };
+
+export type Level = "watching" | "learning" | "attention" | "blind" | "paused" | "setup";
 export type Severity = "low" | "medium" | "high";
-export type Confidence = "provisional" | "confirmed";
-export type UserStatus = "new" | "acknowledged" | "true" | "false" | "unclear";
+export type Verdict = "new" | "true" | "false" | "unclear" | "acknowledged";
+export type Polarity = "higher_is_more_change" | "lower_is_more_change";
+export type Named = { uuid: string; name: string };
 
-export interface Project {
-  id: number; uuid: string; name: string; description: string | null;
-  aoi_geojson: any; aoi_area_km2: number; analysis_crs: string;
-  recipe_id: string; recipe_version: string; params: Record<string, any>;
-  adapter_preference: string[]; s1_relative_orbit: number | null;
-  s1_pass_direction: string | null; schedule_cron: string;
-  status: "draft" | "calibrating" | "active" | "paused" | "failed" | "deleted";
-  baseline_start: string | null; baseline_end: string | null;
-  baseline_artifact_id: number | null; next_poll?: string | null;
-  /** Every methodology this project runs over the AOI. The fields above mirror the
-   *  first one, so single-methodology callers need no change. */
-  methodologies?: Methodology[];
+export interface Problem {
+  code: string;
+  title: string;
+  message: string;
+  remedy: string | null;
+  severity: "info" | "warning" | "error";
+  /** A change could go unnoticed because of it. */
+  blocking: boolean;
+  since: string;
+  last_seen_at: string;
+  n: number;
+  ids: number[];
+  site: Named | null;
 }
 
-export interface Methodology {
-  id: number; project_id: number; recipe_id: string; recipe_version: string;
-  params: Record<string, any>;
-  baseline_start: string | null; baseline_end: string | null;
-  baseline_artifact_id: number | null; status: string;
-  created_at: string; updated_at: string;
+export interface Work {
+  kind: "poll" | "run" | "baseline" | "backtest" | "reanalyse" | string;
+  running: boolean;
+  since: string;
+  done: number | null;
+  total: number | null;
+  note: string | null;
+  error: string | null;
+  methodology_id: number | null;
 }
 
-export interface Observation {
-  id: number; scene_id: string; platform: string; collection: string;
-  adapter: string; sensed_at: string; valid_fraction: number;
-  cloud_fraction: number | null; mask_summary: Record<string, number | null>;
-  status: "usable" | "rejected" | "partial"; rejection_reason: string | null;
-  source_uri: string; relative_orbit: number | null; pass_direction: string | null;
+export type Values = Record<string, unknown>;
+
+export interface Method {
+  id: number;
+  recipe_id: string;
+  recipe_version: string;
+  name: string;
+  question: string | null;
+  sensor: "S1" | "S2" | null;
+  units: string | null;
+  polarity: Polarity | null;
+  semantics: string | null;
+  threshold: number | null;
+  params: Values;
+  state: "off" | "failed" | "watching" | "learning";
+  error: string | null;
+  baseline: { from: string; to: string } | null;
+  needs_baseline: boolean;
+  /** Only in the overview. */
+  recent?: { t: string; alert: boolean; area: number }[];
 }
 
-export interface RunSummary {
-  score_p50: number | null; score_p90: number | null; score_p95: number | null;
-  score_p99: number | null; score_max: number | null;
-  /** Polarity-correct extreme, and which way the score runs. A p-value detector is
-   *  worst at its minimum, so nothing should rank runs by score_max alone. */
-  score_headline?: number | null; polarity?: string;
-  valid_pixels: number; valid_fraction: number; changed_pixels: number;
-  changed_area_m2: number; changed_fraction?: number | null;
-  n_components: number; largest_component_m2: number;
-  sensed_at?: string | null;
-  direction: Record<string, number> | null; aux: Record<string, any>;
-  notes: string[]; threshold: number; units: string;
-  mask_summary: Record<string, number | null>;
-  no_alert_reason: string | null; no_alert_reason_text: string | null;
+export interface Site {
+  uuid: string;
+  name: string;
+  description: string | null;
+  status: "active" | "paused" | "draft" | "calibrating";
+  area_km2: number;
+  aoi: Shape;
+  center: Point;
+  schedule_cron: string;
+  state: { level: Level; title: string; text: string | null };
+  last_seen_at: string | null;
+  last_checked_at: string | null;
+  next_check_at: string | null;
+  picture: number | null;
+  open_events: number;
+  to_review: number;
+  methods: Method[];
+  problems: Problem[];
+  work: Work | null;
+}
+
+/** One site on its own page: the same, and what can be changed about it. */
+export interface SiteDetail extends Site {
+  created_at: string;
+  gee_enabled: boolean;
+  s1_relative_orbit: number | null;
+  s1_pass_direction: "ASCENDING" | "DESCENDING" | null;
+}
+
+export type Now = "seen" | "faint" | "hidden" | "gone";
+export interface Caveat { code: string; label: string; text: string }
+
+/** A picture of a change and its surroundings, with a caption drawn below it. Older ones do
+ *  not say when they were taken or how large the picture above the caption is. */
+export interface Chip {
+  id: number; taken: string | null; about: string | null; size: [number, number] | null;
+}
+
+export interface SiteEvent {
+  id: number;
+  state: "open" | "closed";
+  opened_at: string;
+  closed_at: string | null;
+  last_seen_at: string;
+  /** What the latest image showed on this ground. */
+  now: Now;
+  now_at: string;
+  user_status: Verdict;
+  user_note: string | null;
+  decided_at: string | null;
+  confidence: "confirmed" | "provisional";
+  severity: Severity;
+  severity_basis: string | null;
+  headline: string;
+  area_m2: number;
+  new_area_m2: number | null;
+  largest_area_m2: number | null;
+  /** The newest alert, which is also the address of the event. */
+  alert: string;
+  sensed_at: string;
+  reason: string;
+  n_alerts: number;
+  caveats: Caveat[];
+  pictures: { before: Chip | null; after: Chip | null; outlined: Chip | null };
+  location: { lon: number; lat: number } | null;
+  part: string | null;
+  site: Named;
+  method: {
+    id: number; recipe_id: string | null; name: string;
+    units: string | null; polarity: Polarity | null;
+  };
+  geometry?: Shape;
+}
+
+export interface Message {
+  channel: string; status: "sent" | "failed" | "skipped"; reason: string | null;
+  error: string | null; at: string;
+}
+export interface EventAlert {
+  uuid: string; sensed_at: string; raised_at: string; headline: string; reason: string;
+  confidence: "confirmed" | "provisional"; severity: Severity; area_m2: number;
+  new_area_m2: number | null; messages: Message[];
+}
+export interface Sighting { t: string; state: Now; area: number | null; run: string }
+
+export interface AlertDetail {
+  uuid: string;
+  sensed_at: string;
+  raised_at: string;
+  score: number;
+  threshold: number;
+  changed_area_m2: number;
+  changed_fraction: number;
+  geometry: Shape;
+  direction: Record<string, number> | null;
+  explanation_text: string;
+  explanation_llm: string | null;
+  run: Run;
+  recipe: Recipe | null;
+  site: Named & { status: string; aoi: Shape };
+  event: (SiteEvent & {
+    alerts: EventAlert[];
+    sightings: Sighting[];
+    /** The last clear look at this ground without the change. */
+    not_yet: { t: string; run: string } | null;
+  }) | null;
+  replaced_by: { run: string; alert: string | null } | null;
+}
+
+export interface Summary {
+  changed_area_m2?: number;
+  new_area_m2?: number;
+  score_patch?: number;
+  score_new?: number;
+  threshold?: number;
+  valid_fraction?: number;
+  n_components?: number;
+  largest_component_m2?: number;
+  direction?: Record<string, number> | null;
+  units?: string;
+  polarity?: Polarity;
+  notes?: string[];
+  aux?: { mask_layers?: Record<string, number> } & Record<string, unknown>;
+  mask_summary?: Record<string, number>;
+  no_alert_reason?: string | null;
+  no_alert_reason_text?: string | null;
 }
 
 export interface Run {
-  id: number; uuid: string; kind: string; detector_id: string;
-  methodology_id: number | null;
-  detector_version: string; params: Record<string, any>;
-  target_observation_id: number | null; started_at: string;
-  finished_at: string | null; status: "ok" | "skipped" | "failed";
-  skip_reason: string | null; error?: any; score_raster_id: number | null;
-  mask_raster_id: number | null; summary: RunSummary | null;
-  supersedes_run_id: number | null; compute_backend: "local" | "gee";
-  observations?: Observation[];
-  project_uuid?: string; project_name?: string;
-  /** The alert this run raised, if any — run→alert is a graph edge, not a one-way street. */
-  alert?: { uuid: string; severity: Severity; confidence: Confidence;
-            sensed_at: string; raised_at: string; user_status: UserStatus;
-            score: number; threshold: number } | null;
-  supersedes_uuid?: string | null;
+  uuid: string;
+  kind: "forward" | "backtest" | "reanalysis";
+  status: "ok" | "skipped" | "failed";
+  detector_id: string;
+  detector_version: string;
+  compute_backend: string;
+  params: Values;
+  summary: Summary | null;
+  error: { error: string; traceback?: string } | null;
+  mask_raster_id: number | null;
+  score_raster_id: number | null;
+  sensed_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  scene_id: string | null;
 }
 
-export interface Alert {
-  id: number; uuid: string; project_id: number; run_id: number;
-  methodology_id: number | null;
-  incident_id: number | null; raised_at: string; sensed_at: string;
-  severity: Severity; confidence: Confidence; score: number; threshold: number;
-  changed_area_m2: number; changed_fraction: number; n_components: number;
-  largest_component_m2: number; geometry: any; direction: Record<string, number> | null;
-  explanation_text: string; explanation_llm: string | null;
-  before_chip_id: number | null; after_chip_id: number | null;
-  overlay_chip_id: number | null; caveats: string[];
-  user_status: UserStatus; user_note: string | null;
-  project_name?: string; project_uuid?: string; run?: Run; recipe?: Recipe;
-  _type?: "alert";
+export type Corners = [Point, Point, Point, Point];
+export interface Picture { id: number; corners: Corners; about: string }
+
+export interface RunDetail extends Run {
+  site: Named & { aoi: Shape };
+  recipe: Recipe | null;
+  alerts: {
+    uuid: string; severity: Severity; confidence: string; reason: string;
+    changed_area_m2: number; new_area_m2: number | null; user_status: Verdict;
+    incident_id: number | null; geometry: Shape;
+  }[];
+  replaced_by: string | null;
+  image: {
+    scene_id: string; platform: string | null; adapter: string | null; status: string;
+    valid_fraction: number | null; rejection_reason: string | null; picture: Picture | null;
+  } | null;
+  /** Where each mask took ground away, as rasters to lay on the map. */
+  masks: { id: number; label: string }[];
+  /** What kept ground from being judged, and how much of the site that was. */
+  hidden: { label: string; share: number }[];
+  learned_from: { n: number; first: string; last: string } | null;
+  previous: { uuid: string; sensed_at: string } | null;
+  next: { uuid: string; sensed_at: string } | null;
 }
 
-export interface Incident {
-  id: number; uuid: string; opened_at: string; closed_at: string | null;
-  state: "open" | "cooling" | "closed"; peak_score: number;
-  cumulative_area_m2: number; title: string;
+/** What one method made of one image. */
+export interface Result {
+  run: string;
+  t: string;
+  status: "ok" | "skipped" | "failed";
+  kind: Run["kind"];
+  satellite: string | null;
+  visible: number | null;
+  area: number | null;
+  new_area: number | null;
+  score: number | null;
+  score_new: number | null;
+  threshold: number | null;
+  reason: string | null;
+  reason_text: string | null;
+  picture: number | null;
+  alert: string | null;
+  alerts: string[];
 }
 
-export interface Diagnostic {
-  id: number; project_id: number | null; code: string;
-  severity: "info" | "warning" | "error"; message: string;
-  detail: any; occurred_at: string; resolved_at: string | null;
-  acknowledged: number; _type?: "diagnostic";
-  project_name?: string; project_uuid?: string;
+export interface SatelliteImage {
+  scene_id: string;
+  t: string;
+  satellite: string | null;
+  source: string | null;
+  visible: number | null;
+  status: "usable" | "partial" | "rejected" | "failed";
+  reason: string | null;
+  picture: Picture | null;
+  results: (Result & { method: number })[];
+}
+
+export interface Page<T> { items: T[]; next_cursor: string | null }
+
+export interface Overview {
+  at: string;
+  sites: Site[];
+  problems: Problem[];
+  review: SiteEvent[];
+  to_review: number;
+  /** Changes that only one image showed so far. */
+  early: number;
+  channels: string[];
+}
+
+export interface RecipeSetting {
+  key: string;
+  label: string;
+  kind: "number" | "integer" | "date" | "choice" | "list" | "boolean" | string;
+  unit: string;
+  help: string;
+  least: number | null;
+  most: number | null;
+  choices: string[];
+  everyday: boolean;
+  default: unknown;
+  origin: "literature" | "statistical" | "heuristic" | null;
+  /** Changing it means learning again what is normal. */
+  relearn: boolean;
 }
 
 export interface Recipe {
-  id: string; version: string; display_name: string; plain_question: string;
-  sensor: "S1" | "S2"; secondary_sensor?: "S1" | "S2"; detector: string;
-  resolution_m: number; bands: string[]; radar_bands?: string[];
-  indices?: string[]; mask_chain: string[]; min_valid_fraction?: number;
-  baseline?: { strategy: string; min_years: number; min_observations: number };
-  defaults: Record<string, any>;
-  default_provenance: Record<string, "literature" | "statistical" | "heuristic">;
-  reference: { citation: string; url: string; note?: string };
+  id: string;
+  version: string;
+  display_name: string;
+  plain_question: string;
+  sensor: "S1" | "S2";
+  secondary_sensor?: "S1";
+  resolution_m: number;
+  defaults: Values;
   limitations: string[];
+  reference: { citation?: string; url: string; note?: string } & Record<string, unknown>;
+  settings: RecipeSetting[];
+  units: string;
+  polarity: Polarity;
+  semantics: string;
+  needs_baseline: boolean;
+  needs_orbit: boolean;
+  /** Something this method cannot do without and this installation does not have. */
+  missing: string | null;
 }
 
-export interface DetectorSpec {
-  id: string; version: string; display_name: string; sensor: string;
-  required_bands: string[]; needs_baseline: boolean;
-  min_baseline_observations: number; score_units: string;
-  score_polarity: string; default_threshold: number;
-  threshold_semantics: string; reference: { citation: string; url: string };
-  param_schema: Record<string, any>;
+export interface Orbit {
+  relative_orbit: number;
+  pass_direction: "ASCENDING" | "DESCENDING";
+  images_per_90_days: number;
+  covers: number;
+}
+export interface Supply {
+  errors: Record<string, string>;
+  optical: { source: string; images_per_year: number; clear_per_year: number } | null;
+  radar: { source: string; orbits: Orbit[] } | null;
+}
+export interface AreaPreview {
+  aoi: Shape; area_km2: number; limit_km2: number; too_large: boolean; slow: boolean;
 }
 
-export interface ProjectHealth {
-  last_usable_observation: string | null; days_since: number | null;
-  diagnostics: Record<string, number>; next_poll: string | null;
-  status: string; adapter_preference: string[];
+export interface Setting {
+  value: unknown;
+  /** For secrets, which are never sent: whether there is one. */
+  set: boolean | null;
+  default: unknown;
+  type: "str" | "int" | "float" | "bool" | "list" | string;
+  label: string;
+  help: string;
+  secret: boolean;
+  choices: string[];
+  minimum: number | null;
+  env: string | null;
+  restart: boolean;
+  readOnly: boolean;
+}
+export type Settings = Record<string, Setting>;
+
+export interface Channel {
+  id: string;
+  enabled: boolean;
+  last: { status: "sent" | "failed"; error: string | null; at: string } | null;
+}
+
+export interface Health {
+  worker: { ok: boolean; last_seen_at: string | null; hint: string | null };
+  problems: Problem[];
+  adapters: { adapter: string; ok: boolean; status?: number; error?: string }[] | null;
+  credentials: Record<string, Record<string, boolean>>;
+  gee: {
+    configured: boolean; monthly_budget: number; monthly_used: number;
+    daily_cap: number; daily_used: number;
+  };
+  storage: { artifact_bytes: number; disk_free_bytes: number; gc_enabled: boolean };
 }

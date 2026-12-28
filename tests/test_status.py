@@ -111,13 +111,32 @@ def test_a_job_that_waits_for_the_night_is_not_work_in_progress(client, records)
 def test_what_needs_a_decision_comes_first_however_old(client, records):
     site = records.site()
     records.alert(site, "2025-04-01", area=400_000, severity="high")
-    records.alert(site, "2025-05-20", area=2_500, severity="low", confidence="provisional")
+    records.alert(site, "2025-05-20", area=2_500, severity="low")
     records.alert(site, "2025-05-10", area=8_000, severity="medium")
     o = look(client)
     assert [e["sensed_at"][:10] for e in o["review"]] == [
         "2025-04-01", "2025-05-10", "2025-05-20"]
-    assert [e["pressing"] for e in o["review"]] == [True, True, False]
-    assert (o["to_review"], o["pressing"]) == (3, 2)
+    assert o["to_review"] == o["sites"][0]["to_review"] == 3
+
+
+def test_a_small_change_seen_once_is_counted_apart(client, records, monkeypatch):
+    """Half of them are gone on the next image. The rule is the one that decides whether a
+    message is sent, so the list and the messages never tell different stories."""
+    from snitch import config
+    site = records.site()
+    small = records.alert(site, "2025-05-20", severity="low", confidence="provisional")
+    large = records.alert(site, "2025-05-21", severity="medium", confidence="provisional")
+
+    def listed(review):
+        return [e["alert"] for e in client.get(
+            f"{V1}/events", params={"review": review}).json()["items"]]
+    assert (listed("waiting"), listed("early")) == ([large], [small])
+    o = look(client)
+    assert (o["to_review"], o["early"]) == (1, 1)
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda key, *a: (
+        "never" if key == "alerts.notify_first_sighting" else real(key, *a)))
+    assert (listed("waiting"), sorted(listed("early"))) == ([], sorted([small, large]))
 
 
 def test_a_speck_that_came_and_went_asks_nobody_for_a_decision(client, records):
@@ -126,7 +145,8 @@ def test_a_speck_that_came_and_went_asks_nobody_for_a_decision(client, records):
                           confidence="provisional", severity="low")
     flood = records.alert(site, "2025-05-11", records.event(site, "2025-05-11", "closed"))
     o = look(client)
-    assert [e["alert"] for e in o["review"]] == [flood] and o["to_review"] == 1
+    assert [e["alert"] for e in o["review"]] == [flood]
+    assert (o["to_review"], o["early"]) == (1, 0)
     assert {e["alert"] for e in client.get(f"{V1}/events").json()["items"]} == {speck, flood}
 
 

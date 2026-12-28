@@ -270,10 +270,12 @@ def images(con, project_id: int, *, show: str | None = None, limit: int = 60,
 
 # --- events ----------------------------------------------------------------
 
-def _pressing(confidence: str, severity: str) -> bool:
-    """Worth attention now, by the same rule that decides about messages: a small change
-    that was seen once waits until it is seen again."""
-    return confidence == "confirmed" or alerting.tell_at_first_sight(severity)
+def _firm() -> str:
+    """Condition: worth a person's time now. The same rule decides about messages: a small
+    change that a single image showed waits for the next one, and often is gone by then."""
+    at_once = [f"'{s}'" for s in alerting.LEVELS if alerting.tell_at_first_sight(s)]
+    return ("(l.confidence='confirmed' OR (i.state='open' AND l.severity IN"
+            f" ({','.join(at_once)})))")
 
 
 def _pictures(con, alert) -> dict:
@@ -327,7 +329,6 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
         "decided_at": incident["decided_at"],
         "confidence": a["confidence"], "severity": a["severity"],
         "severity_basis": a["severity_basis"],
-        "pressing": _pressing(a["confidence"], a["severity"]),
         "headline": notify.headline(a), "area_m2": a["changed_area_m2"],
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
@@ -357,8 +358,8 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
            confidence: str | None = None, since: str | None = None, until: str | None = None,
            limit: int = 50, cursor: str | None = None, geometry: bool = False) -> dict:
     """Events, the latest news first. One event is one entry, however many alerts it led
-    to. ``review`` is a verdict, "decided" for any of them, or "waiting" for what somebody
-    should look at: nothing said yet, and it was not just a speck that is gone again."""
+    to. ``review`` is a verdict, "decided" for any of them, "waiting" for what somebody
+    should look at, or "early" for what only one image showed so far."""
     sql = (f" FROM ({_LATEST}) l JOIN incident i ON i.id=l.incident_id"
            " JOIN project p ON p.id=i.project_id"
            " LEFT JOIN project_methodology m ON m.id=i.methodology_id"
@@ -375,8 +376,9 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     if review == "decided":
         sql += " AND i.user_status!='new'"
     elif review == "waiting":
-        sql += (" AND i.user_status='new'"
-                " AND (i.state='open' OR l.confidence='confirmed')")
+        sql += f" AND i.user_status='new' AND {_firm()}"
+    elif review == "early":
+        sql += f" AND i.user_status='new' AND i.state='open' AND NOT {_firm()}"
     else:
         only("i.user_status=?", review)
     only("i.state=?", state)
@@ -481,11 +483,11 @@ def overview(con) -> dict:
     items = waiting["items"]
     # What needs a decision first: the worst, then the largest. A list by date alone puts
     # whatever speck was seen last above the clearing found a week ago.
-    items.sort(key=lambda e: (not e["pressing"], -alerting.LEVELS.get(e["severity"], 0),
+    items.sort(key=lambda e: (-alerting.LEVELS.get(e["severity"], 0),
                               -(e["area_m2"] or 0)))
     return {"at": db.now(), "sites": sites, "problems": wrong,
             "review": items, "to_review": waiting["total"],
-            "pressing": sum(e["pressing"] for e in items),
+            "early": events(con, review="early", limit=0)["total"],
             "channels": list(notify.enabled())}
 
 

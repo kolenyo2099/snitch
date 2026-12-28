@@ -236,8 +236,9 @@ def events(c=Depends(con), site: str | None = None, method: str | None = None,
            severity: str | None = None, confidence: str | None = None,
            since: str | None = None, until: str | None = None, geometry: bool = False,
            limit: int = 50, cursor: str | None = None):
-    """One entry per event, newest first. ``review`` is waiting, new, true, false, unclear,
-    acknowledged or decided; ``state`` is open or closed; ``since`` and ``until`` are days."""
+    """One entry per event, newest first. ``review`` is waiting (for a verdict), early (one
+    image shows it so far), new, true, false, unclear, acknowledged or decided; ``state`` is
+    open or closed; ``since`` and ``until`` are days."""
     if cursor and not cursor.rpartition("|")[2].isdigit():
         raise HTTPException(400, "That is not a cursor this list handed out.")
     return status.events(

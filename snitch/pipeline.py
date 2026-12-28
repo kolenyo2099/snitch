@@ -402,9 +402,18 @@ class Look:
     picture: dict | None = None     #: the whole site, if this image needs one stored
 
 
+def _load(project, recipe, adapter, scene, bands) -> dict:
+    """Bands of one image on this site's grid. Whatever is to be laid over each other has to
+    be read here: a method that averages over its surroundings needs a margin around the
+    site, and an image read without that margin does not fit."""
+    return adapters.load_scene(
+        adapter, scene, json.loads(project["aoi_geojson"]), list(dict.fromkeys(bands)),
+        resolution=recipe.get("resolution_m"), target_crs=project["analysis_crs"],
+        buffer_px=getattr(DETECTORS[recipe["detector"]].spec, "kernel_radius_px", 0))
+
+
 def _read(project, recipe, adapter, scene) -> Look:
     """Read one scene. Touches no database, so several can run side by side."""
-    det = DETECTORS[recipe["detector"]]
     bands = list(recipe["bands"])
     assets = scene.item.get("assets", {})
     for optional in ("cs", "cloud_probability", "SCL"):
@@ -417,10 +426,7 @@ def _read(project, recipe, adapter, scene) -> Look:
             present = False
         if present:
             bands.append(optional)
-    data = adapters.load_scene(
-        adapter, scene, json.loads(project["aoi_geojson"]), bands,
-        resolution=recipe.get("resolution_m"), target_crs=project["analysis_crs"],
-        buffer_px=getattr(det.spec, "kernel_radius_px", 0))
+    data = _load(project, recipe, adapter, scene, bands)
     return Look(scene, adapter.name, data,
                 shown={b: data[b] for b in chips.display_bands(recipe) if b in data})
 
@@ -472,11 +478,8 @@ def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
             bands = [next(b for b in clearsky.BANDS[part] if b in recipe["bands"])
                      for part in ("blue", "red", "swir")]
             try:
-                data = adapters.load_scene(
-                    _adapter_named(con, project, r["adapter"]), scene,
-                    json.loads(project["aoi_geojson"]), bands,
-                    resolution=recipe.get("resolution_m"),
-                    target_crs=project["analysis_crs"])
+                data = _load(project, recipe, _adapter_named(con, project, r["adapter"]),
+                             scene, bands)
             except Exception as e:  # noqa: BLE001
                 log.warning("earlier image could not be read", extra={"extra": {
                     "scene": scene.scene_id, "error": str(e)}})
@@ -1434,13 +1437,13 @@ def _before_frame(con, project, recipe, bands, before: str, like: Look, recent):
     clear = {r["scene_id"] for r in clear}
     for r in sorted(rows, key=lambda r: r["scene_id"] not in clear)[:3]:
         try:
-            data = adapters.load_scene(
-                _adapter_named(con, project, r["adapter"]),
-                adapters.scene_ref(json.loads(r["stac_item_json"]), r["adapter"]),
-                json.loads(project["aoi_geojson"]), list(dict.fromkeys(bands)),
-                resolution=recipe.get("resolution_m"), target_crs=project["analysis_crs"])
-            if next(v.shape for k, v in data.items() if not k.startswith("_")) == shape:
-                return data, r["sensed_at"][:10]
+            data = _load(project, recipe, _adapter_named(con, project, r["adapter"]),
+                         adapters.scene_ref(json.loads(r["stac_item_json"]), r["adapter"]),
+                         bands)
+            found = next(v.shape for k, v in data.items() if not k.startswith("_"))
+            if found != shape:
+                raise ValueError(f"its grid is {found}, not {shape}")
+            return data, r["sensed_at"][:10]
         except Exception as e:  # noqa: BLE001
             log.warning("before picture could not be read", extra={"extra": {
                 "scene": r["scene_id"], "error": str(e)}})

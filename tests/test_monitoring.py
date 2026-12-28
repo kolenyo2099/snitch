@@ -470,6 +470,44 @@ def test_the_pictures_of_an_alert_say_when_they_were_taken(site):
     assert old["id"] and old["taken"] is None, "from before this was written down"
 
 
+def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
+    """The flood method averages over 50 m, so it reads its images with a margin around the
+    site. The picture from before was read without one, did not fit, and was left out without
+    a word: no flood alert ever showed what the place looks like dry."""
+    from affine import Affine
+    from snitch import status
+    from snitch.recipes import REGISTRY
+    con, sky, _ = site
+    margins, plain = [], sky.load
+
+    def load(scene, aoi, bands, resolution=None, target_crs=None, buffer_px=0):
+        margins.append(buffer_px)
+        data = plain(scene, aoi, bands)
+        if sky.changed and scene.datetime[:10] >= sky.changed:
+            for b in ("VV", "VH"):
+                data[b][CLEAR, CLEAR] /= 10             # open water: 10 dB darker
+        return {b: v if b.startswith("_") else np.pad(v, buffer_px, mode="reflect")
+                for b, v in data.items()} | {
+                    "_transform": Affine(10.0, 0, TRANSFORM.c - 10 * buffer_px,
+                                         0, -10.0, TRANSFORM.f + 10 * buffer_px)}
+    sky.load, sky.orbits = load, (110,)
+    p = _project(con)
+    recipe = REGISTRY["flood_radar"]
+    margin = 5
+    for dem_layer in ("slope_deg", "hand_m"):
+        monkeypatch.setattr(dem, dem_layer, lambda *a, **k: np.zeros(
+            [n + 2 * margin for n in SHAPE], "float32"))
+    con.execute("UPDATE project SET recipe_id=?, s1_relative_orbit=110,"
+                " s1_pass_direction='DESCENDING', params_json=?",
+                (recipe["id"], json.dumps(recipe["defaults"])))
+    changed = sky.changed = str(ago(12).date())
+    night(con, con.execute("SELECT * FROM project WHERE id=?", (p["id"],)).fetchone())
+    e = status.events(con)["items"][0]
+    assert set(margins) == {margin}, "every image of a site is read the same way"
+    assert e["pictures"]["before"]["taken"] < changed <= e["pictures"]["after"]["taken"]
+    assert e["pictures"]["before"]["size"] == e["pictures"]["after"]["size"]
+
+
 def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):
     con, sky, pipeline = site
     p = _project(con)

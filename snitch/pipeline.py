@@ -10,15 +10,15 @@ import itertools
 import json
 import os
 import traceback
-from collections import Counter, deque
+from collections import Counter, OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, config, db, gee,
-               explain, geo, masks, vlm, worker)
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
+               gee, explain, geo, masks, notify, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -364,7 +364,8 @@ def _check_visibility(con, project, recipe):
         _check_overdue(con, project, recipe)
         return
     floor = _floor(recipe)
-    db.condition(con, "LOW_VALID_FRACTION", "warning",
+    # One cloudy image is weather, not a fault. Several in a row is what follows.
+    db.condition(con, "LOW_VALID_FRACTION", "info",
                  f"Only {blind[0]['valid_fraction']:.0%} of the site was visible on "
                  f"{blind[0]['sensed_at'][:10]}; at least {floor:.0%} is needed to score an "
                  "image.", project_id=project["id"], key=sensor)
@@ -381,17 +382,19 @@ def _check_visibility(con, project, recipe):
 
 @dataclass
 class Look:
-    """One scene on the analysis grid, with everything unusable already blanked."""
+    """One scene on the analysis grid. ``_mask`` fills in the second half, and blanks
+    everything in ``data`` that could not be seen."""
     scene: adapters.SceneRef
     adapter: str
     data: dict
-    invalid: np.ndarray
-    masked: dict                #: mask name -> pixels removed; None where it could not run
-    valid_fraction: float
+    shown: dict                 #: the bands a picture needs, as recorded, clouds and all
+    invalid: np.ndarray | None = None
+    masked: dict = field(default_factory=dict)  #: pixels each mask removed; None if it could not run
+    valid_fraction: float = 0.0
 
 
-def _look(project, m, recipe, adapter, scene) -> Look:
-    """Read and mask one scene. Touches no database, so several can run side by side."""
+def _read(project, recipe, adapter, scene) -> Look:
+    """Read one scene. Touches no database, so several can run side by side."""
     det = DETECTORS[recipe["detector"]]
     bands = list(recipe["bands"])
     assets = scene.item.get("assets", {})
@@ -405,17 +408,75 @@ def _look(project, m, recipe, adapter, scene) -> Look:
             present = False
         if present:
             bands.append(optional)
-    aoi = json.loads(project["aoi_geojson"])
     data = adapters.load_scene(
-        adapter, scene, aoi, bands,
+        adapter, scene, json.loads(project["aoi_geojson"]), bands,
         resolution=recipe.get("resolution_m"), target_crs=project["analysis_crs"],
         buffer_px=getattr(det.spec, "kernel_radius_px", 0))
-    invalid, masked, valid_fraction = masks.apply_chain(
-        data, recipe["mask_chain"], {**json.loads(m["params_json"]), "_aoi": aoi})
-    for k, v in data.items():
+    return Look(scene, adapter.name, data,
+                shown={b: data[b] for b in chips.display_bands(recipe) if b in data})
+
+
+def _mask(look: Look, recipe, params, aoi: dict, sky: dict | None = None,
+          earlier=lambda: ()) -> None:
+    """Decide what this date shows and blank the rest. ``sky`` is what the site looks like
+    in clear weather, once that has been learned; ``earlier`` fetches the looks before."""
+    def hide(cloud):
+        return clearsky.obscured(look.data, sky, _days(look.scene.datetime), cloud,
+                                 look.scene.cloud_cover, earlier)
+    look.invalid, look.masked, look.valid_fraction = masks.apply_chain(
+        look.data, recipe["mask_chain"], {**params, "_aoi": aoi}, hide if sky else None)
+    for k, v in look.data.items():
         if not k.startswith("_"):
-            data[k] = np.where(invalid, np.nan, v)
-    return Look(scene, adapter.name, data, invalid, masked, valid_fraction)
+            look.data[k] = np.where(look.invalid, np.nan, v)
+
+
+#: The last looks at each site as they were recorded, for ``clearsky`` to compare the next
+#: one with. Only a cache: after a restart they are read again.
+_LOOKS: OrderedDict[tuple, dict] = OrderedDict()
+LOOKS_BYTES = 256 << 20
+
+
+def _remember(project, scene, parts: dict | None) -> None:
+    if parts is None:
+        return
+    _LOOKS[(project["uuid"], scene.scene_id)] = {
+        k: parts[k] for k in ("blue", "red", "swir")}
+    while len(_LOOKS) > 1 and sum(
+            v.nbytes for look in _LOOKS.values() for v in look.values()) > LOOKS_BYTES:
+        _LOOKS.popitem(last=False)
+
+
+def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
+    """The three images before this one that showed any of the site to speak of."""
+    grid = next(v.shape for k, v in look.data.items() if not k.startswith("_"))
+    out = []
+    for r in con.execute(
+            "SELECT scene_id, adapter, stac_item_json FROM observation WHERE project_id=?"
+            f" AND {_of_sensor('S2')} AND valid_fraction>=0.3 AND sensed_at<? AND"
+            " sensed_at>=? ORDER BY sensed_at DESC LIMIT 3",
+            (project["id"], look.scene.datetime,
+             _iso(look.scene.at - timedelta(days=60)))).fetchall():
+        scene = adapters.scene_ref(json.loads(r["stac_item_json"]), r["adapter"],
+                                   scene_id=r["scene_id"])
+        key = (project["uuid"], scene.scene_id)
+        if key not in _LOOKS:
+            bands = [next(b for b in clearsky.BANDS[part] if b in recipe["bands"])
+                     for part in ("blue", "red", "swir")]
+            try:
+                data = adapters.load_scene(
+                    _adapter_named(con, project, r["adapter"]), scene,
+                    json.loads(project["aoi_geojson"]), bands,
+                    resolution=recipe.get("resolution_m"),
+                    target_crs=project["analysis_crs"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("earlier image could not be read", extra={"extra": {
+                    "scene": scene.scene_id, "error": str(e)}})
+                continue
+            _remember(project, scene, dict(zip(("blue", "red", "swir"),
+                                               (data[b] for b in bands))))
+        if key in _LOOKS and _LOOKS[key]["blue"].shape == grid:
+            out.append(_LOOKS[key])
+    return out
 
 
 def _ahead(items, read, readers: int = READERS):
@@ -455,17 +516,17 @@ def _readers(adapter) -> int:
 def _report_masks(con, project, recipe, look: Look) -> None:
     """What this source or this terrain takes away from the method, once per project."""
     pid, day = project["id"], look.scene.datetime[:10]
-    absent = sorted(k for k, v in look.masked.items() if v is None)
+    absent = {k for k, v in look.masked.items() if v is None}
     for name in recipe["mask_chain"]:
         if name in absent:
             db.condition(con, "MASK_UNAVAILABLE", "warning",
-                         f"The '{name}' mask could not be applied on {day}. Whatever it "
-                         "would have removed is still in the score.", project_id=pid,
-                         key=name)
+                         f"{masks.LABELS.get(name, name)} could not be applied on {day}. "
+                         "Whatever it would have removed is still in the score.",
+                         project_id=pid, key=name)
         else:
             db.resolve(con, pid, "MASK_UNAVAILABLE", key=name)
     substitutes = sorted(look.data.get("_mask_substitutes") or {})
-    if substitutes:
+    if substitutes and look.masked.get("clear_sky") is None:
         db.condition(con, "CLOUD_MASK_SUBSTITUTED", "info",
                      f"{look.adapter} does not publish the {' or '.join(substitutes)} "
                      "cloud layer, so clouds are masked with Sentinel-2's own scene "
@@ -560,6 +621,9 @@ def _align(look: Look, det, base, params) -> dict | None:
     if found["applied"]:
         before = look.invalid
         look.invalid = _coregister(look.data, before, shift_yx)
+        look.shown = {b: nd_shift(v.astype("float32"), shift_yx, order=1, mode="constant",
+                                  cval=np.nan, prefilter=False)
+                      for b, v in look.shown.items()}
         inside = look.data.get("_inside")
         if inside is not None:
             look.invalid |= ~inside
@@ -587,16 +651,17 @@ def _saturation(data: dict, threshold: float = 0.05) -> tuple[float, list[str]]:
 
 # --- what earlier dates showed ------------------------------------------------
 
-def _earlier_scores(con, methodology_id: int, sensed_at: str, transform, shape,
-                    limit: int = 5):
-    """Score rasters of the dates before this one, newest first, where they were made on
-    the same grid."""
+def _nearby_scores(con, methodology_id: int, sensed_at: str, transform, shape,
+                   limit: int = 5, later: bool = False):
+    """Score rasters of the dates before this one, or after it, nearest first, where they
+    were made on the same grid."""
     import rasterio
+    side, order = (">", "ASC") if later else ("<", "DESC")
     for r in con.execute(
             "SELECT score_raster_id FROM run WHERE methodology_id=? AND status='ok'"
-            " AND score_raster_id IS NOT NULL AND sensed_at<?"
-            f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT ?",
-            (methodology_id, sensed_at, limit)):
+            f" AND score_raster_id IS NOT NULL AND sensed_at{side}?"
+            f" AND {db.live_run()} ORDER BY sensed_at {order} LIMIT ?",
+            (methodology_id, sensed_at, limit)).fetchall():
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path):
             continue
@@ -611,7 +676,7 @@ def _prior_probability(con, methodology_id: int, sensed_at: str, transform, shap
     picks up from the date before that; one gap must not blank a pixel for ever."""
     prior = np.full(shape, np.nan, "float32")
     found = False
-    for earlier in _earlier_scores(con, methodology_id, sensed_at, transform, shape):
+    for earlier in _nearby_scores(con, methodology_id, sensed_at, transform, shape):
         found = True
         prior = np.where(np.isfinite(prior), prior, earlier)
         if np.isfinite(prior).all():
@@ -628,7 +693,7 @@ def _standing(con, methodology_id: int, sensed_at: str, transform, shape,
     noise pixels on every date, and leaving those out would tear a new clearing to
     pieces too small to be seen."""
     standing, open_question = np.zeros(shape, bool), np.ones(shape, bool)
-    for earlier in _earlier_scores(con, methodology_id, sensed_at, transform, shape):
+    for earlier in _nearby_scores(con, methodology_id, sensed_at, transform, shape):
         power = alerting.strength(earlier, polarity)
         standing |= open_question & (alerting.patches(power >= exit_at, smallest)[0] > 0)
         open_question &= ~np.isfinite(power)
@@ -639,16 +704,24 @@ def _standing(con, methodology_id: int, sensed_at: str, transform, shape,
 
 # --- baseline --------------------------------------------------------------
 
-def _request_baseline(con, project, m) -> bool:
+def _lacks_sky(recipe, meta: dict) -> bool:
+    """Fitted before Snitch learned what a site looks like in clear weather."""
+    return "clear_sky" in recipe["mask_chain"] and \
+        not any(name.startswith(bl.SKY) for name in meta["bands"])
+
+
+def _request_baseline(con, project, m, before: str | None = None) -> bool:
     """Queue the learning step unless it is already under way, or was tried recently and
-    there simply were not enough clear images."""
+    there simply were not enough clear images. ``before`` keeps it to the period that an
+    existing baseline was learned from."""
     if db.pending(con, "baseline", project["id"], methodology_id=m["id"]):
         return False
-    if m["baseline_error"] and m["baseline_attempted_at"] and \
+    if (m["baseline_error"] or before) and m["baseline_attempted_at"] and \
             _now() - _dt(m["baseline_attempted_at"]) < BASELINE_RETRY:
         return False
-    db.enqueue(con, "baseline", {"project_id": project["id"], "methodology_id": m["id"],
-                                 "then_poll": True}, project["id"])
+    payload = {"project_id": project["id"], "methodology_id": m["id"]}
+    db.enqueue(con, "baseline", {**payload, **({"before": before} if before else
+                                               {"then_poll": True})}, project["id"])
     return True
 
 
@@ -688,9 +761,13 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
     spec = recipe.get("baseline", {})
     years, need = spec.get("min_years", 2), spec.get("min_observations", 30)
     fewest = max(4, det.spec.min_baseline_observations // 4)
-    shown = set(chips.display_bands(recipe)) & set(recipe["bands"])
-    stack = bl.Stack(dict.fromkeys([*det.spec.required_bands, *sorted(shown)]))
-    obs_ids, items, last, adapter = [], [], None, None
+    knows_sky = "clear_sky" in recipe["mask_chain"]
+    parts = [next((b for b in bands if b in recipe["bands"]), None)
+             for bands in clearsky.BANDS.values()] + ["hidden"] if knows_sky else []
+    stack = bl.Stack(dict.fromkeys([*det.spec.required_bands, *parts]),
+                     packed=recipe["sensor"] == "S2")
+    looks_in: list[Look] = []           # what the stack holds, without its arrays
+    last, adapter = None, None
     unread, why_unread, found, matched = 0, None, 0, 0
     start = end - timedelta(days=365 * years + 30)
     windows = [(start, end)] + [
@@ -706,7 +783,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         looks = [s for s in _looks(p, recipe, adapter, scenes) if _covers(p, recipe, s)]
         found, matched = found + len(scenes), matched + len(looks)
         for i, (s, look, error) in enumerate(_ahead(
-                looks, lambda s: _look(p, m, recipe, adapter, s), _readers(adapter))):
+                looks, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
             db.progress(con, job, i, len(looks), f"Learning what is normal: "
                         f"{s.datetime[:10]} ({i + 1} of {len(looks)})")
             if error is not None:
@@ -714,38 +791,54 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
                 log.warning("baseline scene skipped", extra={"extra": {
                     "scene": s.scene_id, "error": str(error)}})
                 continue
+            recorded = dict(look.data)
+            _mask(look, recipe, params, json.loads(p["aoi_geojson"]))
             if look.valid_fraction < _floor(recipe):
                 continue
-            stack.add(_days(s.datetime), look.data)
-            items.append(s)
-            obs_ids.append(_write_observation(con, p, s, look.valid_fraction, look.masked,
-                                              "usable", adapter_name=adapter.name))
+            stack.add(_days(s.datetime),
+                      _with_clouds(recorded, look) if knows_sky else look.data)
             if last is None or s.datetime > last.scene.datetime:
                 last = look
+            looks_in.append(replace(look, invalid=None, shown={}, data={
+                k: look.data.get(k) for k in ("_solar_azimuth", "_solar_zenith",
+                                              "_resolution_m")}))
         if len(stack) >= need:
             break
+    sky = None
+    if knows_sky and len(stack) >= clearsky.MIN_DATES:
+        db.progress(con, job, len(stack), len(stack),
+                    "Learning what this site looks like in clear weather…")
+        sky = _learn_sky(stack, looks_in, last)
+    clear = [x for x in looks_in if x.valid_fraction >= _floor(recipe)]
+    items = [x.scene for x in clear]
+    obs_ids = [_write_observation(con, p, x.scene, x.valid_fraction, x.masked, "usable",
+                                  adapter_name=adapter.name) for x in clear]
     key = m["recipe_id"]
-    if len(stack) < fewest and unread:
+    if len(clear) < fewest and unread:
         # Trouble with the source, not with the weather: worth another try soon.
         stack.close()
         raise RuntimeError(f"{unread} images could not be read, which leaves too few to "
                            f"learn from: {why_unread}") from why_unread
-    if len(stack) < fewest:
+    if len(clear) < fewest:
         kind = "clear images" if recipe["sensor"] == "S2" else "usable radar images"
         reason = (f"None of the {found} radar images from before {end.date()} was taken "
                   f"from this project's orbit, {p['s1_relative_orbit']}."
                   if recipe["sensor"] == "S1" and found and not matched else
-                  f"Found {len(stack)} {kind} of this site from before {end.date()}; "
+                  f"Found {len(clear)} {kind} of this site from before {end.date()}; "
                   f"{recipe['display_name']} needs at least {fewest}, and works best with "
                   f"{need}.")
         db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"], key=key)
         stack.close()
-        return {"fitted": False, "observations": len(stack), "reason": reason}
+        return {"fitted": False, "observations": len(clear), "reason": reason}
     db.progress(con, job, len(stack), len(stack), "Learning what is normal: fitting…")
     crs, transform = last.data["_crs"], last.data["_transform"]
     fitted = bl.fit(lambda scenes: det.fit_baseline(scenes, params), stack,
                     by_pixel=getattr(det, "fits_by_pixel", True))
-    fitted_on = len(stack)
+    fitted["sky"] = sky
+    fitted_on = len(clear)
+    clearest = max(range(len(looks_in)), key=lambda i: (
+        round(looks_in[i].valid_fraction, 1), looks_in[i].scene.datetime))
+    stretch = chips.stretch_from(stack.scene(clearest), chips.display_bands(recipe))
     stack.close()
     dates = (min(s.datetime for s in items), max(s.datetime for s in items))
     if det.spec.id == "builtup_dual":
@@ -753,8 +846,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
                                        last)
     artifact_id = bl.save(con, fitted, crs, transform, obs_ids, dates, det.spec.id,
                           det.spec.version, adapter=adapter.name)
-    params = {**params, "_stretch": chips.stretch_from(last.data,
-                                                       chips.display_bands(recipe))}
+    params = {**params, "_stretch": stretch}
     if adapter.name == "gee":
         params["_gee_sidecar_artifact_id"] = gee.sidecar(
             con, p["id"], "baseline",
@@ -779,6 +871,41 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         db.resolve(con, p["id"], "BASELINE_SPANS_CONSTELLATION_EVENT", key=key)
     return {"fitted": True, "observations": fitted_on, "artifact_id": artifact_id,
             "dates": dates, "params": params}
+
+
+def _with_clouds(recorded: dict, look: Look) -> dict:
+    """What goes into the stack while clouds are still in question: everything as recorded,
+    except ground that is out for another reason, and the classifiers' opinion beside it."""
+    layers = look.data["_mask_components"]
+    hidden = np.zeros(look.invalid.shape, bool)
+    for name in masks.CLASSIFIERS:
+        if name in layers:
+            hidden |= layers[name]
+    out = look.invalid & ~hidden
+    return {**{k: np.where(out, np.nan, v) for k, v in recorded.items()
+               if not k.startswith("_")}, "hidden": hidden.astype("float32")}
+
+
+def _learn_sky(stack, looks: list[Look], last: Look) -> dict:
+    """Fit the clear-weather look of the site, then use it to take the clouds that the
+    classifiers missed back out of the stack, and put back the ground they had mistaken for
+    cloud. Otherwise "normal" would be partly made of weather."""
+    bands = [next(b for b in names if b in stack) for names in clearsky.BANDS.values()]
+    sky = bl.fit(clearsky.fit, stack, only=[*bands, "hidden"])
+    inside = last.data["_inside"]
+    site = int(inside.sum()) if inside is not None else int(np.prod(stack.shape))
+    before: deque[dict] = deque(maxlen=3)
+    for i in stack.order():
+        look, data = looks[i], stack.scene(i)
+        classified = data.pop("hidden") > 0.5
+        hidden = clearsky.obscured({**data, **look.data}, sky, _days(look.scene.datetime),
+                                   classified, look.scene.cloud_cover, lambda: before)
+        before.append(clearsky.planes(data))
+        stack.blank(i, hidden)
+        seen = np.isfinite(before[-1]["blue"]) & ~hidden
+        look.valid_fraction = float(seen.sum()) / max(site, 1)
+        look.masked = {**look.masked, "clear_sky": int((hidden & ~classified).sum())}
+    return sky
 
 
 # --- the radar half of the construction method -------------------------------
@@ -1073,12 +1200,18 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
            "supersedes_run_id": supersedes, "compute_backend": backend}
     try:
         adapter = _adapter_named(con, p, payload["adapter"])
-        look = look or _look(p, m, recipe, adapter, scene)
+        base = bl.load(con, baseline_id) if baseline_id else None
+        look = look or _read(p, recipe, adapter, scene)
+        recorded = clearsky.planes(look.data)
+        _mask(look, recipe, params, aoi, sky=base["sky"] if base else None,
+              earlier=lambda: _earlier_looks(con, p, recipe, look))
+        _remember(p, scene, recorded)
         if kind == "forward":
             _report_masks(con, p, recipe, look)
+            if base and _lacks_sky(recipe, base["meta"]):
+                _request_baseline(con, p, m, before=base["meta"]["fitted_to"])
         if look.valid_fraction < _floor(recipe):
             return _record_blind(con, p, m, recipe, det, params, look, row)
-        base = bl.load(con, baseline_id) if baseline_id else None
         scored = _score(con, p, m, recipe, det, params, look, base, kind)
         return _conclude(con, p, m, recipe, det, params, look, base, scored, row,
                          baseline_id, adapter, recent)
@@ -1139,6 +1272,10 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
                          polarity, scored.smallest)
     summary = _summary(scored, look, det, ~standing, baseline_id)
 
+    def neighbours(later=False):
+        for score in _nearby_scores(con, m["id"], scene.datetime, transform, grid,
+                                    limit=needed + 5, later=later):
+            yield alerting.strength(score, polarity)
     sightings: list[alerting.Sighting] = []
     if kind != "backtest":              # a rehearsal opens no events and alerts nobody
         past = alerting.history(con, m["id"], scene.datetime)
@@ -1146,7 +1283,8 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             con, m["id"], scene.datetime, power=scored.power, level=scored.level,
             exit_at=scored.exit_at, smallest=scored.smallest, crs=crs, transform=transform,
             needed=needed, aoi_area_m2=aoi_area_m2, past=past, polarity=polarity,
-            confirms=_own_rule(det, scored), late=kind == "forward")
+            confirms=_own_rule(det, scored), late=kind == "forward",
+            before=neighbours(), after=neighbours(later=True) if kind == "forward" else ())
         reason = alerting.quiet_reason(sightings, bool(scored.crossing.any()))
     else:
         reason = (None if summary["new_area_m2"] else "continuing" if scored.areas else
@@ -1215,10 +1353,10 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             con, run_id, project_id=p["id"], methodology_id=m["id"],
             sensed_at=scene.datetime, polarity=polarity, threshold=scored.threshold,
             aoi_area_m2=aoi_area_m2, title=recipe["display_name"], sightings=sightings,
-            drafts=drafts, inherit=kind == "reanalysis")
+            drafts=drafts, needed=needed, inherit=kind == "reanalysis")
         if kind == "forward":
-            for r in raised:
-                db.enqueue(con, "notify", {"incident_id": r["incident_id"]}, p["id"])
+            if raised:
+                notify.queue(con, p["id"], [r["incident_id"] for r in raised])
             _check_visibility(con, p, recipe)
     if recent is not None:
         recent.append(look)
@@ -1235,7 +1373,7 @@ def _cloud_near(look: Look, mask: np.ndarray, distance_px: int = 20) -> bool:
     is always next to a cloud the mask caught."""
     layers = look.data.get("_mask_components", {})
     cloud = np.zeros(mask.shape, bool)
-    for name in ("cloudscore_plus", "s2cloudless", "scl_shadow"):
+    for name in ("clear_sky",) if "clear_sky" in layers else masks.CLASSIFIERS:
         if name in layers:
             cloud |= layers[name]
     return bool((cloud & alerting.widen(mask, distance_px)).any())
@@ -1249,7 +1387,7 @@ def _before_frame(con, project, recipe, bands, before: str, like: Look, recent):
     held = [l for l in recent or [] if l.scene.datetime < before]
     if held:
         best = max(held, key=lambda l: (l.valid_fraction >= 0.95, l.scene.datetime))
-        return best.data, best.scene.datetime[:10]
+        return best.shown, best.scene.datetime[:10]
     rows = con.execute(
         "SELECT stac_item_json, adapter, scene_id, sensed_at FROM observation"
         f" WHERE project_id=? AND status='usable' AND {_of_sensor(recipe['sensor'])}"
@@ -1282,7 +1420,9 @@ def _render_chips(con, project, recipe, adapter, look: Look, mask, params, recen
     if not chips.usable_stretch(stretch, bands):
         stretch = chips.stretch_from(look.data, bands)
     frame = _before_frame(con, project, recipe, bands, before, look, recent)
-    pngs = chips.render(frame[0] if frame else None, look.data, mask, stretch,
+    # As recorded, clouds included: whoever judges the change should see what the satellite
+    # saw, not a picture with holes in it.
+    pngs = chips.render(frame[0] if frame else None, look.shown, mask, stretch,
                         before_date=frame[1] if frame else None,
                         after_date=look.scene.datetime[:10], bands=bands,
                         resolution_m=abs(look.data["_transform"].a))
@@ -1326,7 +1466,8 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
     have = m["backtest_baseline_id"]
     if have:
         row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (have,)).fetchone()
-        fitted_to = json.loads(row["meta_json"])["fitted_to"] if row else None
+        meta = json.loads(row["meta_json"]) if row else {}
+        fitted_to = None if not meta or _lacks_sky(recipe, meta) else meta["fitted_to"]
         if fitted_to and -90 <= (split - _dt(fitted_to)).days <= 90:
             return have, params
     out = _fit_baseline(con, job, p, m, recipe, det, params, split, "baseline")
@@ -1370,7 +1511,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
             if _covers(p, recipe, s) and not settled.get(s.scene_id)]
     counts, last_error, recent = Counter(), None, []
     for i, (s, look, error) in enumerate(_ahead(
-            todo, lambda s: _look(p, m, recipe, adapter, s), _readers(adapter))):
+            todo, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
         db.progress(con, job, i, len(todo),
                     f"Scoring {s.datetime[:10]} ({i + 1} of {len(todo)})")
         try:

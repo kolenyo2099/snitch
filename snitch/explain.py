@@ -6,7 +6,7 @@ from __future__ import annotations
 DIAGNOSTICS = {
     "NO_ACQUISITION": ("info", "Wait for the next scheduled pass or verify the AOI and date range."),
     "ACQUISITION_OVERDUE": ("warning", "Check source health; if optical scenes stay obscured, add a radar monitor."),
-    "LOW_VALID_FRACTION": ("warning", "Wait for a clearer acquisition or lower the validity gate only after reviewing the mask."),
+    "LOW_VALID_FRACTION": ("info", "Nothing to do. The next image is scored as usual."),
     "PERSISTENT_OCCLUSION": ("warning", "Pair this optical monitor with a radar recipe that can observe through clouds."),
     "MISREGISTRATION": ("warning", "Look at the edges of the change first. The image was shifted back into place where automatic co-registration could improve the match."),
     "ORBIT_MISMATCH": ("error", "The satellite may no longer fly this orbit over the site. Create a monitor on an orbit that still has recent passes."),
@@ -186,8 +186,8 @@ NO_ALERT_REASONS = {
                  "meet the minimum mapping unit.",
     "awaiting_confirmation": "A change is visible, but this method asks to see it on more "
                              "dates in a row before calling it confirmed.",
-    "continuing": "The same change as the event already reported, with no new ground. "
-                  "Nothing new to tell.",
+    "continuing": "The same change as the event already reported, with little or no new "
+                  "ground. Nothing new to tell.",
     "hysteresis": "The event already reported is still faintly visible, below the "
                   "threshold for a new alert.",
     "gated": "Not scored: too little of the area was usable on this date.",

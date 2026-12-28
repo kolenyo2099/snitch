@@ -148,6 +148,21 @@ _SCL_FALLBACKS = ("cloudscore_plus", "s2cloudless")
 #: Masks that describe the ground rather than the day.
 STATIC = ("slope", "hand", "water_permanent")
 
+#: Masks that judge an image on its own, without knowing the site. ``clear_sky`` (see
+#: ``clearsky``) knows it, and has the last word where it can be used.
+CLASSIFIERS = ("cloudscore_plus", "s2cloudless", "scl_shadow")
+
+#: Every name a recipe may list.
+KNOWN = (*CHAIN, "clear_sky")
+
+LABELS = {"nodata": "Missing data", "cloudscore_plus": "Cloud Score+",
+          "s2cloudless": "The s2cloudless cloud mask",
+          "scl_shadow": "Sentinel-2's own cloud mask",
+          "clear_sky": "The comparison with this site in clear weather",
+          "snow": "The snow mask", "slope": "The steep terrain mask",
+          "hand": "The height above river mask",
+          "water_permanent": "The permanent water mask"}
+
 
 def inside_aoi(data: dict, params: dict, shape: tuple) -> np.ndarray | None:
     """Which pixels of the grid lie inside the drawn area. The grid is the area's bounding
@@ -164,44 +179,57 @@ def inside_aoi(data: dict, params: dict, shape: tuple) -> np.ndarray | None:
     return inside if inside.any() else None
 
 
-def apply_chain(data: dict, names: list[str], params: dict | None = None):
+def apply_chain(data: dict, names: list[str], params: dict | None = None, hide=None):
     """Returns (invalid_mask, {mask_name: pixels_removed}, valid_fraction).
 
     ``valid_fraction`` is the share of the *scoreable* area that this date showed: inside
     the drawn shape, and not permanently excluded by terrain or water. Pixel counts are
-    likewise only of pixels inside the shape."""
+    likewise only of pixels inside the shape.
+
+    ``hide`` applies the ``clear_sky`` mask: given what the classifiers called cloud, it
+    returns what is really hidden, or None if it cannot tell."""
     params = params or {}
     shape = next(v.shape for k, v in data.items() if not k.startswith("_"))
     inside = inside_aoi(data, params, shape)
     counted = inside if inside is not None else np.ones(shape, bool)
-    invalid = np.zeros(shape, bool)
-    excluded = np.zeros(shape, bool)
-    summary = {}
-    components = {}
+    found: dict[str, np.ndarray | None] = {}
     substitutes = {}
     for n in ["nodata"] + [x for x in names if x in CHAIN and x != "nodata"]:
         m = CHAIN[n](data, params)
         if m is None and n in _SCL_FALLBACKS and data.get("SCL") is not None:
             m = scl_shadow(data, params)
             substitutes[n] = "scl_shadow"
+        found[n] = None if m is None else m.astype(bool)
+    removed = dict(found)
+    if "clear_sky" in names:
+        cloud = np.zeros(shape, bool)
+        for n in CLASSIFIERS:
+            if found.get(n) is not None:
+                cloud |= found[n]
+        hidden = hide(cloud) if hide else None
+        found["clear_sky"] = removed["clear_sky"] = hidden
+        if hidden is not None:              # it overrules the others in both directions
+            removed |= {n: found[n] & hidden for n in CLASSIFIERS
+                        if found.get(n) is not None}
+
+    invalid, excluded, summary = np.zeros(shape, bool), np.zeros(shape, bool), {}
+    for n, m in removed.items():
         if m is None:
             summary[n] = None      # declared by the recipe, unavailable at run time
             continue
-        m = m.astype(bool)
-        components[n] = m & counted
         summary[n] = int((m & ~invalid & counted).sum())
         invalid |= m
         if n in STATIC:
             excluded |= m
     for n in names:
-        if n not in CHAIN:
+        if n not in KNOWN:
             summary[n] = None      # declared by the recipe, not implemented here
     scoreable = counted & ~excluded
     total, seen = int(scoreable.sum()), int((scoreable & ~invalid).sum())
     valid_fraction = float(seen / total) if total else 0.0
     if inside is not None:
         invalid |= ~inside
-    data["_mask_components"] = components
+    data["_mask_components"] = {n: m & counted for n, m in found.items() if m is not None}
     data["_mask_substitutes"] = substitutes
     data["_inside"] = inside
     data["_scoreable_fraction"] = float(total / max(int(counted.sum()), 1))

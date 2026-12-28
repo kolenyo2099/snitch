@@ -6,8 +6,9 @@ sensor: S2
 detector: dnbr
 resolution_m: 10
 bands: [B02, B03, B04, B8A, B12, SCL]
+display_bands: [B12, B8A, B04]        # burnt ground shows as red
 indices: [NBR, dNBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: seasonal_median

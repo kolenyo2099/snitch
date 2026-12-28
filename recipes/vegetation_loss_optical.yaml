@@ -5,9 +5,9 @@ plain_question: "Has vegetation been cleared or damaged here?"
 sensor: S2
 detector: harmonic_residual
 resolution_m: 10
-bands: [B03, B04, B08, B11, B12, SCL]
+bands: [B02, B03, B04, B08, B11, B12, SCL]
 indices: [NDVI, NBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: harmonic

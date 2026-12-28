@@ -37,7 +37,7 @@ def channels(monkeypatch):
 
 def tell(con, site, **payload):  # noqa: F811
     job = con.execute("SELECT * FROM job WHERE id=?", (db.enqueue(
-        con, "notify", {"incident_id": site.events()[0]["id"], **payload},
+        con, "notify", {"incident_ids": [e["id"] for e in site.events()], **payload},
         site.project),)).fetchone()
     out = notify.deliver(con, job, json.loads(job["payload_json"]))
     db.finish(con, job["id"])
@@ -74,6 +74,39 @@ def test_a_change_reaches_every_channel_once(con, channels):  # noqa: F811
         ("slack", "sent", "opened"), ("email", "sent", "opened"),
         ("slack", "skipped", "nothing new since the last message"),
         ("email", "skipped", "nothing new since the last message")]
+
+
+def test_a_site_sends_one_message_about_everything_that_is_new(con, channels):  # noqa: F811
+    sent, _ = channels
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    tell(con, site)
+    sent.clear()
+    site.see("2025-01-06", site.scene((HERE, 5.0), (np.s_[0:4, 56:60], 5.0),
+                                      (np.s_[50:60, 0:20], 5.0)))
+    assert len(site.events()) == 3
+    assert tell(con, site)["sent"] == ["slack", "email"]
+    assert [name for name, _ in sent] == ["slack", "email"]
+    m = sent[0][1]
+    assert m.title == "t: 2 changes. Largest: new change, 2.0 hectares"
+    assert m.url.startswith("http://localhost:8000/projects/")
+    assert m.text.startswith("1. New change, 2.0 hectares (Vegetation loss)\n")
+    assert "\n\n2. New change, 1,600 m² (Vegetation loss)\n" in m.text
+    alerts = [a["uuid"] for a in con.execute("SELECT uuid FROM alert ORDER BY id")][1:]
+    assert all(f"/alerts/{uuid}" in m.text for uuid in alerts)
+    assert {a["alert_uuid"] for a in m.data["alerts"]} == set(alerts)
+    assert tell(con, site)["sent"] == [], "each of them has now been told"
+
+
+def test_what_waits_to_be_sent_takes_later_news_along(con):  # noqa: F811
+    site = Site(con)
+    notify.queue(con, site.project, [1])
+    notify.queue(con, site.project, [2, 1])
+    notify.queue(con, site.project, [3], attempt=1, at="2999-01-01T00:00:00+00:00")
+    jobs = [json.loads(j["payload_json"]) for j in
+            con.execute("SELECT payload_json FROM job ORDER BY id")]
+    assert jobs == [{"incident_ids": [1, 2], "attempt": 0},
+                    {"incident_ids": [3], "attempt": 1}]
 
 
 def test_a_channel_that_is_down_is_retried_and_the_other_is_not_repeated(con, channels):  # noqa: F811

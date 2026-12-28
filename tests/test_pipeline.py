@@ -67,11 +67,14 @@ class FakeAdapter:
         scl = np.zeros(SHAPE, "float32")
         if self.event_date and scene.datetime[:10] >= self.event_date:
             ndvi[CLEAR, CLEAR] -= 0.5
-        if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
-            scl[:] = 9
         b08 = np.full(SHAPE, 0.3, "float32")
         b04 = (b08 * (1 - ndvi) / (1 + ndvi)).astype("float32")
-        data = {"B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
+        b02 = np.full(SHAPE, 0.05, "float32")
+        if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
+            scl[:] = 9
+            b02[:], b04[:], b08[:] = 0.6, 0.6, 0.65
+        data = {"B02": b02,
+                "B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
                 "B11": np.full(SHAPE, 0.25, "float32"), "B12": b04.copy(),
                 "SCL": scl}
         data["_crs"], data["_transform"] = CRS, TRANSFORM

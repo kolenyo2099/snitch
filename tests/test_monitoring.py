@@ -72,10 +72,9 @@ class Sky(FakeAdapter):
             looks = rng.gamma(4.4, 1 / 4.4, (2, *SHAPE)).astype("float32")
             return {"VV": 0.10 * looks[0], "VH": 0.02 * looks[1],
                     "_crs": "EPSG:32631", "_transform": TRANSFORM}
-        plain = np.full(SHAPE, 0.1, "float32")
-        have = [b for b in bands if b not in ("B02", "B8A")]
+        have = [b for b in bands if b != "B8A"]
         data = super().load(scene, aoi, list(dict.fromkeys([*have, "B08"])))
-        data |= {"B02": plain, "B8A": data["B08"]}
+        data |= {"B8A": data["B08"]}
         return {k: data[k] for k in [*bands, "_crs", "_transform"]}
 
 
@@ -472,14 +471,14 @@ def test_an_interrupted_rehearsal_carries_on_where_it_stopped(site):
     def stop(scene):
         if len(runs(con, "backtest")) >= 10:
             raise worker.StopWorker("SIGTERM")
-    real = pipeline._look
-    pipeline._look = lambda *a: (stop(a[-1]), real(*a))[1]
+    real = pipeline._read
+    pipeline._read = lambda *a: (stop(a[-1]), real(*a))[1]
     try:
         db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
         with pytest.raises(worker.StopWorker):
             _drain(con)
     finally:
-        pipeline._look = real
+        pipeline._read = real
     job = con.execute("SELECT * FROM job WHERE kind='backtest'").fetchone()
     assert (job["status"], job["attempts"]) == ("queued", 0)
     done = len(runs(con, "backtest"))
@@ -505,12 +504,12 @@ def test_tonights_images_do_not_wait_for_another_sites_rehearsal(site):
         if not asked:
             asked.append(db.enqueue(con, "poll", {"project_id": watched["id"]},
                                     watched["id"]))
-    real = pipeline._look
-    pipeline._look = lambda *a: (arrive(a[-1]), real(*a))[1]
+    real = pipeline._read
+    pipeline._read = lambda *a: (arrive(a[-1]), real(*a))[1]
     try:
         pipeline.backtest(con, None, {"project_id": studied["id"], "years": 1})
     finally:
-        pipeline._look = real
+        pipeline._read = real
     assert con.execute("SELECT status FROM job WHERE id=?", (asked[0],)).fetchone()[0] == "done"
     assert len(runs(con, "forward", project_id=watched["id"])) == 3
 
@@ -595,7 +594,7 @@ def test_an_image_is_only_moved_when_moving_it_helps(site):
             return base, data["B04"]
 
     def look(target):
-        return pipeline.Look(None, "fake", {"B04": target.astype("float32")},
+        return pipeline.Look(None, "fake", {"B04": target.astype("float32")}, {},
                              np.zeros((64, 64), bool), {}, 1.0)
     moved = look(shift(ground, (1.0, -1.0), order=1, mode="nearest"))
     found = pipeline._align(moved, Det, ground, {})
@@ -618,7 +617,7 @@ def test_a_cloud_over_a_pixel_does_not_make_a_sequential_method_forget_it(site, 
     newest[:, :20] = np.nan
     older = np.full(SHAPE, 0.4, "float32")
     older[:10] = np.nan
-    monkeypatch.setattr(pipeline, "_earlier_scores", lambda *a, **k: iter([newest, older]))
+    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter([newest, older]))
     prior = pipeline._prior_probability(con, 1, "2025", TRANSFORM, SHAPE, default=0.05)
     assert prior[20, 30] == pytest.approx(0.9)      # seen last time
     assert prior[20, 5] == pytest.approx(0.4)       # hidden last time, seen before
@@ -633,7 +632,7 @@ def test_ground_that_had_already_changed_is_not_new(site, monkeypatch):
     older = np.zeros(SHAPE, "float32")
     older[CLEAR, CLEAR] = 9.0
     newest[30:, ::4] = 9.0                          # a few bright pixels, not a change
-    monkeypatch.setattr(pipeline, "_earlier_scores", lambda *a, **k: iter([newest, older]))
+    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter([newest, older]))
     standing = pipeline._standing(con, 1, "2025", TRANSFORM, SHAPE, 2.0,
                                   "higher_is_more_change", smallest=20)
     assert standing[CLEAR, CLEAR].all() and not standing[0, 0] and not standing[32:].any()

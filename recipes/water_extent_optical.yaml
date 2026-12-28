@@ -7,7 +7,7 @@ detector: mndwi_extent
 resolution_m: 10
 bands: [B02, B03, B04, B08, B11, SCL]
 indices: [MNDWI]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: monthly_extent

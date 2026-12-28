@@ -29,6 +29,9 @@ RETRY_AFTER = (60, 300, 1800, 7200, 43200)
 #: Failures before the problem is put on the dashboard. The first may be a hiccup.
 FAILURES_TO_REPORT = 3
 
+#: Events in one message that come with their pictures.
+MOST_PICTURED = 4
+
 #: A problem that lasts this long is not a hiccup.
 PROBLEM_AFTER = timedelta(hours=1)
 #: The same kind of problem at the same site is not repeated within this time.
@@ -176,45 +179,85 @@ def _day(iso: str) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def about(con, alert_uuid: str, reason: str | None = None) -> Message:
-    """Everything a person needs to decide whether to open the laptop."""
-    a = con.execute(
+def _alert(con, alert_uuid: str) -> dict:
+    a = dict(con.execute(
         "SELECT a.*, p.name project_name, p.uuid project_uuid, i.uuid incident_uuid,"
         " i.opened_at, m.recipe_id FROM alert a JOIN project p ON p.id=a.project_id"
         " LEFT JOIN incident i ON i.id=a.incident_id"
         " LEFT JOIN project_methodology m ON m.id=a.methodology_id"
-        " WHERE a.uuid=?", (alert_uuid,)).fetchone()
-    method = RECIPES.get(a["recipe_id"], {}).get("display_name", a["recipe_id"])
-    where = geo.landmark(json.loads(a["geometry_geojson"]))
-    severity = f"{a['severity'].capitalize()} severity, {a['confidence']}"
+        " WHERE a.uuid=?", (alert_uuid,)).fetchone())
+    a["method"] = RECIPES.get(a["recipe_id"], {}).get("display_name", a["recipe_id"])
+    a["where"] = geo.landmark(json.loads(a["geometry_geojson"]))
+    return a
+
+
+def _standing(a: dict) -> list[str]:
     since = (f", first seen {_day(a['opened_at'])}"
              if a["opened_at"] and a["opened_at"][:10] != a["sensed_at"][:10] else "")
-    lines = [f"{severity}. Image of {_day(a['sensed_at'])}{since}.",
-             f"Method: {method}.", a["explanation_text"]]
-    if where:
-        lines.append(f"Where: {where[1]:.5f}, {where[0]:.5f}")
-    pictures = {}
+    lines = [f"{a['severity'].capitalize()} severity, {a['confidence']}. "
+             f"Image of {_day(a['sensed_at'])}{since}."]
+    if a["where"]:
+        lines.append(f"Where: {a['where'][1]:.5f}, {a['where'][0]:.5f}")
+    return lines
+
+
+def _pictures(con, a: dict, label: str = "") -> dict[str, bytes]:
+    out = {}
     for name in ("before", "overlay"):
         if a[f"{name}_chip_id"]:
             try:
-                pictures[name] = artifacts.read(con, a[f"{name}_chip_id"])
+                out[label + name] = artifacts.read(con, a[f"{name}_chip_id"])
             except OSError:             # a missing picture must not hold up the message
                 pass
+    return out
+
+
+def _facts(a: dict, reason: str | None) -> dict:
+    where = a["where"]
+    return {"alert_uuid": a["uuid"], "event_uuid": a["incident_uuid"],
+            "method": a["method"], "reason": reason, "sensed_at": a["sensed_at"],
+            "first_seen_at": a["opened_at"], "severity": a["severity"],
+            "severity_basis": a["severity_basis"], "confidence": a["confidence"],
+            "score": a["score"], "threshold": a["threshold"],
+            "changed_area_ha": round(a["changed_area_m2"] / 10_000, 2),
+            "new_area_ha": round((a["new_area_m2"] or 0) / 10_000, 2),
+            "location": {"lon": where[0], "lat": where[1]} if where else None,
+            "explanation": a["explanation_text"], "caveats": json.loads(a["caveats_json"]),
+            "url": f"{_base_url()}/alerts/{a['uuid']}"}
+
+
+def about(con, items: list[tuple[str, str | None]]) -> Message:
+    """Everything a person needs to decide whether to open the laptop. ``items`` are the
+    alerts of one site with the reason each is news, and make one message together."""
+    alerts = [(_alert(con, uuid), reason) for uuid, reason in items]
+    alerts.sort(key=lambda x: (-alerting.LEVELS.get(x[0]["severity"], 0),
+                               -(x[0]["changed_area_m2"] or 0)))
+    first, why = alerts[0]
+    data = {"type": "alert", "project": first["project_name"],
+            "project_uuid": first["project_uuid"],
+            "alerts": [_facts(a, reason) for a, reason in alerts]}
+    if len(alerts) == 1:
+        state, *where = _standing(first)
+        return Message(
+            id=f"{first['uuid']}-{why or 'alert'}",
+            title=f"{first['project_name']}: {_headline(first)}",
+            text="\n".join([state, f"Method: {first['method']}.",
+                            first["explanation_text"], *where]),
+            url=data["alerts"][0]["url"], pictures=_pictures(con, first), data=data)
+    text, pictures = [], {}
+    for n, (a, reason) in enumerate(alerts, 1):
+        headline = _headline(a)
+        text.append("\n".join([f"{n}. {headline[0].upper()}{headline[1:]} "
+                               f"({a['method']})", *_standing(a),
+                               f"{_base_url()}/alerts/{a['uuid']}"]))
+        if n <= MOST_PICTURED:
+            pictures |= _pictures(con, a, f"{n}-")
     return Message(
-        id=f"{a['uuid']}-{reason or 'alert'}",
-        title=f"{a['project_name']}: {_headline(a)}", text="\n".join(lines),
-        url=f"{_base_url()}/alerts/{a['uuid']}", pictures=pictures,
-        data={"type": "alert", "alert_uuid": a["uuid"], "event_uuid": a["incident_uuid"],
-              "project": a["project_name"], "project_uuid": a["project_uuid"],
-              "method": method, "reason": reason, "sensed_at": a["sensed_at"],
-              "first_seen_at": a["opened_at"], "severity": a["severity"],
-              "severity_basis": a["severity_basis"], "confidence": a["confidence"],
-              "score": a["score"], "threshold": a["threshold"],
-              "changed_area_ha": round(a["changed_area_m2"] / 10_000, 2),
-              "new_area_ha": round((a["new_area_m2"] or 0) / 10_000, 2),
-              "location": {"lon": where[0], "lat": where[1]} if where else None,
-              "explanation": a["explanation_text"],
-              "caveats": json.loads(a["caveats_json"])})
+        id="-".join([first["uuid"], str(len(alerts)), why or "alert"]),
+        title=f"{first['project_name']}: {len(alerts)} changes. Largest: "
+              + _headline(max((a for a, _ in alerts), key=lambda a: a["changed_area_m2"])),
+        text="\n\n".join(text), pictures=pictures, data=data,
+        url=f"{_base_url()}/projects/{first['project_uuid']}")
 
 
 def _headline(a) -> str:
@@ -229,58 +272,91 @@ def _headline(a) -> str:
     return f"new change, {area(a['changed_area_m2'])}"
 
 
+def queue(con, project_id: int, incident_ids: list[int], attempt: int = 0,
+          at: str | None = None) -> None:
+    """Ask for a message about these events. A site sends one message, however many events
+    or images a night brings: what is already waiting to be sent takes the new ones along."""
+    due = at or db.now()
+    for job in con.execute("SELECT id, payload_json, available_at FROM job WHERE"
+                           " kind='notify' AND project_id=? AND status='queued'",
+                           (project_id,)).fetchall():
+        waiting = json.loads(job["payload_json"])
+        if waiting.get("attempt", 0) == attempt:
+            ids = list(dict.fromkeys([*_events(waiting), *incident_ids]))
+            con.execute("UPDATE job SET payload_json=?, available_at=? WHERE id=?",
+                        (json.dumps({"incident_ids": ids, "attempt": attempt}),
+                         min(due, job["available_at"]), job["id"]))
+            return
+    db.enqueue(con, "notify", {"incident_ids": list(incident_ids), "attempt": attempt},
+               project_id, available_at=due)
+
+
+def _events(payload: dict) -> list[int]:
+    return payload.get("incident_ids") or [payload["incident_id"]]
+
+
 @handler("notify")
 def deliver(con, job, payload) -> dict:
-    """Bring every channel up to date about one event."""
-    incident_id, attempt = payload["incident_id"], payload.get("attempt", 0)
-    latest = con.execute(
-        f"SELECT id FROM alert WHERE incident_id=? AND {db.live_alert()}"
-        " ORDER BY sensed_at DESC, id DESC LIMIT 1", (incident_id,)).fetchone()
-    if latest is None:
-        return {"sent": []}         # replaced by a newer result; there is nothing to say
+    """Bring every channel up to date about these events."""
+    attempt, latest = payload.get("attempt", 0), {}
+    for incident_id in _events(payload):
+        row = con.execute(
+            f"SELECT id FROM alert WHERE incident_id=? AND {db.live_alert()}"
+            " ORDER BY sensed_at DESC, id DESC LIMIT 1", (incident_id,)).fetchone()
+        if row:                         # else replaced by a newer result: nothing to say
+            latest[incident_id] = row["id"]
+    if not latest:
+        return {"sent": []}
     channels = enabled()
     if not channels:
-        _note(con, latest["id"], "none", "skipped", "no notification channel is set up")
+        for alert_id in latest.values():
+            _note(con, alert_id, "none", "skipped", "no notification channel is set up")
         return {"sent": []}
-    sent, waits = [], []
-    failed: dict[str, str] = {}
+    sent, failed = [], {}
+    waits: dict[int, str] = {}
+    unsent: set[int] = set()
     for name, cfg in channels.items():
-        d = alerting.worth_telling(con, incident_id, name, db.now())
-        if d["alert"] is None:
+        news = {}
+        for incident_id, alert_id in latest.items():
+            d = alerting.worth_telling(con, incident_id, name, db.now())
+            if d["alert"] is not None:
+                news[incident_id] = d
+                continue
             if d["retry_at"]:
-                waits.append(d["retry_at"])
-            _note(con, latest["id"], name, "waiting" if d["retry_at"] else "skipped",
+                waits[incident_id] = min(d["retry_at"],
+                                         waits.get(incident_id, d["retry_at"]))
+            _note(con, alert_id, name, "waiting" if d["retry_at"] else "skipped",
                   d["reason"])
+        if not news:
             continue
         try:
-            CHANNELS[name](about(con, d["alert"]["uuid"], d["reason"]), cfg)
+            CHANNELS[name](about(con, [(d["alert"]["uuid"], d["reason"])
+                                       for d in news.values()]), cfg)
         except Exception as e:  # noqa: BLE001
             failed[name] = _why(e)
-            _note(con, d["alert"]["id"], name, "failed", d["reason"], failed[name])
+            unsent |= news.keys()
+            for d in news.values():
+                _note(con, d["alert"]["id"], name, "failed", d["reason"], failed[name])
             log.warning("notification failed", extra={"extra": {
                 "channel": name, "attempt": attempt + 1, "error": failed[name]}})
             continue
-        alerting.mark_told(con, incident_id, name, db.now())
-        _note(con, d["alert"]["id"], name, "sent", d["reason"])
+        for incident_id, d in news.items():
+            alerting.mark_told(con, incident_id, name, db.now())
+            _note(con, d["alert"]["id"], name, "sent", d["reason"])
         db.resolve(con, None, "NOTIFICATION_FAILED", key=name)
         sent.append(name)
     if attempt + 1 >= FAILURES_TO_REPORT:
         for name, error in failed.items():
             db.condition(con, "NOTIFICATION_FAILED", "error",
                          f"Alerts are not getting through by {name}: {error}.", key=name)
-    retries = []
-    if waits:
-        retries.append((min(waits), 0))
-    if failed and attempt < len(RETRY_AFTER):
-        at = datetime.now(timezone.utc) + timedelta(seconds=RETRY_AFTER[attempt])
-        retries.append((at.isoformat(timespec="seconds"), attempt + 1))
+    # Whatever is true by then is what will be said.
     project_id = job["project_id"] if job is not None else None
-    for at, n in retries:
-        # One waiting message per event is enough: it will say whatever is true by then.
-        if not db.pending(con, "notify", project_id, besides=job,
-                          incident_id=incident_id, attempt=n):
-            db.enqueue(con, "notify", {"incident_id": incident_id, "attempt": n},
-                       project_id, available_at=at)
+    if waits:
+        queue(con, project_id, list(waits), at=min(waits.values()))
+    if unsent and attempt < len(RETRY_AFTER):
+        at = datetime.now(timezone.utc) + timedelta(seconds=RETRY_AFTER[attempt])
+        queue(con, project_id, sorted(unsent), attempt + 1,
+              at=at.isoformat(timespec="seconds"))
     return {"sent": sent, "failed": failed}
 
 

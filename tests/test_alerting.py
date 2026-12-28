@@ -27,6 +27,7 @@ class Site:
                  exit_ratio=0.7):
         self.con, self.polarity, self.threshold = con, polarity, threshold
         self.needed, self.mmu, self.exit_ratio = needed, mmu, exit_ratio
+        self.scores = {}
         t = db.now()
         self.project = con.execute(
             "INSERT INTO project(uuid,name,aoi_geojson,aoi_area_km2,analysis_crs,"
@@ -51,9 +52,14 @@ class Site:
             alerting.exit_level(self.threshold, self.exit_ratio, self.polarity),
             self.polarity))
         smallest = alerting.min_pixels(self.mmu, 100.0)
+        before = [self.scores[t] for t in sorted(self.scores, reverse=True) if t < at]
+        after = [self.scores[t] for t in sorted(self.scores) if t > at]
+        self.scores[at] = power
         sightings = alerting.judge(
-            self.con, self.methodology, at, power=power, level=level, exit_at=exit_at,
-            smallest=smallest, crs=CRS, transform=GRID, needed=self.needed,
+            before=before, after=after if kind == "forward" else (),
+            con=self.con, methodology_id=self.methodology, sensed_at=at, power=power,
+            level=level, exit_at=exit_at, smallest=smallest, crs=CRS, transform=GRID,
+            needed=self.needed,
             aoi_area_m2=AOI_M2, polarity=self.polarity, late=kind == "forward",
             past=alerting.history(self.con, self.methodology, at))
         best = alerting.patch_score(power, smallest)
@@ -73,7 +79,7 @@ class Site:
                 self.con, run, project_id=self.project, methodology_id=self.methodology,
                 sensed_at=at, polarity=self.polarity, threshold=self.threshold,
                 aoi_area_m2=AOI_M2, title="t", sightings=sightings, drafts=drafts,
-                inherit=kind == "reanalysis")
+                needed=self.needed, inherit=kind == "reanalysis")
         self.last = sightings
         return [(r["reason"], r["confidence"]) for r in raised]
 
@@ -180,6 +186,16 @@ def test_changes_in_two_places_do_not_confirm_each_other(con):
     assert len(site.events()) == 2
 
 
+def test_the_same_ground_has_to_be_seen_again(con):
+    """Two blots of noise in one corner of a site are one place, and no confirmation."""
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((np.s_[10:20, 10:20], 5.0)))
+    site.see("2025-01-06", site.scene((np.s_[10:18, 28:36], 5.0)))
+    assert [(s.state, s.confidence) for s in site.last] == [("seen", "provisional")]
+    assert site.see("2025-01-11", site.scene((np.s_[10:18, 28:36], 5.0))) == \
+        [("confirmed", "confirmed")]
+
+
 def test_a_method_can_confirm_by_its_own_rule(con):
     site = Site(con, needed=3)
     s = alerting.judge(
@@ -203,6 +219,65 @@ def test_new_ground_beside_a_known_event_is_growth_with_only_the_new_area(con):
     assert len(site.events()) == 1
 
 
+def test_patches_close_together_are_one_place(con):
+    site = Site(con)
+    track, field, far = np.s_[2:4, 0:20], np.s_[10:20, 5:15], np.s_[50:60, 50:60]
+    assert site.see("2025-01-01", site.scene((track, 5.0), (field, 5.0), (far, 5.0))) == \
+        [("opened", "confirmed")] * 2
+    assert [(len(s.areas), s.area_m2) for s in site.last] == [(2, 14_000), (1, 10_000)]
+    # Joined by what already belongs to it: next to the field, out of reach of the track.
+    assert site.see("2025-01-06", site.scene((field, 5.0), (np.s_[10:20, 25:35], 5.0))) \
+        == [("grew", "confirmed")]
+    assert len(site.events()) == 2
+
+
+def test_change_all_over_a_site_is_one_event(con, monkeypatch):
+    monkeypatch.setattr(alerting, "PLACE_M", 30.0)
+    dots = [np.s_[y:y + 4, x:x + 4] for y in range(0, 60, 15) for x in range(0, 60, 15)]
+    few, many = Site(con), Site(con)
+    assert len(few.see("2025-01-01", few.scene(*((d, 5.0) for d in dots[:8])))) == 8
+    assert many.see("2025-01-01", many.scene(*((d, 5.0) for d in dots))) == \
+        [("opened", "confirmed")]
+    assert len(many.last[0].areas) == 16
+
+
+def test_growth_is_told_once_it_matters(con):
+    site = Site(con, mmu=300)
+    def front(width):
+        return site.scene((np.s_[10:50, 0:width], 5.0))
+    site.see("2025-01-01", front(30))
+    assert site.see("2025-01-06", front(33)) == []          # 1 more column than the edge
+    assert site.see("2025-01-11", front(34)) == []
+    assert site.see("2025-01-16", front(35)) == [("grew", "confirmed")]     # 10% in all
+    a = con.execute("SELECT * FROM alert ORDER BY id DESC").fetchone()
+    assert a["new_area_m2"] == 3 * 40 * 100
+
+
+def test_a_large_change_beside_a_small_known_one_does_not_wait(con):
+    site = Site(con, needed=2)
+    small, large = (np.s_[0:4, 0:4], 5.0), (np.s_[10:40, 0:30], 5.0)
+    site.see("2025-01-01", site.scene(small))
+    site.see("2025-01-06", site.scene(small))
+    assert site.see("2025-01-11", site.scene(small, large)) == [("grew", "provisional")]
+    assert "seen once so far" in alerting.lead(site.last[0], 2)
+    assert _told(con, 1, db.now()) == ("opened", True)
+    assert site.see("2025-01-16", site.scene(small, large)) == [("confirmed", "confirmed")]
+    later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    assert _told(con, 1, later) == ("confirmed", True)
+    assert site.see("2025-01-21", site.scene(small, large)) == []
+
+
+def test_only_a_step_to_high_severity_is_news(con, monkeypatch):
+    past = [{"score": 3.05 + i / 10, "area_m2": 1e9} for i in range(20)]
+    monkeypatch.setattr(alerting, "history", lambda *a: past)
+    site = Site(con)
+    assert site.see("2025-01-01", site.scene((HERE, 3.5))) == [("opened", "confirmed")]
+    assert site.last[0].severity == "low"
+    assert site.see("2025-01-06", site.scene((HERE, 4.9))) == []
+    assert site.last[0].severity == "medium"
+    assert site.see("2025-01-11", site.scene((HERE, 9.0))) == [("stronger", "confirmed")]
+
+
 def test_an_edge_that_flickers_by_a_pixel_is_not_growth(con):
     site = Site(con, mmu=300)
     site.see("2025-01-01", site.scene((np.s_[10:30, 10:30], 5.0)))
@@ -218,6 +293,22 @@ def test_an_event_closes_after_its_ground_looked_normal_for_the_cooldown(con):
     assert site.events()[0]["state"] == "closed"
     assert site.see("2025-03-01", site.scene((HERE, 5.0))) == [("opened", "confirmed")]
     assert len(site.events()) == 2
+
+
+def test_a_first_sighting_that_does_not_last_closes_soon(con):
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    site.see("2025-01-06", site.scene())
+    site.see("2025-01-11", site.scene(hidden=[HERE]))
+    assert site.events()[0]["state"] == "open"
+    site.see("2025-01-16", site.scene())
+    assert site.events()[0]["state"] == "closed"
+    # One that was confirmed was real, and is watched for longer.
+    for day in ("2025-02-01", "2025-02-06"):
+        site.see(day, site.scene((THERE, 5.0)))
+    for day in ("2025-02-11", "2025-02-16", "2025-02-21"):
+        site.see(day, site.scene())
+    assert [e["state"] for e in site.events()] == ["closed", "open"]
 
 
 def test_months_of_cloud_never_close_an_event(con):

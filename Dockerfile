@@ -11,27 +11,25 @@ RUN npm run build
 # --- runtime ---
 FROM python:3.12-slim
 WORKDIR /app
+# GDAL, which reads the images, takes this one from the system, and the slim image has none.
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
 # The frozen set pins every transitive dependency to a version that passed the
 # test suite; requirements.txt remains the loose floor for local dev.
 COPY requirements-frozen.txt .
 RUN pip install --no-cache-dir --default-timeout=120 --retries=10 -r requirements-frozen.txt
-# Run as a fixed non-root uid (1000, the usual first user on Linux hosts) so the
-# bind-mounted ./data stays writable without chown gymnastics on either platform.
-RUN useradd --uid 1000 --create-home snitch && mkdir -p /data && chown snitch /data
+# Some of these are first needed when an image comes in. Notice here that one does not load.
+RUN python -c "import rasterio.warp, pyproj, scipy.ndimage, shapely, skimage.measure, PIL.Image"
+# Snitch runs as this user. The entrypoint starts as root only to hand it the data directory.
+RUN useradd --uid 1000 --create-home snitch && mkdir -p /data && chown snitch:snitch /data
+COPY --chmod=755 scripts/docker-entrypoint.sh /usr/local/bin/
 COPY snitch/ ./snitch/
 COPY recipes/ ./recipes/
-COPY README.md BUILD.md ./
-# The Settings page writes to this one.
-COPY --chown=snitch config.yaml ./
+COPY README.md BUILD.md config.yaml ./
 COPY --from=ui /ui/dist ./frontend/dist
-# Build-time reference check (spec §19): an unresolvable citation fails the image.
-# Builds with no network access must opt out explicitly:
-#   docker build --build-arg VERIFY_REFERENCES=0 .
-ARG VERIFY_REFERENCES=1
-RUN if [ "$VERIFY_REFERENCES" = "1" ]; then python -m snitch.recipes; fi
 # Written into evidence bundles, so that a result can be traced to the code behind it:
 #   docker compose build --build-arg SNITCH_COMMIT="$(git rev-parse HEAD)"
 ARG SNITCH_COMMIT=
 ENV SNITCH_COMMIT=$SNITCH_COMMIT SNITCH_DATA_DIR=/data
-USER snitch
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["uvicorn", "snitch.api:app", "--host", "0.0.0.0", "--port", "8000"]

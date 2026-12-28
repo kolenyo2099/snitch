@@ -287,7 +287,7 @@ def test_evidence_bundle_is_self_contained(env):
             assert hashlib.sha256(z.read(name)).hexdigest() == meta["sha256"]
         method = z.read("method.md").decode()
         assert "doi.org/10.1016/j.rse.2014.01.011" in method
-        assert "Cannot distinguish harvest from illegal clearing." in method
+        assert all(limit in method for limit in RECIPES["vegetation_loss_optical"]["limitations"])
         assert "Threshold and how it was chosen" in method
 
 

@@ -186,6 +186,16 @@ def _day(iso: str) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
+def _in_words(text: str) -> str:
+    """Stored sentences name a day the way the catalogue does. A person reads 2 December 2026."""
+    def day(found) -> str:
+        try:
+            return _day(found[0])
+        except ValueError:              # it only looked like one
+            return found[0]
+    return re.sub(r"\b\d{4}-\d\d-\d\d\b", day, text)
+
+
 def _alert(con, alert_uuid: str) -> dict:
     a = dict(con.execute(
         "SELECT a.*, p.name project_name, p.uuid project_uuid, i.uuid incident_uuid,"
@@ -247,13 +257,13 @@ def about(con, items: list[tuple[str, str | None]]) -> Message:
         state, *where = _standing(first)
         return Message(
             id=f"{first['uuid']}-{why or 'alert'}",
-            title=f"{first['project_name']}: {headline(first)}",
+            title=f"{first['project_name']}: {headline(first, why)}",
             text="\n".join([state, f"Method: {first['method']}.",
-                            first["explanation_text"], *where]),
+                            _in_words(first["explanation_text"]), *where]),
             url=data["alerts"][0]["url"], pictures=_pictures(con, first), data=data)
     text, pictures = [], {}
     for n, (a, reason) in enumerate(alerts, 1):
-        news = headline(a)
+        news = headline(a, reason)
         text.append("\n".join([f"{n}. {news[0].upper()}{news[1:]} "
                                f"({a['method']})", *_standing(a),
                                f"{_base_url()}/alerts/{a['uuid']}"]))
@@ -262,22 +272,25 @@ def about(con, items: list[tuple[str, str | None]]) -> Message:
     return Message(
         id="-".join([first["uuid"], str(len(alerts)), why or "alert"]),
         title=f"{first['project_name']}: {len(alerts)} changes. Largest: "
-              + headline(max((a for a, _ in alerts), key=lambda a: a["changed_area_m2"])),
+              + headline(*max(alerts, key=lambda x: x[0]["changed_area_m2"])),
         text="\n\n".join(text), pictures=pictures, data=data,
         url=f"{_base_url()}/projects/{first['project_uuid']}")
 
 
-def headline(a: dict) -> str:
-    """What is new about an event, in a few words."""
+def headline(a: dict, told: str | None = None) -> str:
+    """What is new about an event, in a few words. ``told`` is what makes it news to the
+    person who reads it (see ``alerting.worth_telling``): somebody who has not heard of an
+    event yet cannot be told that it has grown."""
     from .explain import area
-    reasons = (a["reason"] or "").split(",")
+    reasons = [told] if told else (a["reason"] or "").split(",")
+    size = area(a["changed_area_m2"])
     if "grew" in reasons:
-        return f"change has grown by {area(a['new_area_m2'] or 0)}"
+        return f"change has grown to {size}"
     if "confirmed" in reasons:
-        return f"change confirmed, {area(a['changed_area_m2'])}"
+        return f"change confirmed, {size}"
     if "stronger" in reasons:
         return f"change is now {a['severity']} severity"
-    return f"new change, {area(a['changed_area_m2'])}"
+    return f"new change, {size}"
 
 
 def queue(con, project_id: int, incident_ids: list[int], attempt: int = 0,
@@ -498,7 +511,7 @@ def _trouble(con, rows) -> Message:
         site = names.get(r["project_id"])
         remedy = json.loads(r["detail_json"] or "{}").get("remedy", "")
         items.append(f"{site['name']}: " if site else "")
-        items[-1] += f"{r['message']} {remedy}".strip()
+        items[-1] += _in_words(f"{r['message']} {remedy}".strip())
     sites = {r["project_id"] for r in rows}
     only = names.get(next(iter(sites))) if len(sites) == 1 else None
     title = (f"{only['name']} is not being watched properly" if only else

@@ -21,7 +21,7 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (adapters, alerting, artifacts, auth, config, db, gee, geo, masks, notify,
+from . import (adapters, alerting, artifacts, auth, config, db, fetch, gee, geo, masks, notify,
                photographs, pwtt, recipes, scheduler, status)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -236,9 +236,9 @@ def events(c=Depends(con), site: str | None = None, method: str | None = None,
            since: str | None = None, until: str | None = None, geometry: bool = False,
            sort: Literal["newest", "largest"] = "newest", limit: int = 50,
            cursor: str | None = None):
-    """One entry per event, newest first unless ``sort`` says otherwise. ``review`` is waiting (for a verdict), early (one
-    image shows it so far), new, true, false, unclear, acknowledged or decided; ``state`` is
-    open or closed; ``since`` and ``until`` are days."""
+    """One entry per event, newest first unless ``sort`` says otherwise. ``review`` is waiting
+    (for a verdict), early (one image shows it so far), new, true, false, unclear, acknowledged
+    or decided; ``state`` is open or closed; ``since`` and ``until`` are days."""
     if cursor:
         last, _, number = cursor.rpartition("|")
         try:
@@ -356,7 +356,7 @@ def aoi_supply(body: AoiIn):
             try:
                 out[name] = answer.result()
             except Exception as e:  # noqa: BLE001
-                out[name], out["errors"][name] = None, adapters.why(e)
+                out[name], out["errors"][name] = None, fetch.why(e)
     return out
 
 
@@ -1087,8 +1087,8 @@ def get_config():
             "default": None if hidden else s.default, "type": s.type, "label": s.label,
             "help": s.help, "secret": s.secret,
             "choices": list(s.choices), "minimum": s.minimum, "env": env,
-            "restart": s.restart, "readOnly": s.env_only or env is not None}
-    return {"path": config.PATH, "keys": keys}
+            "readOnly": s.env_only or s.by_hand or env is not None}
+    return {"path": config.saved_path(), "keys": keys}
 
 
 class ConfigIn(BaseModel):
@@ -1113,14 +1113,13 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
         try:
             config.save(good)
         except OSError as e:
-            raise HTTPException(500, f"{config.PATH} cannot be written: {e.strerror}. "
+            raise HTTPException(500, f"{config.saved_path()} cannot be written: {e.strerror}. "
                                      "Nothing was changed.") from None
     if "ui.password" in good:
         auth.stay_in(request, response)
     if any(name.startswith("notifications.") for name in good):
         notify.hurry(c)
-    return {"applied": {k: "restart" if config.SETTINGS[k].restart else "live"
-                        for k in good}, "rejected": rejected}
+    return {"applied": sorted(good), "rejected": rejected}
 
 
 @app.get(f"{V1}/notifications")

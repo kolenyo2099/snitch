@@ -97,6 +97,35 @@ def test_the_same_fault_every_night_is_one_problem_with_a_beginning(client, reco
     assert r.json()["acknowledged"] == 3 and status.problems(records.con) == []
 
 
+@pytest.mark.parametrize("kind, error, title, text, remedy", [
+    ("baseline", RuntimeError("40 images could not be read"),
+     "Learning what is normal failed", "40 images could not be read", "next check"),
+    ("run", KeyError("B04"), "Scoring an image failed",
+     "Scoring the image of 2025-05-02 failed: KeyError: 'B04'", "next check"),
+    ("backtest", RuntimeError("the archive is empty"), "Looking back at past images failed",
+     "The archive is empty", "Start it again"),
+])
+def test_what_failed_is_called_by_its_name(client, records, monkeypatch, kind, error, title,
+                                           text, remedy):
+    """With nothing learned nothing is watched. "An image could not be scored" would make
+    that sound like bad luck with one night."""
+    from snitch import db, worker
+    site = records.site(learned=kind != "baseline")
+
+    def fails(con, job, payload):
+        raise error
+    monkeypatch.setitem(worker.HANDLERS, kind, fails)
+    job = db.enqueue(records.con, kind, {
+        "project_id": site["id"],
+        "item": {"properties": {"datetime": "2025-05-02T10:00:00Z"}}}, site["id"])
+    records.con.execute("UPDATE job SET max_attempts=1 WHERE id=?", (job,))
+    worker.run_one(records.con)
+    [p] = client.get(f"{V1}/projects/{site['uuid']}").json()["problems"]
+    assert (p["title"], p["message"]) == (title, text) and remedy in p["remedy"]
+    state = client.get(f"{V1}/projects/{site['uuid']}").json()["state"]
+    assert (state["level"], state["title"], state["text"]) == ("attention", title, text)
+
+
 def test_a_job_that_waits_for_the_night_is_not_work_in_progress(client, records):
     site = records.site()
     later = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(timespec="seconds")
@@ -160,7 +189,7 @@ def test_an_event_is_one_entry_however_often_it_was_in_the_news(client, records)
     records.sighting(event, gone, "hidden")
     e, = client.get(f"{V1}/events").json()["items"]
     assert (e["alert"], e["n_alerts"], e["area_m2"]) == (last, 3, 20_000)
-    assert e["headline"].startswith("change has grown")
+    assert e["headline"] == "change has grown to 2.0 hectares"
     assert (e["last_seen_at"][:10], e["now"]) == ("2025-05-01", "hidden")
     assert e["part"] == "south-west" and e["location"]["lat"] == pytest.approx(0.0015, abs=1e-3)
 

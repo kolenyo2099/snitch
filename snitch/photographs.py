@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import adapters, alerting, artifacts, chips, db, geo, masks, status
+from . import adapters, alerting, artifacts, chips, db, fetch, geo, masks, status
 from .log import log
 from .recipes import REGISTRY as RECIPES
 from .worker import handler
@@ -106,7 +106,7 @@ def find(con, job, payload):
             log.warning("no photograph", extra={"extra": {"alert": alert["uuid"],
                                                           "error": str(e)}})
             found = {**json.loads(alert["photographs_json"] or "{}"),
-                     "error": adapters.why(e), "looked_at": db.now()}
+                     "error": fetch.why(e), "looked_at": db.now()}
         con.execute("UPDATE alert SET photographs_json=? WHERE id=?",
                     (json.dumps(found), alert_id))
         if "error" in found:            # it will not answer for the next event either

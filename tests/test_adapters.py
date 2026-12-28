@@ -1,5 +1,4 @@
 """P1 adapter contract: windowed mixed-resolution COGs become one xarray grid."""
-from datetime import datetime, timezone
 
 import httpx
 import numpy as np

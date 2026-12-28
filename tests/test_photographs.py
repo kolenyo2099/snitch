@@ -284,7 +284,8 @@ def test_an_event_nobody_looked_up_yet_goes_first(records, archive, found):
     site, event, _ = found
     con = records.con
     archive.cloudy = lambda day: day > ago(31)
-    later = [records.alert(site, ago(d)) for d in (20, 10)]
+    for d in (20, 10):
+        records.alert(site, ago(d))
     newest_first = [r["id"] for r in con.execute(
         "SELECT id FROM alert ORDER BY sensed_at DESC")]
     assert photographs.wanted(con, site["id"]) == newest_first

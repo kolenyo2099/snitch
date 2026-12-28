@@ -120,6 +120,7 @@ def test_the_backup_can_be_restored(records, tmp_path):
     from snitch import config
     records.site("kept")
     artifacts.put_bytes(records.con, b"raster", "image/tiff", ".tif")
+    config.save({"alerts.cooldown_days": 20})
     # The API calls its database snitch.db; the fixture does not.
     with sqlite3.connect(tmp_path / "snitch.db") as dst:
         records.con.backup(dst)
@@ -129,11 +130,12 @@ def test_the_backup_can_be_restored(records, tmp_path):
     assert out.returncode == 0, out.stderr
     archive = out.stdout.strip()
     assert os.listdir(tmp_path / "backups") == [os.path.basename(archive)]
+    assert os.stat(archive).st_mode & 0o077 == 0, "it holds passwords"
     with tarfile.open(archive) as t:
         t.extractall(tmp_path / "restored", filter="data")
     root = tmp_path / "restored" / os.path.basename(archive).removesuffix(".tar.gz")
     con = sqlite3.connect(root / "snitch.db")
     assert con.execute("SELECT name FROM project").fetchall() == [("kept",)]
-    assert (root / "config.yaml").exists()
+    assert (root / "config.yaml").exists() and "20" in (root / "settings.yaml").read_text()
     stored = [f for _, _, names in os.walk(root / "artifacts") for f in names]
     assert len(stored) == 1

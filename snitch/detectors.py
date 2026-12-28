@@ -117,7 +117,7 @@ class HarmonicResidual:
         return out
 
     def alignment_pair(self, target: dict, baseline: dict):
-        """Comparable rasters for the stage-6 phase-correlation check: the model's
+        """Comparable rasters for the check that images lie on top of each other: the model's
         mean-level plane and the observed index it predicts."""
         name = "NDVI"
         a, b = self.INDICES[name]
@@ -125,11 +125,7 @@ class HarmonicResidual:
 
     def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
-        notes: list[str] = []
-        if baseline["n_obs"] < self.spec.min_baseline_observations:
-            notes.append(f"BASELINE_TOO_SHORT: fitted on {baseline['n_obs']} "
-                         f"observations, {self.spec.min_baseline_observations} "
-                         "recommended; residual scale is unreliable.")
+        notes = _too_short(baseline, self.spec)
         X = _design(np.array([day]), baseline["harmonics"])[0]
         zs, direction, residuals = [], {}, {}
         for name, (a, b) in self.INDICES.items():
@@ -149,8 +145,8 @@ class HarmonicResidual:
         valid = np.isfinite(score)
         score = np.where(valid, score, np.nan).astype("float32")
         if valid.sum() and np.nanmean(np.abs(np.stack(zs))[np.isfinite(np.stack(zs))]) > 10:
-            notes.append("Residuals are unusually large everywhere; suspect an "
-                         "unmasked cloud or a radiometric mismatch.")
+            notes.append("The whole site looks unlike anything before. That may be haze or "
+                         "a faulty image rather than the ground.")
         return DetectorResult(score, valid, direction,
                               {"baseline_n_obs": baseline["n_obs"],
                                "_residuals": residuals}, notes)
@@ -268,8 +264,8 @@ def _odds(value, usual, spread, least: float):
 def _too_short(baseline: dict, spec: DetectorSpec) -> list[str]:
     if baseline["n_obs"] >= spec.min_baseline_observations:
         return []
-    return [f"BASELINE_TOO_SHORT: what is normal here was learned from {baseline['n_obs']} "
-            f"images; {spec.min_baseline_observations} are recommended."]
+    return [f"What is normal here was learned from only {baseline['n_obs']} images; "
+            f"{spec.min_baseline_observations} are recommended."]
 
 
 def _gaussian_pdf(x, mean, sigma):
@@ -371,14 +367,12 @@ class RaddProbabilistic:
         clipped = np.clip(log_odds, -80, 80)
         probability = 1.0 / (1.0 + np.exp(-clipped))
         probability = np.where(valid, probability, np.nan).astype("float32")
-        notes = []
-        if baseline["n_obs"] < self.spec.min_baseline_observations:
-            notes.append("BASELINE_TOO_SHORT: radar mixture components are unstable.")
         return DetectorResult(probability, valid, {"backscatter": "decrease"},
                               {**offsets, "baseline_n_obs": baseline["n_obs"],
                                "confirmation_probability": float(params.get(
                                    "confirmation_probability", 0.975)),
-                               "previous_probability_used": previous is not None}, notes)
+                               "previous_probability_used": previous is not None},
+                              _too_short(baseline, self.spec))
 
 
 class DNBR:
@@ -731,9 +725,9 @@ class S1RatioFlood:
             unusual = drop < -self.SPREADS * np.maximum(baseline["sigma"][pol], self.LEAST)
             ratio = np.where(unusual & (now < self.DARK[pol]), ratio, np.minimum(ratio, 1.0))
         valid = np.isfinite(now) & np.isfinite(usual)
-        assumptions = _too_short(baseline, self.spec)
+        notes = _too_short(baseline, self.spec)
         if weather < -1.5:
-            assumptions.append(
+            notes.append(
                 f"The whole site returned {-weather:.1f} dB less than usual, which is what "
                 "frozen or very dry ground does. That much was left out, so a flood that "
                 "covers most of the site would look smaller than it is.")
@@ -744,19 +738,14 @@ class S1RatioFlood:
         if params.get("threshold_mode") == "otsu":
             cut = _otsu(np.where(valid, (now - weather) / np.minimum(usual, -1.0), np.nan))
             if cut is None or cut <= 1.0:
-                assumptions.append("Otsu could not find a split in this scene; the fixed "
-                                   "threshold was used instead.")
+                notes.append("Otsu's method found no split between wet and dry in this "
+                             "image, so the fixed threshold was used.")
             else:
                 aux["derived_threshold"] = float(cut)
         return DetectorResult(
             np.where(valid, ratio, np.nan).astype("float32"), valid,
             {f"{pol.lower()}_db": float(np.nanmedian(drop)) if valid.any() else 0.0},
-            aux, assumptions=assumptions, notes=assumptions + [
-                "SAR reads smooth dry surfaces — tarmac, sand, dry riverbeds — as "
-                "water, under-detects flooding beneath vegetation canopy and in dense "
-                "urban areas because of double bounce, and loses open water entirely "
-                "when wind roughens the surface."],
-            )
+            aux, notes)
 
 
 class WishartOmnibus:
@@ -779,8 +768,8 @@ class WishartOmnibus:
         threshold_semantics=("Per-pixel probability of seeing this much difference when "
                              "nothing changed, given speckle and how much this ground "
                              "normally varies. At 0.01, one pixel in a hundred is expected "
-                             "to cross by chance alone; the run summary states that "
-                             "expected count for this AOI."),
+                             "to cross by chance alone; every image states how many that "
+                             "is."),
         reference={"citation": ("Conradsen, K., Nielsen, A.A. & Skriver, H. (2016). "
                                 "Determining the points of change in time series of "
                                 "polarimetric SAR data. IEEE TGRS 54(5), 3007-3024."),
@@ -896,11 +885,8 @@ class WishartOmnibus:
              "expected_false_positives": by_chance,
              "_loewner": {"increase": up, "decrease": down}},
             assumptions + [
-                f"At alpha={alpha:g} over {int(valid.sum())} valid pixels, {by_chance} pixels "
-                "are expected to cross by chance alone; the minimum mapping unit is what "
-                "suppresses them.",
-                "The Wishart model assumes unfiltered multilook intensities. Speckle "
-                "filtering this input would invalidate the p-value."],
+                f"Chance alone makes about {by_chance:,} of the {int(valid.sum()):,} pixels "
+                f"cross the threshold of {alpha:g}. That is why small patches are ignored."],
             assumptions)
 
 
@@ -933,10 +919,8 @@ class PwttDamage:
                              "backscatter, pre-conflict period versus the two months "
                              "ending on this acquisition. The published cut is 3; the "
                              "reference application ships 3.3."),
-        reference={"citation": ("Ballinger, O. (2025). The Pixelwise T-Test: a new "
-                                "algorithm for battle damage detection using "
-                                "Sentinel-1 imagery. Remote Sensing of Environment."),
-                   "url": "https://www.sciencedirect.com/science/article/pii/S0034425725004298"},
+        reference={"citation": "Ballinger (2025), RSE 331, 115025.",
+                   "url": "https://doi.org/10.1016/j.rse.2025.115025"},
         param_schema={"war_start": {"type": "string", "default": None},
                       "pre_interval": {"type": "number", "default": 12.0},
                       "post_interval": {"type": "number", "default": 2.0},
@@ -972,9 +956,9 @@ class PwttDamage:
                 np.full(shape, np.nan, "float32"), np.zeros(shape, bool), None,
                 {"inference_start": settings["inference_start"],
                  "war_start": settings["war_start"]},
-                [f"The two-month window ending on {sensed_at[:10]} starts before the "
-                 f"conflict date {settings['war_start']}, so no damage test is "
-                 "possible for this acquisition."])
+                [f"The {settings['post_interval']:g} months of images up to {sensed_at[:10]} "
+                 f"begin before the conflict date {settings['war_start']}, so there is "
+                 "nothing to compare yet."])
 
         coverage = pwtt.coverage(aoi, settings)
         score = pwtt.t_statistic_grid(aoi, settings, target["_crs"],
@@ -983,23 +967,16 @@ class PwttDamage:
         valid = np.isfinite(score)
         notes = []
         floor = int(params.get("min_scenes_per_orbit", 4))
-        if min(coverage["min_pre_scenes_per_orbit"],
-               coverage["min_post_scenes_per_orbit"]) < floor:
-            notes.append(
-                f"BASELINE_TOO_SHORT: the thinnest orbit contributes "
-                f"{coverage['min_pre_scenes_per_orbit']} pre-conflict and "
-                f"{coverage['min_post_scenes_per_orbit']} post-event scenes; the "
-                "normal approximation behind the p-values assumes more.")
-        assumptions = list(notes)
-        notes.append("Damage is scored only where Dynamic World reported built-up "
-                     "cover above 0.1 before the conflict; everything outside that "
-                     "mask is unscored, not undamaged.")
+        before, after = (coverage[f"min_{k}_scenes_per_orbit"] for k in ("pre", "post"))
+        if min(before, after) < floor:
+            notes.append(f"An orbit has only {before} images from before the fighting, or only "
+                         f"{after} from after it. The result is less certain than usual.")
         return DetectorResult(
             np.where(valid, score, np.nan).astype("float32"), valid, None,
             {"compute_backend": "gee", "method_windows": settings,
              "coverage": coverage,
              "eecu_estimate": pwtt.eecu_estimate(shape, coverage["post_scenes"])},
-            notes, assumptions)
+            notes)
 
 
 REGISTRY = {d.spec.id: d for d in [

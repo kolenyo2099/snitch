@@ -1,101 +1,106 @@
-"""The CDSE lane: credential exchange, band-name resolution, href rewriting — and
-honesty about what is missing when it is not configured."""
+"""Reading straight from Copernicus: keys that open the images and end some day, bands with
+their resolution in the name, no more connections than an account may have."""
 import numpy as np
 import pytest
+from affine import Affine
 
-from snitch import adapters, cdse, masks
-from snitch.adapters import SceneRef, StacAdapter
+from conftest import tif
+from snitch import adapters, cdse, config, masks
+from snitch.adapters import StacAdapter
+
+AOI = {"type": "Polygon", "coordinates": [[
+    [2.9991, 0.0002], [3.0060, 0.0002], [3.0060, 0.0035],
+    [2.9991, 0.0035], [2.9991, 0.0002]]]}
+BANDS = ["B02", "B03", "B04", "B08", "B11", "B12"]
 
 
-def _scene(assets):
-    return SceneRef(scene_id="S", platform="S2", datetime="2025-06-26T10:17:01",
-                    collection="sentinel-2-l2a", adapter="cdse",
-                    relative_orbit=None, pass_direction=None, source_uri="u",
-                    item={"assets": assets})
+def scene(value=4000, name="S2B_MSIL2A_20250626T101559_N0511_R065_T31NDA_20250626T122000"):
+    """An item of their catalogue, and its files by path."""
+    files, assets = {}, {}
+    for band in [*BANDS, "SCL"]:
+        path = f"/eodata/Sentinel-2/{name}/{band}.tif"
+        files[path] = tif(np.full((256, 256), 4 if band == "SCL" else value, "uint16"),
+                          "EPSG:32631", Affine(10, 0, 499000, 0, -10, 2000))
+        assets[f"{band}_{'10m' if band in BANDS[:4] else '20m'}"] = {"href": f"s3:/{path}"}
+    return {"id": name, "collection": "sentinel-2-l2a", "assets": assets,
+            "properties": {"datetime": "2025-06-26T10:15:59Z"}}, files
 
 
 @pytest.fixture
-def no_creds(monkeypatch):
-    monkeypatch.delenv("CDSE_CLIENT_ID", raising=False)
-    monkeypatch.delenv("CDSE_CLIENT_SECRET", raising=False)
-    cdse.invalidate()
+def copernicus(image_server, monkeypatch):
+    """Their store, and somebody with keys to it."""
+    monkeypatch.setitem(cdse.STORE, "AWS_S3_ENDPOINT", image_server.host)
+    monkeypatch.setitem(cdse.STORE, "AWS_HTTPS", "NO")
+    monkeypatch.setenv("CDSE_S3_ACCESS_KEY", "mine")
+    monkeypatch.setenv("CDSE_S3_SECRET_KEY", "secret")
+    item, image_server.files = scene()
+    image_server.key = "mine"
+    monkeypatch.setattr(adapters, "_ask", lambda *a: {"features": [item]})
+    return image_server
 
 
-def test_cdse_band_resolution_understands_2025_suffixes():
-    a = StacAdapter("cdse")
-    s = _scene({"B04_20m": {"href": "s3://eodata/b04.jp2"},
-                "SCL_20m": {"href": "s3://eodata/scl.jp2"}})
-    assert a._href(s, "B04") == "s3://eodata/b04.jp2"
-    assert a._href(s, "SCL") == "s3://eodata/scl.jp2"
-    with pytest.raises(KeyError):
-        a._href(s, "cs")
+def load(item, bands=("B04",), source="cdse"):
+    return StacAdapter(source).load(adapters.scene_ref(item, source), AOI, list(bands),
+                                    resolution=10, target_crs="EPSG:32631")
 
 
-def test_health_unconfigured_is_false_and_actionable(no_creds):
-    h = StacAdapter("cdse").health()
-    assert h["ok"] is False and "CDSE_CLIENT_ID" in h["error"]
+def test_images_are_read_with_the_keys_and_without_the_offset(copernicus):
+    """ESA stores 1000 more than there is since 2022, and here only the name says so."""
+    item, _ = scene()
+    assert float(load(item)["B04"].mean()) == pytest.approx(0.3)
+    old, copernicus.files = scene(3000, "S2A_MSIL2A_20210626T101559_N0301_R065_T31NDA_X")
+    assert float(load(old)["B04"].mean()) == pytest.approx(0.3)
 
 
-def test_sign_refuses_s3_when_unconfigured(no_creds):
-    with pytest.raises(RuntimeError):
+@pytest.mark.parametrize("properties, offset", [
+    ({"processing:version": "05.11"}, -0.1), ({"s2:processing_baseline": "03.01"}, 0),
+    ({"s2:processing_baseline": "05.11"}, -0.1), ({}, 0),
+    ({"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True}, 0)])
+def test_the_offset_is_taken_off_exactly_once(properties, offset):
+    assert adapters._boa_offset({"id": "S2A_X", "properties": properties}) == offset
+
+
+def test_no_more_connections_than_an_account_may_have(copernicus):
+    item, _ = scene()
+    copernicus.pause = 0.02
+    load(item, BANDS)
+    assert 1 < copernicus.most <= cdse.CONNECTIONS
+    assert StacAdapter("cdse").images_at_once == 1 < StacAdapter("earthsearch").images_at_once
+
+
+def test_without_keys_nobody_is_asked(monkeypatch, image_server):
+    for key in cdse.KEYS:
+        monkeypatch.delenv(key, raising=False)
+    assert adapters.usable(["cdse", "earthsearch"], "S2") == ["earthsearch"]
+    health = StacAdapter("cdse").health()
+    assert not health["ok"] and all(key in health["error"] for key in cdse.KEYS)
+    with pytest.raises(RuntimeError, match="CDSE_S3_ACCESS_KEY"):
         StacAdapter("cdse")._sign("s3://eodata/Sentinel-2/x.jp2")
 
 
-class _Resp:
-    def __init__(self, status_code, body):
-        self.status_code, self._b = status_code, body
-        self.text = str(body)
-
-    def json(self):
-        return self._b
-
-
-def test_credential_exchange_and_read_env(monkeypatch, no_creds):
-    posts = []
-
-    def fake_post(url, **kw):
-        posts.append(url)
-        if "identity" in url:
-            assert kw["data"]["grant_type"] == "client_credentials"
-            return _Resp(200, {"access_token": "tok", "expires_in": 600})
-        assert kw["headers"]["Authorization"] == "Bearer tok"
-        return _Resp(200, {"accesskey": "AKIA", "secretkey": "sec"})
-
-    monkeypatch.setattr(cdse.httpx, "post", fake_post)
-    monkeypatch.setenv("CDSE_CLIENT_ID", "id")
-    monkeypatch.setenv("CDSE_CLIENT_SECRET", "sec")
-
-    access, secret = cdse.s3_credentials()
-    assert (access, secret) == ("AKIA", "sec")
-    env = cdse.read_env()
-    assert env["AWS_ACCESS_KEY_ID"] == "AKIA"
-    assert env["AWS_S3_ENDPOINT"] == "eodata.dataspace.copernicus.eu"
-    assert env["AWS_VIRTUAL_HOSTING"] == "FALSE"
-
-    # cached: a second read exchanges nothing new
-    cdse.s3_credentials()
-    assert len([u for u in posts if "identity" not in u]) == 1
+def test_keys_that_have_ended_are_noticed_before_an_image_is_lost(copernicus, monkeypatch):
+    assert StacAdapter("cdse").health() == {"adapter": "cdse", "ok": True}
+    copernicus.key = "another"
+    health = StacAdapter("cdse").health()
+    assert not health["ok"] and cdse.HOWTO in health["error"]
+    real = StacAdapter.health
+    monkeypatch.setattr(StacAdapter, "health", lambda self: real(self) if self.name == "cdse"
+                        else {"adapter": self.name, "ok": True})
+    used = adapters.first_healthy(["cdse", "earthsearch"], "S2")
+    assert used.name == "earthsearch" and used.skipped[0]["adapter"] == "cdse"
+    copernicus.key = "mine"
+    assert adapters.first_healthy(["cdse", "earthsearch"], "S2").name == "cdse"
 
 
-def test_exchange_failure_names_the_cause(monkeypatch, no_creds):
-    monkeypatch.setattr(cdse.httpx, "post",
-                        lambda url, **kw: _Resp(401, {"error": "invalid_client"}))
-    monkeypatch.setenv("CDSE_CLIENT_ID", "id")
-    monkeypatch.setenv("CDSE_CLIENT_SECRET", "wrong")
-    with pytest.raises(RuntimeError, match="401"):
-        cdse.s3_credentials()
+def test_the_settings_page_learns_which_keys_are_there_and_never_what_they_are(copernicus):
+    assert config.credential_status()["cdse"] == {
+        "CDSE_S3_ACCESS_KEY": True, "CDSE_S3_SECRET_KEY": True}
 
 
-def test_sign_rewrites_s3_when_configured(monkeypatch):
+def test_planetary_computer_files_are_signed(monkeypatch):
     monkeypatch.setattr(adapters, "sas_token", lambda acct, c: "sig=1")
-    monkeypatch.setenv("CDSE_CLIENT_ID", "id")
-    monkeypatch.setenv("CDSE_CLIENT_SECRET", "sec")
-    assert StacAdapter("cdse")._sign("s3://eodata/Sentinel-2/x.jp2") == \
-        "/vsis3/eodata/Sentinel-2/x.jp2"
-    # planetary SAS signing is untouched
-    signed = StacAdapter("planetary")._sign(
-        "https://acct.blob.core.windows.net/c/cog.tif")
-    assert signed.endswith("?sig=1")
+    assert StacAdapter("planetary")._sign(
+        "https://acct.blob.core.windows.net/c/cog.tif").endswith("?sig=1")
 
 
 def test_cloud_mask_substitutes_from_scl_and_records_it():

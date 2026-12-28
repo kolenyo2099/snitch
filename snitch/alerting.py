@@ -503,13 +503,12 @@ def lead(s: Sighting, needed: int) -> str | None:
         known = " and is now confirmed" if "confirmed" in s.reasons else ""
         once = ("" if s.confidence == "confirmed" else
                 " The new part has been seen once so far.")
-        return (f"This event has grown{known}: {area(s.new_area_m2)} changed since it was "
-                f"last reported.{once}")
+        return f"This event has grown{known}: {area(s.new_area_m2)} of it are new.{once}"
     if "confirmed" in s.reasons:
         return (f"Seen on {s.streak} clear dates in a row, so this change is now confirmed."
                 if s.streak > 1 else "This change is now confirmed.")
     if "stronger" in s.reasons:
-        return "This event is now more severe than when it was last reported."
+        return "This event is now more severe than before."
     if s.confidence == "provisional":
         return ("First sighting. It stays provisional until "
                 + (f"{needed} clear dates in a row show it." if needed > 1

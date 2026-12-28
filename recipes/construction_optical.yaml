@@ -43,7 +43,6 @@ reference:
   url: "https://doi.org/10.1080/01431160304987"
   note: "The built-up index with visible brightness, and same-orbit radar, are scored independently. Agreement confirms immediately; one stream requires three observations."
 limitations:
-  - "At 10 m, Sentinel data cannot reliably detect individual buildings."
-  - "This detects site-scale activity such as clearing, foundation work, hardstanding, and large structures."
-  - "Bare soil can look identical to early construction, which is why three confirmations are required."
-  - "Radar is paired to the nearest same-orbit observation within six days, so the two signals are not necessarily sensed on the same date."
+  - "Single houses are too small for it. It sees building sites: cleared ground, foundations, large halls, car parks."
+  - "Bare soil looks like the start of a building site. That is why it has to show on three images, or on radar at the same time."
+  - "On photographs it looks for ground that turns brighter. Asphalt and dark roofs can only be found by radar."

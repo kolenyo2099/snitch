@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from . import db
 from .adapters import SceneRef
 from .config import get
+from .fetch import GDAL_OPTIONS, twice
 from .log import log
 
 S2 = "COPERNICUS/S2_SR_HARMONIZED"
@@ -300,9 +301,10 @@ def _batch_export(ee, coll, geom, crs: str, res: float, estimate: float):
     # credentials are active.
     sa = os.environ.get("GEE_SERVICE_ACCOUNT_JSON") or get("adapters.gee.service_account_json")
     info = sa if sa.lstrip().startswith("{") else open(sa).read()
-    with rasterio.Env(CPL_GS_CREDENTIALS=info):
-        return xr.open_dataset(f"/vsigs/{bucket}/{prefix}.tif",
-                               engine="rasterio").load()
+    with rasterio.Env(CPL_GS_CREDENTIALS=info, **GDAL_OPTIONS):
+        return twice(lambda: xr.open_dataset(f"/vsigs/{bucket}/{prefix}.tif",
+                                             engine="rasterio").load(),
+                     f"The Earth Engine export {prefix}")
 
 
 # --- persistence -----------------------------------------------------------

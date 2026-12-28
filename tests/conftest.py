@@ -1,8 +1,14 @@
 import json
 import os
+import re
 import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 os.environ.setdefault("SNITCH_DATA_DIR", tempfile.mkdtemp(prefix="tw-test-"))
+os.environ["SNITCH_ENV_FILES"] = ""     # what somebody runs here is none of our business
 
 import pytest  # noqa: E402
 
@@ -40,6 +46,7 @@ def server(tmp_path, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(scheduler, "start", lambda: clock)
     monkeypatch.setattr(auth, "_wrong", {})
+    auth._key.cache_clear()
     api.app.state.clock = clock
     yield api.app
     config.config.cache_clear()
@@ -153,3 +160,92 @@ def records(server):
     con = db.connect()
     yield Records(con)
     con.close()
+
+
+def tif(values, crs, transform) -> bytes:
+    """A small image file."""
+    import numpy as np
+    from rasterio.io import MemoryFile
+    values = np.asarray(values)
+    with MemoryFile() as m:
+        with m.open(driver="GTiff", height=values.shape[0], width=values.shape[1], count=1,
+                    dtype=values.dtype, crs=crs, transform=transform, tiled=True,
+                    blockxsize=256, blockysize=256) as f:
+            f.write(values, 1)
+        return m.read()
+
+
+@pytest.fixture
+def image_server(monkeypatch):
+    """Somewhere to read images from. Serves ``files`` by path; ``bad`` is what is wrong with
+    it at the moment; whoever comes without ``key`` is turned away. Nobody really waits."""
+    from snitch import fetch
+    state = SimpleNamespace(files={}, bad=None, key=None, asked=[], waited=[], now=0, most=0,
+                            pause=0.0)
+    counting, sleep = threading.Lock(), time.sleep
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_HEAD(self):
+            self.answer(send=False)
+
+        def do_GET(self):
+            with counting:
+                state.now += 1
+                state.most = max(state.most, state.now)
+            sleep(state.pause)
+            try:
+                self.answer(send=True)
+            finally:
+                with counting:
+                    state.now -= 1
+
+        def answer(self, send):
+            state.asked.append((self.command, self.path))
+            body = state.files.get(self.path)
+            code = {"not found": 404, "busy": 503}.get(state.bad, 200 if body else 404)
+            if state.key and f"Credential={state.key}/" not in self.headers.get(
+                    "Authorization", ""):
+                code = 403
+            if state.bad == "hangs up":
+                self.close_connection = True
+                return
+            if code != 200:
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            part = re.match(r"bytes=(\d+)-(\d+)?", self.headers.get("Range", ""))
+            a, b = 0, len(body) - 1
+            if part:
+                a, b = int(part[1]), min(int(part[2] or b), b)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {a}-{b}/{len(body)}")
+            else:
+                self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(b - a + 1))
+            self.end_headers()
+            if send and state.bad in ("breaks off", "breaks off once") and b - a > 20_000:
+                self.wfile.write(body[a:a + 5_000])
+                self.close_connection = True
+                if state.bad == "breaks off once":
+                    state.bad = None
+            elif send:
+                self.wfile.write(body[a:b + 1])
+
+        def log_message(self, *a):
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    state.host = f"127.0.0.1:{http.server_port}"
+    state.url = f"http://{state.host}"
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.setenv(name, "127.0.0.1")
+    monkeypatch.setattr(fetch, "time", SimpleNamespace(sleep=state.waited.append))
+    monkeypatch.setitem(fetch.GDAL_OPTIONS, "GDAL_HTTP_MAX_RETRY", 0)
+    yield state
+    http.shutdown()
+    http.server_close()

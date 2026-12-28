@@ -88,6 +88,25 @@ def test_a_change_reaches_every_channel_once(con, channels):  # noqa: F811
         ("email", "skipped", "nothing new since the last message")]
 
 
+def test_a_message_writes_every_day_the_same_way(con, channels, patience):  # noqa: F811
+    sent, _ = channels
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    con.execute("UPDATE alert SET explanation_text='Comparing 2025-01-01 against the "
+                "2023-02-28 to 2024-12-02 baseline, plot 2024-99-99 changed.'")
+    tell(con, site)
+    m = sent[0][1]
+    assert ("Comparing 1 January 2025 against the 28 February 2023 to 2 December 2024 "
+            "baseline, plot 2024-99-99 changed.") in m.text
+    assert "Comparing 2025-01-01 against" in m.data["alerts"][0]["explanation"], "for programs"
+
+    db.condition(con, "SOURCE_UNREACHABLE", "error", "Nothing since 2025-01-02.", site.project)
+    con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
+    sent.clear()
+    notify.problems(con)
+    assert sent[0][1].text.startswith("t: Nothing since 2 January 2025.")
+
+
 def test_a_site_sends_one_message_about_everything_that_is_new(con, channels):  # noqa: F811
     sent, _ = channels
     site = Site(con)
@@ -136,10 +155,29 @@ def test_a_channel_that_is_down_is_retried_and_the_other_is_not_repeated(con, ch
     # By now there is more to say, and one message says it.
     site.see("2025-01-06", site.scene((np.s_[10:20, 10:40], 5.0)))
     assert tell(con, site, attempt=3)["sent"] == ["slack"]
-    assert "grown" in sent[-1][1].title
     assert not open_problems(con)
     # Email heard about it a moment ago; the news of the growth waits out the cooldown.
     assert [n for n, _ in waiting(con)][-1] == 0
+
+
+def test_who_hears_of_it_for_the_first_time_is_told_its_size(con, channels, monkeypatch):  # noqa: F811
+    """Slack was down when this began. "Has grown" would be news about nothing they know,
+    and the growth alone would make it look smaller than it is."""
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda k, d=None:
+                        0 if k == "alerts.notification_cooldown_hours" else real(k, d))
+    sent, broken = channels
+    broken["slack"] = httpx.ConnectError("down")
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    tell(con, site)
+    broken.clear()
+    sent.clear()
+    site.see("2025-01-06", site.scene((np.s_[10:20, 10:40], 5.0)))
+    tell(con, site)
+    assert {name: m.title for name, m in sent} == {
+        "slack": "t: new change, 3.0 hectares",
+        "email": "t: change has grown to 3.0 hectares"}
 
 
 def _next_try(con, minutes=1):  # noqa: F811

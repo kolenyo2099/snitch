@@ -1,4 +1,4 @@
-"""The forward-run pipeline, stages 1-12 of spec §6, plus the job handlers.
+"""From a new image to a message (spec §6), plus the job handlers.
 
 The order of a normal night: the scheduler queues a ``poll``; it asks the catalogue what
 is new and queues one ``run`` per clear look at the site, oldest first; each run scores
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, db,
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, db, fetch,
                gee, explain, geo, masks, notify, photographs, seasons, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
@@ -41,8 +41,6 @@ BASELINE_RETRY = timedelta(days=7)
 #: Sentinel-2 is never further out than this. A larger estimate is the correlation being
 #: led astray by a real change, not a shifted image.
 MAX_SHIFT_PX = 3.0
-#: Scenes read side by side in the long jobs.
-READERS = 3
 
 
 def _dt(iso: str) -> datetime:
@@ -118,7 +116,7 @@ def _search(con, project, recipe, start: datetime, end: datetime,
             scenes = adapter.search(aoi, start, end, **filters)
             break
         except Exception as e:  # noqa: BLE001
-            failed[adapter.name] = adapters.why(e)
+            failed[adapter.name] = fetch.why(e)
             log.warning("source failed", extra={"extra": {"adapter": adapter.name,
                                                           "error": str(e)}})
     db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key=sensor)
@@ -168,7 +166,7 @@ def _covers(project, recipe, scene) -> bool:
                         json.loads(project["aoi_geojson"])) >= _floor(recipe)
 
 
-# --- stages 1-2: discover and admit ----------------------------------------
+# --- ask and admit -------------------------------------------------------
 
 @handler("poll")
 def poll(con, job, payload):
@@ -249,7 +247,7 @@ def _check_supply(con, project, recipe, scenes, looks, start) -> None:
 
 
 def _admit(con, project, recipe, scenes, methodology_id: int):
-    """Stage 2: the looks this methodology still has to score.
+    """The looks this methodology still has to score.
 
     "Already done" is judged per methodology: a scene another methodology has scored
     must still be admitted here, or the second methodology would permanently miss
@@ -389,7 +387,7 @@ def _check_visibility(con, project, recipe):
         db.resolve(con, project["id"], "PERSISTENT_OCCLUSION", key=sensor)
 
 
-# --- stages 3-5: load, mask, gate ------------------------------------------
+# --- load, mask, gate ----------------------------------------------------
 
 @dataclass
 class Look:
@@ -494,7 +492,7 @@ def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
     return out
 
 
-def _ahead(items, read, readers: int = READERS):
+def _ahead(items, read, readers: int = 1):
     """Yield (item, result, error) in order, with the next few already being read. Nearly
     all the time of a long job is spent waiting for the network."""
     if readers <= 1:
@@ -525,7 +523,7 @@ def _ahead(items, read, readers: int = READERS):
 
 def _readers(adapter) -> int:
     """Earth Engine keeps its budget in the database, one caller at a time."""
-    return READERS if isinstance(adapter, adapters.StacAdapter) else 1
+    return adapter.images_at_once if isinstance(adapter, adapters.StacAdapter) else 1
 
 
 def _report_masks(con, project, recipe, look: Look) -> None:
@@ -559,7 +557,7 @@ def _report_masks(con, project, recipe, look: Look) -> None:
         db.resolve(con, pid, "AREA_EXCLUDED", key=key)
 
 
-# --- stage 6: align --------------------------------------------------------
+# --- align ---------------------------------------------------------------
 
 def _misregistration(reference: np.ndarray, target: np.ndarray) \
         -> tuple[np.ndarray, float, bool]:
@@ -614,7 +612,7 @@ def _likeness(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _align(look: Look, det, base, params) -> dict | None:
-    """Stage 6. Put a slightly shifted image back in place.
+    """Put a slightly shifted image back in place.
 
     The estimate alone is not trusted: a large real change pulls it off too. The image is
     only moved when moving it makes it more like the reference, and it is never thrown
@@ -1039,7 +1037,7 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
             return ids
         why = f"only {len(stack)} radar images from the orbit of this site were found"
     except Exception as e:  # noqa: BLE001
-        why = f"the radar images could not be read ({adapters.why(e)})"
+        why = f"the radar images could not be read ({fetch.why(e)})"
     finally:
         stack.close()
     db.condition(con, "SOURCE_UNREACHABLE", "warning",
@@ -1062,7 +1060,7 @@ def _pair_radar(con, project, look: Look) -> dict | None:
     except Exception as e:  # noqa: BLE001
         db.condition(con, "SOURCE_UNREACHABLE", "warning",
                      f"The radar image that goes with {look.scene.datetime[:10]} could not "
-                     f"be read ({adapters.why(e)}). That date was scored on the optical image "
+                     f"be read ({fetch.why(e)}). That date was scored on the optical image "
                      "alone.",
                      project_id=project["id"], key="radar pair")
         return None
@@ -1077,7 +1075,7 @@ def _pair_radar(con, project, look: Look) -> dict | None:
                 adapter_name=adapter.name)}
 
 
-# --- stages 7-12: score through notify -------------------------------------
+# --- score, judge, illustrate, store -------------------------------------
 
 @dataclass
 class Scored:
@@ -1099,7 +1097,7 @@ class Scored:
 
 
 def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Scored:
-    """Stages 6 to 9."""
+    """Align, score, and see what stands above the threshold."""
     scene, data = look.scene, look.data
     transform = data["_transform"]
     grid = next(v.shape for k, v in data.items() if not k.startswith("_"))
@@ -1146,6 +1144,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     crossing = power >= bars["level"]
     labels, sizes = alerting.patches(crossing, bars["smallest"])
 
+    # What weakens this result, before anything is added that has a caveat of its own.
+    assumptions = list(result.notes if result.assumptions is None else result.assumptions)
     saturated, clipped = _saturation(
         data, float(params.get("saturation_fraction_threshold", 0.05)))
     if clipped:
@@ -1155,10 +1155,9 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
                             "differences.")
     layers = {k: result.aux.pop(k) for k in
               ("_residuals", "_loewner", "_cross_stream_agreement") if k in result.aux}
-    assumptions = (result.notes if result.assumptions is None else result.assumptions)
     if assumptions:
         caveats.append("DETECTOR_ASSUMPTION")
-        layers["assumptions"] = list(assumptions)
+        layers["assumptions"] = assumptions
     if base and spans_event(base["meta"]["fitted_from"], base["meta"]["fitted_to"],
                             recipe["sensor"]):
         caveats.append("BASELINE_SPANS_CONSTELLATION_EVENT")
@@ -1361,7 +1360,7 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
 
 def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, row: dict,
               baseline_id, adapter, recent) -> dict:
-    """Stages 10 to 12: decide, illustrate, and store it all at once."""
+    """Judge, illustrate, and store it all at once."""
     scene, kind, polarity = look.scene, row["kind"], det.spec.score_polarity
     crs, transform = look.data["_crs"], look.data["_transform"]
     grid, needed = scored.score.shape, int(params.get("consecutive_confirmations", 1))

@@ -68,8 +68,8 @@ def test_wishart_states_expected_false_positives():
     base = det.fit_baseline(_stack(12), {})
     r = det.score(0.0, _stack(1)[0][1], base, {"threshold": 0.01, "enl": ENL})
     assert r.aux["expected_false_positives"] == round(0.01 * int(r.valid.sum()))
-    assert any("expected to cross by chance" in n for n in r.notes)
-    assert any("unfiltered" in n for n in r.notes)
+    assert r.notes and "Chance alone makes about" in r.notes[-1]
+    assert r.assumptions == [], "true of every image, so no reason to doubt this one"
 
 
 def test_wishart_polarity_is_declared_so_the_pipeline_compares_the_right_way():
@@ -280,4 +280,4 @@ def test_radar_recipes_resolve_to_a_registered_detector(rid):
     assert r["sensor"] == "S1" == det.spec.sensor
     assert set(det.spec.required_bands) <= set(r["bands"])
     assert r["defaults"]["threshold"] == det.spec.default_threshold
-    assert any("orbit" in x for x in r["limitations"])
+    assert any("every six to twelve days" in x for x in r["limitations"]), "or silence misleads"

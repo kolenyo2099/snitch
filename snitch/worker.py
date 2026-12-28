@@ -105,11 +105,14 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         status = db.finish(con, job["id"], error=err)
         log.error("job failed", extra={"extra": {**about, "error": str(e)}})
         if status == "failed" and not isinstance(e, Reported):
-            db.condition(con, "RUN_FAILED", "error",
-                         f"{doing(job['kind'], payload)} failed:"
-                         f" {err.strip().splitlines()[-1]}",
+            # What Snitch raises itself is a sentence. Anything else needs its name, too:
+            # "KeyError: 'B04'" says more than "'B04'".
+            why = str(e) if type(e) is RuntimeError else err.strip().splitlines()[-1]
+            by_hand = {"remedy": "Start it again in the settings of this site."} \
+                if job["kind"] in ("backtest", "reanalyse") else {}
+            db.condition(con, "RUN_FAILED", "error", f"{doing(job['kind'], payload)} failed: {why}",
                          project_id=job["project_id"], key=job["kind"],
-                         detail={"traceback": err, "job_id": job["id"]})
+                         detail={"traceback": err, "job_id": job["id"], **by_hand})
     finally:
         done.set()
     return True

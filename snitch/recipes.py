@@ -263,8 +263,9 @@ def upgrade(con) -> int:
 
 
 def verify_references(timeout: float = 20.0) -> dict:
-    """Build-time check (spec §19): a citation that does not resolve is worse than no
-    citation. Run via `python -m snitch.recipes`; non-zero exit fails the build."""
+    """A citation that does not resolve is worse than none (spec §19). CI runs this with
+    `python -m snitch.recipes`. Building the image does not: whether somebody can install a
+    monitor must not depend on the web server of a publisher."""
     import httpx
     out = {}
     with httpx.Client(timeout=timeout, follow_redirects=True) as c:
@@ -274,10 +275,8 @@ def verify_references(timeout: float = 20.0) -> dict:
                 resp = c.head(url)
                 if resp.status_code >= 400:
                     resp = c.get(url)
-                # Some journal hosts return 403 to non-browser clients after doi.org
-                # has successfully resolved the DOI. That proves the citation target
-                # exists; treating the publisher's bot policy as a broken reference
-                # makes otherwise reproducible Docker builds randomly fail.
+                # Some journals answer 403 to anything but a browser, after doi.org has
+                # resolved the DOI. That proves the article exists.
                 doi_resolved = (url.startswith("https://doi.org/") and
                                 any(300 <= h.status_code < 400 for h in resp.history))
                 out[rid] = {"url": url, "status": resp.status_code,

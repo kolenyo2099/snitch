@@ -1,8 +1,9 @@
-# Settings. Everything here can also be changed on the Settings page, which edits this
-# file in place, explains each setting and knows a few more (those keep their defaults
-# until they are written here). An environment variable wins over this file:
+# Settings to start with. The Settings page explains each of them and knows a few more. What
+# is entered there goes to settings.yaml in the data folder and wins over this file, which
+# Snitch only reads. An environment variable wins over both:
 #   SNITCH_UI__BASE_URL=https://snitch.example.org  is  ui: base_url
-# Passwords and tokens for other services belong in .env, never here.
+# Passwords and tokens belong in .env or on the Settings page, never here: this file is part
+# of the repository.
 
 notifications:
   email:
@@ -31,7 +32,7 @@ alerts:
   cooldown_days: 45
 
 adapters:
-  cdse: {enabled: true}         # Copernicus; used when CDSE_CLIENT_ID/_SECRET are set
+  cdse: {enabled: true}         # Copernicus; used when there are keys to it, see .env.example
   earthsearch: {enabled: true}  # open Sentinel-2 archive, no account
   planetary: {enabled: true}    # Sentinel-1 radar, no account
   # Largest site, in 10 m pixels: about 5,000 km². Beyond it the worker runs out of memory.
@@ -58,7 +59,6 @@ storage:
 ui:
   # The address people use to open Snitch, for the links inside notifications.
   base_url: null
-  password: null
   # On a desk: leave true, and the browser on this computer needs no password. On a
   # server set false: a reverse proxy arrives from this computer too.
   trust_local: true

@@ -65,15 +65,13 @@ export default function Settings() {
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run("save", async () => {
-      const { applied, rejected } = await api.saveSettings(changes);
+      const { rejected } = await api.saveSettings(changes);
       // First the new values, then away with what was typed: the other way round, the old
       // values would show for a moment, next to the word "Saved".
       await reload();
       setErrors(rejected);
       setEdits(Object.fromEntries(Object.entries(edits).filter(([k]) => k in rejected)));
-      setNote(Object.keys(rejected).length ? undefined
-        : Object.values(applied).includes("restart") ? "Saved. Restart Snitch for all of it to count."
-        : "Saved");
+      setNote(Object.keys(rejected).length ? undefined : "Saved");
       await Promise.all([channels.reload(), health.reload()]);
     });
   };
@@ -114,8 +112,8 @@ export default function Settings() {
 
       <Fold title="All other settings" count={rest.length} open={rest.some((k) => k in errors)}>
         <Rows keys={rest} form={form} />
-        <p className="dim small">Stored in <code>{data.path}</code>. Environment variables come
-          before the file.</p>
+        <p className="dim small">What you enter on this page is kept in <code>{data.path}</code> and
+          wins over config.yaml. Environment variables win over both.</p>
       </Fold>
 
       {(n > 0 || note || failed) && (
@@ -258,7 +256,9 @@ function Sources({ form, health }: { form: Form; health?: Health }) {
               {id === "cdse" && secrets.length > 0 && !secrets.every(Boolean) && (
                 <p className="small under-switch">Not set up: it needs the environment variables{" "}
                   <Commands text={Object.keys(health!.credentials.cdse).map((k) => `\`${k}\``)
-                    .join(" and ")} />.</p>)}
+                    .join(" and ")} />.{" "}
+                  <a href="https://documentation.dataspace.copernicus.eu/APIs/S3.html"
+                     target="_blank" rel="noopener noreferrer">How to get these keys</a></p>)}
             </div>
             {found && <Tag tone={found.ok ? "good" : "bad"} icon={found.ok ? "check" : "warning"}
                            title={found.error}>{found.ok ? "Answers" : "No answer"}</Tag>}

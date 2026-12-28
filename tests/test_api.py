@@ -1,14 +1,13 @@
 """API smoke: the surface exists, projects round-trip, health is honest."""
 import json
 import numpy as np
-import pytest
 from affine import Affine
 
 from conftest import AOI
 
 
 def test_health_reports_credential_presence_never_values(client, monkeypatch):
-    monkeypatch.setenv("CDSE_CLIENT_SECRET", "hunter2")
+    monkeypatch.setenv("CDSE_S3_SECRET_KEY", "hunter2")
     r = client.get("/api/v1/health").json()
     assert r["ok"] and "queue" in r and "storage" in r
     assert "hunter2" not in json.dumps(r)
@@ -270,7 +269,7 @@ def test_bulk_triage_marks_many_alerts_in_one_call(client):
 
 def test_config_ui_roundtrip(client, monkeypatch, tmp_path):
     """Settings edits go through the API: applied live, secrets never returned,
-    environment overrides refused, file rewritten with a backup."""
+    environment overrides refused, the hand-written file left alone."""
     import yaml
     from snitch import config as cfgmod
     yml = tmp_path / "config.yaml"
@@ -309,21 +308,16 @@ def test_config_ui_roundtrip(client, monkeypatch, tmp_path):
         # A normal edit applies live in this process and lands on disk.
         r = client.put("/api/v1/config", headers=auth,
                        json={"values": {"storage.max_artifact_gb": 20}})
-        assert r.json()["applied"]["storage.max_artifact_gb"] == "live"
+        assert r.json()["applied"] == ["storage.max_artifact_gb"]
         assert cfgmod.get("storage.max_artifact_gb") == 20
-        on_disk = yaml.safe_load(yml.read_text())
-        assert on_disk["storage"]["max_artifact_gb"] == 20
-        assert (tmp_path / "config.yaml.orig").exists(), "hand-edited original kept"
-
-        # A restart-only key is applied but labelled.
-        r = client.put("/api/v1/config", headers=auth,
-                       json={"values": {"storage.data_dir": "./data2"}})
-        assert r.json()["applied"]["storage.data_dir"] == "restart"
+        on_disk = yaml.safe_load((tmp_path / "settings.yaml").read_text())
+        assert on_disk == {"storage": {"max_artifact_gb": 20}}
+        assert yaml.safe_load(yml.read_text())["storage"]["max_artifact_gb"] == 50
 
         # The write-only password can be set; it still never comes back.
         r = client.put("/api/v1/config", headers=auth,
                        json={"values": {"ui.password": "nueva"}})
-        assert r.json()["applied"]["ui.password"] == "live"
+        assert r.json()["applied"] == ["ui.password"]
         # Even the middleware now enforces the new password.
         assert client.get("/api/v1/config",
                           headers=auth).status_code == 401
@@ -353,7 +347,7 @@ def test_password_gate_loopback_trust_and_session_cookie(client, monkeypatch):
     """No password + loopback trust: open to this machine only. With a password and
     trust_local off: header or cookie required — and the cookie alone must carry
     <img>-style requests that cannot send headers."""
-    from snitch import api as api_mod, config as cfg
+    from snitch import config as cfg
     monkeypatch.setenv("SNITCH_UI__PASSWORD", "sekret")
     monkeypatch.setenv("SNITCH_UI__TRUST_LOCAL", "false")
     cfg.config.cache_clear()

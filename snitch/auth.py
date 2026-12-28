@@ -5,7 +5,12 @@
 * On a server ``ui.password`` is set and ``ui.trust_local`` is off. Signing in buys a
   cookie, because pictures, the map and download links cannot send headers."""
 from __future__ import annotations
+import functools
 import hmac
+import math
+import os
+import secrets
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -23,9 +28,13 @@ _FORWARDED = ("x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded")
 
 #: Wrong passwords before a wait, and how long that wait is. It grows with every further one.
 FREE_ATTEMPTS, WAIT_S, FORGET_S = 5, 60, 600
+#: The same for all addresses together, because behind some proxies a visitor can claim any
+#: address, and a new one for every attempt. It also bounds what has to be remembered.
+ALL_ATTEMPTS = 100
 #: client -> (wrong passwords in a row, when the last one came). In memory: this slows
 #: guessing down, and a restart may forget it.
 _wrong: dict[str, tuple[int, float]] = {}
+_counting = threading.Lock()
 
 router = APIRouter(prefix=V1)
 
@@ -35,14 +44,33 @@ def password() -> str | None:
     return str(value) if value not in (None, "") else None
 
 
+@functools.lru_cache(maxsize=1)
+def _key() -> bytes:
+    """A secret of this installation, kept so that a restart signs nobody out."""
+    path = os.path.join(config.data_dir(), "session.key")
+    try:
+        with open(path, "rb") as f:
+            key = f.read()
+        if len(key) == 32:
+            return key
+    except FileNotFoundError:
+        pass
+    key = secrets.token_bytes(32)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(key)
+    return key
+
+
 def _token(pw: str) -> str:
-    # Derived from the password, so a leaked cookie is worthless once that changes.
-    return hmac.new(pw.encode(), b"snitch-session-v1", "sha256").hexdigest()
+    """What the cookie holds. It depends on the password, so a leaked one is worthless once
+    that changes, and on a secret. Without the secret anybody could work out the cookie for
+    a guess and see whether it fits, as often as they like."""
+    return hmac.new(_key(), b"snitch-session\0" + pw.encode(), "sha256").hexdigest()
 
 
-def _same(given: str, wanted: str) -> bool:
+def _sent(value: str | None) -> bytes:
     # Header values arrive as latin-1; turning them back gives the bytes that were sent.
-    return hmac.compare_digest(given.encode("latin-1", "replace"), wanted.encode())
+    return (value or "").encode("latin-1", "replace")
 
 
 def _client(request: Request) -> str:
@@ -68,24 +96,54 @@ def from_here(request: Request) -> bool:
         origin is None or _is_here(urlsplit(origin).netloc))
 
 
-def trusted(request: Request) -> bool:
+def _wait(who: str, now: float) -> float:
+    """Seconds until this address may try a password again."""
+    for client, (_, at) in list(_wrong.items()):
+        if now - at > FORGET_S:
+            del _wrong[client]
+    count, last = _wrong.get(who, (0, 0.0))
+    until = 0.0
+    if count >= FREE_ATTEMPTS:
+        until = last + min(WAIT_S * (count - FREE_ATTEMPTS + 1), FORGET_S)
+    if sum(n for n, _ in _wrong.values()) >= ALL_ATTEMPTS:
+        until = max(until, min(at for _, at in _wrong.values()) + FORGET_S)
+    return until - now
+
+
+def _wrong_password(request: Request, given: bytes, pw: str) -> HTTPException | None:
+    """Try a password: None if it is the right one. Every way to send one leads through
+    here. Were only one of them slowed down, guessing would take another."""
+    who, now = _client(request), time.time()
+    with _counting:
+        wait = _wait(who, now)
+        if wait > 0:
+            wait = math.ceil(wait)
+            return HTTPException(429, f"Too many attempts. Try again in {wait} seconds.",
+                                 headers={"Retry-After": str(wait)})
+        if hmac.compare_digest(given, pw.encode()):
+            _wrong.pop(who, None)
+            return None
+        _wrong[who] = (_wrong.get(who, (0, 0.0))[0] + 1, now)
+    return HTTPException(401, "That is not the password.")
+
+
+def _refusal(request: Request) -> HTTPException | None:
+    """Why this request does not get in, or None if it does."""
     if from_here(request):
-        return True
+        return None
     pw = password()
-    if not pw:
-        return False
-    return _same(request.headers.get("x-snitch-password") or "", pw) or \
-        _same(request.cookies.get(COOKIE) or "", _token(pw))
-
-
-def _refusal() -> tuple[int, str]:
-    if password() is not None:
-        return 401, "Sign in first."
-    if config.get("ui.trust_local", True):
-        return 403, ("No password is set, so Snitch only answers on the computer it runs on. "
-                     "Set one there under Settings, or with SNITCH_UI__PASSWORD.")
-    return 403, ("No password is set, so nobody can sign in. Set SNITCH_UI__PASSWORD (with "
-                 "Docker: in the file .env) and start Snitch again.")
+    if pw is None:
+        return HTTPException(403, (
+            "No password is set, so Snitch only answers on the computer it runs on. Set one "
+            "there under Settings, or with SNITCH_UI__PASSWORD."
+            if config.get("ui.trust_local", True) else
+            "No password is set, so nobody can sign in. Set SNITCH_UI__PASSWORD (with Docker: "
+            "in the file .env) and start Snitch again."))
+    if hmac.compare_digest(_sent(request.cookies.get(COOKIE)), _token(pw).encode()):
+        return None
+    if "x-snitch-password" in request.headers:
+        return _wrong_password(request, _sent(request.headers["x-snitch-password"]), pw)
+    return HTTPException(401, "Sign in first.")
 
 
 def shuts_out(request: Request, changes: dict) -> dict[str, str]:
@@ -115,13 +173,16 @@ def stay_in(request: Request, response: Response) -> None:
 async def gate(request: Request, call_next):
     """Everything under /api needs one of the two. The page itself holds no data."""
     path = request.url.path
-    if not path.startswith("/api") or path.startswith(f"{V1}/auth/") or trusted(request):
+    if not path.startswith("/api") or path.startswith(f"{V1}/auth/"):
+        return await call_next(request)
+    why = _refusal(request)
+    if why is None:
         return await call_next(request)
     if path == f"{V1}/health":
         # Uptime probes cannot sign in. They learn that the server is up, and no more.
         return JSONResponse({"ok": True})
-    status, why = _refusal()
-    return JSONResponse({"detail": why}, status_code=status)
+    return JSONResponse({"detail": why.detail}, status_code=why.status_code,
+                        headers=why.headers)
 
 
 class LoginIn(BaseModel):
@@ -133,20 +194,9 @@ def login(body: LoginIn, request: Request):
     pw = password()
     if pw is None:
         raise HTTPException(400, "No password is set on this installation.")
-    who, now = _client(request), time.time()
-    for client, (_, at) in list(_wrong.items()):
-        if now - at > FORGET_S:
-            del _wrong[client]
-    count, last = _wrong.get(who, (0, 0.0))
-    if count >= FREE_ATTEMPTS:
-        wait = last + min(WAIT_S * (count - FREE_ATTEMPTS + 1), FORGET_S) - now
-        if wait > 0:
-            raise HTTPException(429, f"Too many attempts. Try again in {wait:.0f} seconds.",
-                                headers={"Retry-After": f"{wait:.0f}"})
-    if not hmac.compare_digest(body.password.encode(), pw.encode()):
-        _wrong[who] = (count + 1, now)
-        raise HTTPException(401, "That is not the password.")
-    _wrong.pop(who, None)
+    wrong = _wrong_password(request, body.password.encode(), pw)
+    if wrong:
+        raise wrong
     out = JSONResponse({"ok": True})
     _give_cookie(out, request, pw)
     return out
@@ -156,9 +206,9 @@ def login(body: LoginIn, request: Request):
 def session(request: Request):
     """Whether this browser is in, what it can do if not, and whether signing out would
     mean anything."""
-    is_in = trusted(request)
-    return {"in": is_in, "password_set": password() is not None, "local": from_here(request),
-            "why": None if is_in else _refusal()[1]}
+    why = _refusal(request)
+    return {"in": why is None, "password_set": password() is not None,
+            "local": from_here(request), "why": why.detail if why else None}
 
 
 @router.post("/auth/logout")

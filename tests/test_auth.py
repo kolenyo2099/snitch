@@ -100,11 +100,11 @@ def test_whoever_sets_a_new_password_stays_in_and_everybody_else_is_out(
 
 
 def test_no_click_can_lock_everybody_out(client, visitor, settings):
-    """Only the settings file on the server could undo it."""
+    """Only somebody with access to the files on the server could undo it."""
     visitor.post("/api/v1/auth/login", json={"password": "first"})
     out = put(visitor, ui__password=None, alerts__cooldown_days=20)
     assert "another" in out["rejected"]["ui.password"], "it would shut out this visitor"
-    assert out["applied"] == {"alerts.cooldown_days": "live"}, "the rest still counts"
+    assert out["applied"] == ["alerts.cooldown_days"], "the rest still counts"
     assert visitor.get(SITES).status_code == 200
 
     out = put(client, ui__password=None, ui__trust_local=False)
@@ -131,6 +131,63 @@ def test_guessing_gets_slower_and_slower(visitor, locked, monkeypatch):
     assert attempt(PASSWORD).status_code == 429, "the second wait is longer"
     now[0] += 61
     assert attempt(PASSWORD).status_code == 200
+
+
+def test_guessing_is_no_faster_in_a_header(visitor, locked, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(auth.time, "time", lambda: now[0])
+
+    def attempt(password):
+        return visitor.get(SITES, headers={"x-snitch-password": password.encode()})
+    assert {attempt("guess").status_code for _ in range(auth.FREE_ATTEMPTS)} == {401}
+    held = attempt(PASSWORD)
+    assert held.status_code == 429 and held.headers["retry-after"] == "60"
+    assert visitor.post("/api/v1/auth/login", json={"password": PASSWORD}).status_code == 429
+    assert visitor.get("/api/v1/health").json() == {"ok": True}
+    now[0] += 61
+    assert attempt(PASSWORD).status_code == 200
+
+
+def test_a_pause_does_not_reach_whoever_is_already_in(visitor, locked):
+    """Somebody guessing from the same office must not end the watch of the others."""
+    assert visitor.post("/api/v1/auth/login", json={"password": PASSWORD}).status_code == 200
+    cookies = dict(visitor.cookies)
+    visitor.cookies.clear()
+    for _ in range(auth.FREE_ATTEMPTS + 1):
+        last = visitor.post("/api/v1/auth/login", json={"password": "guess"})
+    assert last.status_code == 429
+    visitor.cookies.update(cookies)
+    assert visitor.get(SITES).status_code == 200
+
+
+def test_a_new_address_for_every_attempt_does_not_help(visitor, locked, monkeypatch):
+    now, n = [1000.0], [0]
+    monkeypatch.setattr(auth.time, "time", lambda: now[0])
+
+    def address(_request):
+        n[0] += 1
+        return f"198.51.100.{n[0]}"
+    monkeypatch.setattr(auth, "_client", address)
+    answers = [visitor.post("/api/v1/auth/login", json={"password": "guess"}).status_code
+               for _ in range(auth.ALL_ATTEMPTS + 5)]
+    assert answers == [401] * auth.ALL_ATTEMPTS + [429] * 5
+    now[0] += auth.FORGET_S + 1
+    assert visitor.post("/api/v1/auth/login", json={"password": PASSWORD}).status_code == 200
+
+
+def test_a_cookie_cannot_be_worked_out_from_a_guess(visitor, locked, tmp_path):
+    """Knowing the password and this program is not enough, or guesses could be tried as
+    cookies, where nothing slows them down."""
+    visitor.post("/api/v1/auth/login", json={"password": PASSWORD})
+    mine = visitor.cookies[auth.COOKIE]
+    key = tmp_path / "session.key"
+    assert key.stat().st_mode & 0o777 == 0o600 and len(key.read_bytes()) == 32
+    auth._key.cache_clear()
+    assert auth._token(PASSWORD) == mine, "a restart signs nobody out"
+    key.unlink()
+    auth._key.cache_clear()
+    assert auth._token(PASSWORD) != mine, "another installation makes another cookie"
+    assert visitor.get(SITES).status_code == 401
 
 
 def test_a_password_of_digits_in_the_settings_file_is_still_a_password(

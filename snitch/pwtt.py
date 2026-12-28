@@ -24,22 +24,6 @@ from typing import Any
 
 from .config import get
 
-REFERENCE = {
-    "citation": ("Ballinger, O. (2025). The Pixelwise T-Test: a new algorithm for "
-                 "battle damage detection using Sentinel-1 imagery. Remote Sensing "
-                 "of Environment."),
-    "url": "https://www.sciencedirect.com/science/article/pii/S0034425725004298",
-    "implementation": "pwtt (PyPI) — called unchanged; no local reimplementation",
-}
-LIMITATIONS = [
-    "Damage is scored only where Dynamic World reports built-up cover above 0.1 in "
-    "the year before the conflict start; rural destruction outside that mask is "
-    "invisible to the method.",
-    "The t-test needs several Sentinel-1 scenes per relative orbit in each window. "
-    "Coverage counts are returned with every assessment for that reason.",
-    "The T statistic detects a change in backscatter, not its cause: new "
-    "construction, rubble clearance and flooding all raise it.",
-]
 DEFAULTS = {"pre_interval": 12.0, "post_interval": 2.0, "threshold": 3.3}
 #: Above this the synchronous GeoTIFF download is refused rather than left to fail
 #: mid-run with an opaque Earth Engine error. Roughly 16 MB of float32.
@@ -208,6 +192,8 @@ def assess(aoi_geojson: dict, war_start: str, inference_start: str,
            pre_interval: float | None = None, post_interval: float | None = None,
            threshold: float | None = None) -> dict[str, Any]:
     """Assess one AOI between two periods and return the damage summary."""
+    from .recipes import REGISTRY
+    recipe = REGISTRY["battle_damage_radar"]
     ee = _init()
     params = _params({"war_start": war_start, "inference_start": inference_start,
                       "pre_interval": pre_interval, "post_interval": post_interval,
@@ -218,7 +204,7 @@ def assess(aoi_geojson: dict, war_start: str, inference_start: str,
     return {**summary, "coverage": cov, "parameters": params,
             "compute_backend": "gee", "method": "pwtt",
             "method_version": __import__("pwtt").__version__,
-            "reference": REFERENCE, "limitations": LIMITATIONS}
+            "reference": recipe["reference"], "limitations": recipe["limitations"]}
 
 
 # --- the monitoring lane ---------------------------------------------------

@@ -1,11 +1,16 @@
-"""Settings: built-in defaults, then config.yaml, then SNITCH_ environment variables.
+"""Settings: built-in defaults, then config.yaml, then what was entered on the Settings page,
+then SNITCH_ environment variables. The later one wins.
 
 ``SETTINGS`` is the one definition of every setting: its default, its type and what it
 does. The Settings page is generated from it, so a key cannot exist without an
 explanation, and an installation whose config.yaml predates a key still sees it.
 
-Credentials are read from the environment by name and never stored in, or returned from,
-this module."""
+config.yaml comes with the program and is only read. What the page stores can contain the
+password and webhook addresses, so it goes to the data directory: an update does not collide
+with it, and nobody publishes it together with the program by accident.
+
+Credentials for other services are read from the environment by name and never stored in, or
+returned from, this module."""
 from __future__ import annotations
 import copy
 import os
@@ -16,7 +21,34 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from . import cdse
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read_env_files(paths: str) -> None:
+    """Put what these files say into the environment, the way Docker Compose does with .env.
+    Without this, passwords entered there would be ignored without a word by an installation
+    that runs without Docker. What is set already wins, and then the file named first."""
+    for path in filter(None, paths.split(os.pathsep)):
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            found = re.fullmatch(r"\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*", line)
+            if not found:
+                continue
+            name, value = found.groups()
+            quoted = re.fullmatch(r"""(["'])(.*)\1""", value)
+            value = quoted[2] if quoted else re.sub(r"(^|\s+)#.*", "", value)
+            if value:
+                os.environ.setdefault(name, value)
+
+
+read_env_files(os.environ.get("SNITCH_ENV_FILES", os.pathsep.join(
+    os.path.join(ROOT, name) for name in (".env.local", ".env"))))
 PATH = os.environ.get("SNITCH_CONFIG", os.path.join(ROOT, "config.yaml"))
 
 
@@ -29,12 +61,12 @@ class Setting:
     kind: str | None = None
     choices: tuple = ()
     secret: bool = False
-    #: Takes effect only when the processes start again.
-    restart: bool = False
     minimum: float | None = None
     #: Alert data and sometimes credentials are sent here, so it must be https.
     outbound: bool = False
     env_only: bool = False
+    #: Shown on the page, but changed in config.yaml or by the environment only.
+    by_hand: bool = False
 
     @property
     def type(self) -> str:
@@ -117,8 +149,8 @@ SETTINGS: dict[str, Setting] = {
         "sources in the same minute.", minimum=0),
 
     "adapters.cdse.enabled": Setting(
-        "Copernicus Data Space", True, "Optical images from the source, if its credentials are "
-                                       "set. Without it Earth Search is used."),
+        "Copernicus Data Space", True, "Optical images from the source, if you have keys to it. "
+                                       "Without it Earth Search is used."),
     "adapters.earthsearch.enabled": Setting(
         "Earth Search", True, "The open archive of optical Sentinel-2 images. No account "
                               "needed."),
@@ -160,8 +192,9 @@ SETTINGS: dict[str, Setting] = {
     "explanations.vlm_model": Setting("Model name", None, "The model to ask for.", "str"),
 
     "storage.data_dir": Setting(
-        "Data folder", "./data", "Holds the database, images and logs. Existing files do not "
-                                 "move along.", restart=True),
+        "Data folder", "./data",
+        "Holds the database, images, logs and these settings. To move it, stop Snitch, move the "
+        "folder and enter the new place in config.yaml.", by_hand=True),
     "storage.max_artifact_gb": Setting(
         "Warn above, in GB", 50, "When stored images take up more than this. Nothing is "
                                  "deleted.", minimum=1),
@@ -264,59 +297,76 @@ def _apply_env(cfg: dict) -> dict:
 
 def overridden(dotted: str) -> str | None:
     """The environment variable that decides this setting, if one is set."""
-    name = env_name(dotted)
-    return name if (os.environ.get(name) or "").strip() else None
+    names = [env_name(dotted)]
+    if dotted == "storage.data_dir":
+        names.insert(0, "SNITCH_DATA_DIR")      # what it was called first
+    return next((n for n in names if (os.environ.get(n) or "").strip()), None)
 
 
-def from_file() -> dict:
-    """What config.yaml itself says: no defaults, no environment."""
-    if not os.path.exists(PATH):
-        return {}
-    with open(PATH, encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
-    if doc is not None and not isinstance(doc, dict):
-        raise ValueError(f"{PATH} must contain settings, not a {type(doc).__name__}")
-    return doc or {}
+def saved_path() -> str:
+    """Where the Settings page keeps what was entered there."""
+    return os.path.join(data_dir(), "settings.yaml")
 
 
-_cache: dict | None = None
-_stamp: tuple | None = None
+#: path -> (when it last changed, what it says)
+_files: dict[str, tuple] = {}
 
 
-def _file_stamp() -> tuple:
+def _read(path: str) -> dict:
+    """The settings in one file, which need not exist. The same object until the file
+    changes, so it is not to be modified."""
     try:
-        st = os.stat(PATH)
-        return PATH, st.st_mtime_ns, st.st_size
+        st = os.stat(path)
+        stamp = st.st_mtime_ns, st.st_size
     except OSError:
-        return PATH, None, None
+        stamp = None
+    known = _files.get(path)
+    if known and known[0] == stamp:
+        return known[1]
+    doc = {}
+    if stamp:
+        try:
+            with open(path, encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+            if not isinstance(doc, dict):
+                raise ValueError(f"{path} must contain settings, not a {type(doc).__name__}")
+        except (OSError, yaml.YAMLError, ValueError):
+            if not known:
+                raise
+            # A half-saved file must not take down a running monitor: keep the last settings
+            # that worked and look again when the file next changes.
+            import logging
+            logging.getLogger("snitch").exception(f"{os.path.basename(path)} could not be "
+                                                  "read; keeping the previous settings")
+            doc = known[1]
+    _files[path] = stamp, doc
+    return doc
+
+
+#: What the files said, and the settings that made. One value, because threads share it.
+_cache: tuple[tuple, dict] | None = None
 
 
 def config() -> dict:
-    """The effective settings. Re-read whenever config.yaml changes on disk, so a change
-    made on the Settings page reaches the worker, which is a different process."""
-    global _cache, _stamp
-    stamp = _file_stamp()
-    if _cache is not None and stamp == _stamp:
-        return _cache
-    try:
-        doc = _apply_env(_merge(_nested({k: s.default for k, s in SETTINGS.items()}),
-                                from_file()))
-    except (yaml.YAMLError, ValueError):
-        if _cache is None:
-            raise
-        # A half-saved file must not take down a running monitor: keep the last settings
-        # that worked and look again when the file next changes.
-        import logging
-        logging.getLogger("snitch").exception("config.yaml could not be read; "
-                                              "keeping the previous settings")
-        doc = _cache
-    _cache, _stamp = doc, stamp
+    """The effective settings. Re-read whenever a file changes, so a change made on the
+    Settings page reaches the worker, which is a different process."""
+    global _cache
+    files, cache = (_read(PATH), _read(saved_path())), _cache
+    if cache and all(a is b for a, b in zip(files, cache[0])):
+        return cache[1]
+    doc = _nested({k: s.default for k, s in SETTINGS.items()})
+    for f in files:
+        _merge(doc, copy.deepcopy(f))
+    doc = _apply_env(doc)
+    set_path(doc, "storage.data_dir", data_dir())
+    _cache = files, doc
     return doc
 
 
 def _cache_clear() -> None:
-    global _cache, _stamp
-    _cache = _stamp = None
+    global _cache
+    _cache = None
+    _files.clear()
 
 
 config.cache_clear = _cache_clear
@@ -346,34 +396,6 @@ def leaves(doc: dict, prefix: str = ""):
 
 # --- writing ---------------------------------------------------------------
 
-def _edit_text(text: str, updates: dict[str, Any]) -> str:
-    """Change only the values, leaving comments and layout as the owner wrote them."""
-    root = yaml.compose(text)
-    spans = []
-    for dotted, value in updates.items():
-        node = root
-        for part in dotted.split("."):
-            if not isinstance(node, yaml.MappingNode):
-                raise KeyError(dotted)
-            node = next((v for k, v in node.value if k.value == part), None)
-            if node is None:
-                raise KeyError(dotted)
-        if value is None:
-            new = "null"
-        else:
-            new = yaml.safe_dump(value, default_flow_style=True, width=10**9,
-                                 allow_unicode=True).strip()
-            new = new.removesuffix("...").strip()
-        end = node.end_mark.index
-        # A block list ends where the next key begins; keep the line break before it.
-        while end > node.start_mark.index and text[end - 1].isspace():
-            end -= 1
-        spans.append((node.start_mark.index, end, new))
-    for start, end, new in sorted(spans, reverse=True):
-        text = text[:start] + new + text[end:]
-    return text
-
-
 def check(dotted: str, value: Any) -> Any:
     """``value`` as this setting takes it. Raises ValueError with what it wants instead."""
     s = SETTINGS.get(dotted)
@@ -382,7 +404,9 @@ def check(dotted: str, value: Any) -> Any:
     if s.env_only:
         raise ValueError("this is read from the environment, never from the settings file")
     if overridden(dotted):
-        raise ValueError(f"overridden by the environment variable {env_name(dotted)}")
+        raise ValueError(f"overridden by the environment variable {overridden(dotted)}")
+    if s.by_hand:
+        raise ValueError("this can only be changed in config.yaml")
     if isinstance(value, str):
         value = value.strip()
     if value in (None, ""):
@@ -421,64 +445,25 @@ def check(dotted: str, value: Any) -> Any:
 
 
 def save(updates: dict[str, Any]) -> None:
-    """Write settings to config.yaml, and nothing else to it: values that come from the
-    environment stay in the environment."""
-    doc = from_file()
+    """Keep what was entered on the Settings page, and only that: the values of config.yaml
+    and of the environment stay where they are."""
+    path = saved_path()
+    doc = copy.deepcopy(_read(path))
     for dotted, value in updates.items():
         set_path(doc, dotted, value)
-    original = ""
-    if os.path.exists(PATH):
-        with open(PATH, encoding="utf-8") as f:
-            original = f.read()
-    try:
-        text = _edit_text(original, updates)
-        if yaml.safe_load(text) != doc:
-            raise ValueError("edited text does not round-trip")
-    except Exception:  # noqa: BLE001 - a key the file lacks, or a layout we cannot edit
-        text = ("# Written by the Snitch settings page. The previous file is next to this "
-                "one, as config.yaml.orig.\n"
+    tmp = path + ".tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+                   encoding="utf-8") as f:
+        f.write("# Entered on the Settings page of Snitch. This wins over config.yaml.\n"
                 + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
-    _backup(original)
-    _write(text)
-    _cache_clear()
-
-
-def _backup(original: str) -> None:
-    """Keep the file as it was before the page first touched it."""
-    if not original:
-        return
-    for path in (PATH + ".orig", os.path.join(data_dir(), "config.yaml.orig")):
-        if os.path.exists(path):
-            return
-    for path in (PATH + ".orig", os.path.join(data_dir(), "config.yaml.orig")):
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(original)
-            return
-        except OSError:
-            continue        # e.g. a read-only image directory; try the data directory
-
-
-def _write(text: str) -> None:
-    tmp = PATH + ".tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.replace(tmp, PATH)
-        return
-    except OSError:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-    # A single file mounted into a container can be written but not replaced.
-    with open(PATH, "w", encoding="utf-8") as f:
-        f.write(text)
+    os.replace(tmp, path)
+    _files.pop(path, None)      # two changes within a moment can look the same from outside
+    _read(path)
 
 
 def credential_status() -> dict:
     """Presence only. Never values — see spec §16."""
-    wanted = {"cdse": ["CDSE_CLIENT_ID", "CDSE_CLIENT_SECRET"]}
+    wanted = {"cdse": cdse.KEYS}
     if get("adapters.gee.enabled"):
         wanted["gee"] = ["GEE_SERVICE_ACCOUNT_JSON"]
     if get("notifications.email.enabled"):
@@ -492,5 +477,10 @@ def credential_status() -> dict:
 
 
 def data_dir() -> str:
-    d = os.environ.get("SNITCH_DATA_DIR") or get("storage.data_dir") or "./data"
-    return os.path.abspath(os.path.join(ROOT, d)) if not os.path.isabs(d) else d
+    """Where Snitch keeps everything. The Settings page cannot change it, because what is
+    entered there is kept in this very folder."""
+    name = "storage.data_dir"
+    variable = overridden(name)
+    d = os.environ[variable] if variable else \
+        _lookup(_read(PATH), name) or SETTINGS[name].default
+    return os.path.abspath(os.path.join(ROOT, d))

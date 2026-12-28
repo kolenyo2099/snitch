@@ -1,6 +1,6 @@
 x-snitch: &snitch
   build: .
-  volumes: ["./data:/data", "./config.yaml:/app/config.yaml", "./recipes:/app/recipes:ro"]
+  volumes: ["./data:/data", "./config.yaml:/app/config.yaml:ro", "./recipes:/app/recipes:ro"]
   restart: unless-stopped
 
 # Both processes need the same: the worker fetches images and sends the messages, the api
@@ -12,8 +12,8 @@ x-environment: &environment
   SNITCH_UI__TRUST_LOCAL: "false"
   SNITCH_UI__PASSWORD: "${SNITCH_UI__PASSWORD:-}"
   SNITCH_UI__BASE_URL: "${SNITCH_UI__BASE_URL:-}"
-  CDSE_CLIENT_ID: "${CDSE_CLIENT_ID:-}"
-  CDSE_CLIENT_SECRET: "${CDSE_CLIENT_SECRET:-}"
+  CDSE_S3_ACCESS_KEY: "${CDSE_S3_ACCESS_KEY:-}"
+  CDSE_S3_SECRET_KEY: "${CDSE_S3_SECRET_KEY:-}"
   SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
   MATRIX_TOKEN: "${MATRIX_TOKEN:-}"
   SNITCH_VLM_API_KEY: "${SNITCH_VLM_API_KEY:-}"

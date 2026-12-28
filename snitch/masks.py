@@ -98,14 +98,14 @@ def nodata(data: dict, params: dict) -> np.ndarray:
 def slope(data: dict, params: dict) -> np.ndarray | None:
     """Terrain exclusion for the radar recipes (spec §8 R4, §4.3). Slopes above
     `max_slope_deg` are geometrically unreliable in SAR: foreshortening compresses
-    them and layover/shadow destroys them outright. Returns None when no DEM tile
-    could be fetched, which the caller must surface rather than swallow."""
+    them and layover/shadow destroys them outright. Returns None when the elevation could
+    not be read, which the caller must surface rather than swallow."""
     from . import dem
-    aoi, crs, transform = params.get("_aoi"), data.get("_crs"), data.get("_transform")
+    crs, transform = data.get("_crs"), data.get("_transform")
     shape = next(v.shape for k, v in data.items() if not k.startswith("_"))
-    if not (aoi and crs and transform is not None):
+    if not crs or transform is None:
         return None
-    s = dem.slope_deg(aoi, crs, transform, shape)
+    s = dem.slope_deg(crs, transform, shape)
     if s is None:
         return None
     return np.nan_to_num(s, nan=0.0) > float(params.get("max_slope_deg", 5.0))
@@ -114,11 +114,11 @@ def slope(data: dict, params: dict) -> np.ndarray | None:
 def hand(data: dict, params: dict) -> np.ndarray | None:
     """Exclude terrain too high above its D8-derived downstream drainage."""
     from . import dem
-    aoi, crs, transform = params.get("_aoi"), data.get("_crs"), data.get("_transform")
+    crs, transform = data.get("_crs"), data.get("_transform")
     shape = next(v.shape for k, v in data.items() if not k.startswith("_"))
-    if not (aoi and crs and transform is not None):
+    if not crs or transform is None:
         return None
-    height = dem.hand_m(aoi, crs, transform, shape,
+    height = dem.hand_m(crs, transform, shape,
                         float(params.get("hand_drainage_area_m2", 1_000_000)))
     if height is None:
         return None

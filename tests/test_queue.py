@@ -71,7 +71,7 @@ def test_load_handlers_explicitly_registers_backtest_even_after_cache(con):
 
 def test_expired_lease_is_reclaimed(con):
     db.enqueue(con, "noop", {})
-    j = db.lease(con, lease_seconds=-1)      # already expired
+    db.lease(con, lease_seconds=-1)         # already expired
     assert db.lease(con) is not None and db.lease(con) is None
 
 

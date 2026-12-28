@@ -33,11 +33,11 @@ default_provenance:
 reference:
   citation: "Conradsen, K., Nielsen, A.A. & Skriver, H. (2016). Determining the points of change in time series of polarimetric SAR data. IEEE Transactions on Geoscience and Remote Sensing 54(5), 3007-3024."
   url: "https://doi.org/10.1109/TGRS.2015.2510160"
-  note: "The threshold is a per-pixel false-alarm probability, not an arbitrary number. The statistic is divided by how much more than speckle each pixel varied during the baseline period, and the shift of the scene as a whole is taken out first. Every run states the expected number of chance crossings for this AOI (alpha times the valid pixel count) next to the observed count."
+  note: "The threshold is a per-pixel false-alarm probability, not an arbitrary number. The statistic is divided by how much more than speckle each pixel varied during the baseline period, and the shift of the scene as a whole is taken out first. It runs on images without a speckle filter, which would invalidate it. Every image states how many pixels are expected to stand out by chance."
 limitations:
-  - "Assumes pixel statistics follow the complex Wishart model. Speckle-filtered input violates it, so this recipe deliberately runs on unfiltered multilook data."
-  - "Alpha is a per-pixel rate: over a large AOI the expected number of false positives is alpha times the pixel count, and only the minimum mapping unit suppresses them."
-  - "The equivalent number of looks is a parameter because it depends on how the product was processed; the default 4.4 matches Sentinel-1 IW GRD."
+  - "It says that something changed and whether the echo grew or shrank, not what it was."
+  - "Chance makes single spots stand out on every image. So small patches are ignored, and so is what is gone by the next image."
   - "Ground that is always busy, such as a car park, needs a larger change to stand out."
-  - "The test says a change occurred and in which direction, not what caused it."
-  - "Only observations from the project's own relative orbit and pass direction are compared."
+  - "What changes on the whole site at once is taken for weather. Draw the area larger than the facility."
+  - "Steep slopes are left out, because radar distorts them."
+  - "It sees the site every six to twelve days, because only images taken from the same angle can be compared."

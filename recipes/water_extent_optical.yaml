@@ -37,6 +37,6 @@ reference:
   url: "https://doi.org/10.1080/01431160600589179"
   note: "Positive index values are water, as published. Each pixel is compared with its own seasonal curve; the change is the water gained minus the water lost, as a share of what is normal for the day of the year."
 limitations:
-  - "MNDWI confuses shadow and some dark built surfaces with water."
-  - "Turbidity and aquatic vegetation shift index values."
-  - "Seasonal comparison needs at least two years of history for a dependable baseline."
+  - "It sees how far the water reaches, not how deep it is. Between steep banks the level can fall a long way before the area changes."
+  - "Deep shadow and some dark roofs can look like water."
+  - "Mud and floating plants change the look of water, which can then be taken for land."

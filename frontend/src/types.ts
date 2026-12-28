@@ -355,7 +355,6 @@ export interface Setting {
   choices: string[];
   minimum: number | null;
   env: string | null;
-  restart: boolean;
   readOnly: boolean;
 }
 export type Settings = Record<string, Setting>;

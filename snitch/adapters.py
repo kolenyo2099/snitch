@@ -12,6 +12,7 @@ import httpx
 import numpy as np
 
 from . import cdse, config, geo
+from .fetch import GDAL_OPTIONS, patiently, twice, why
 from .log import log
 
 ENDPOINTS = {
@@ -49,28 +50,10 @@ SAME_PASS = timedelta(minutes=15)
 #: never scaled.
 CATEGORICAL = {"SCL", "cloud_probability", "cs"}
 
-#: A read that hangs would park the worker for good, and a single dropped packet should
-#: not cost a scene.
-GDAL_OPTIONS = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_TIMEOUT": 60,
-                "GDAL_HTTP_CONNECTTIMEOUT": 20, "GDAL_HTTP_MAX_RETRY": 4,
-                "GDAL_HTTP_RETRY_DELAY": 2}
-
-
 def title(name: str) -> str:
     """What people know a source as, which is also what the settings call it."""
     setting = config.SETTINGS.get(f"adapters.{name}.enabled")
     return setting.label if setting else name
-
-
-def why(e: Exception) -> str:
-    """What became of a request, for somebody who wants to know whom to blame."""
-    if isinstance(e, httpx.HTTPStatusError):
-        return f"answered {e.response.status_code} {e.response.reason_phrase}".rstrip()
-    if isinstance(e, httpx.TimeoutException):
-        return "no answer in time"
-    if isinstance(e, httpx.TransportError):
-        return "no connection"
-    return str(e) or type(e).__name__
 
 
 def sensor_of(name: str) -> str:
@@ -141,7 +124,8 @@ def _processing(item: dict) -> float:
     """ESA processing baseline as a number (05.10 -> 5.1); 0 when unknown."""
     p = item.get("properties", {})
     raw = p.get("s2:processing_baseline") or p.get("processing:version") or ""
-    m = re.match(r"\s*0*(\d+)\.(\d+)", str(raw))
+    m = re.match(r"\s*0*(\d+)\.(\d+)", str(raw)) \
+        or re.search(r"_N(\d\d)(\d\d)_", str(item.get("id")))
     return float(f"{m[1]}.{m[2]}") if m else 0.0
 
 
@@ -191,6 +175,9 @@ class StacAdapter:
         self.base, self.collection = ENDPOINTS[name]
         self.supported_collections = [self.collection]
         self.skipped: list[dict] = []
+        #: How many images, and how many bands of each, are read side by side.
+        self.images_at_once, self.bands_at_once = \
+            (1, cdse.CONNECTIONS) if name == "cdse" else (3, 8)
 
     def search(self, aoi: dict, start: datetime, end: datetime,
                collection: str | None = None, limit: int = MAX_ITEMS,
@@ -297,7 +284,7 @@ class StacAdapter:
 
             # Each band is its own file on the other side of the world: reading them side
             # by side is the difference between a backtest of minutes and of hours.
-            with ThreadPoolExecutor(max_workers=min(len(bands), 8)) as pool:
+            with ThreadPoolExecutor(min(len(bands), self.bands_at_once)) as pool:
                 planes = dict(zip(bands, pool.map(plane, bands)))
             azimuth, zenith = _sun(scene.item)
             ds = xr.Dataset(
@@ -324,13 +311,17 @@ class StacAdapter:
         from rasterio.vrt import WarpedVRT
         from rasterio.warp import Resampling
         height, width = shape
-        with opened(), rasterio.open(self._sign(_asset(item, band, self.name))) as src:
-            nodata = src.nodata if src.nodata is not None else 0
-            with WarpedVRT(src, crs=crs, transform=transform, width=width, height=height,
-                           src_nodata=nodata, nodata=np.nan, dtype="float32",
-                           resampling=(Resampling.nearest if band in CATEGORICAL
-                                       else Resampling.bilinear)) as warped:
-                out = warped.read(1).astype("float32")
+
+        def read() -> np.ndarray:
+            with opened(), rasterio.open(self._sign(_asset(item, band, self.name))) as src:
+                nodata = src.nodata if src.nodata is not None else 0
+                with WarpedVRT(src, crs=crs, transform=transform, width=width, height=height,
+                               src_nodata=nodata, nodata=np.nan, dtype="float32",
+                               resampling=(Resampling.nearest if band in CATEGORICAL
+                                           else Resampling.bilinear)) as warped:
+                    return warped.read(1).astype("float32")
+
+        out = twice(read, f"{band} of {item['id']} from {title(self.name)}")
         if sar:
             out[~np.isfinite(out) | (out <= 0)] = np.nan
         elif band not in CATEGORICAL:
@@ -339,14 +330,10 @@ class StacAdapter:
 
     def _sign(self, href: str) -> str:
         """Make an asset href readable. Planetary Computer blobs get an anonymous
-        SAS token; CDSE s3://eodata paths become /vsis3/ paths read with the
-        short-lived S3 keys exchanged by snitch.cdse."""
+        SAS token; Copernicus' s3://eodata paths become the /vsis3/ paths of GDAL."""
         if href.startswith("s3://eodata/"):
             if not cdse.configured():
-                raise RuntimeError(
-                    "CDSE pixels need CDSE_CLIENT_ID and CDSE_CLIENT_SECRET (an "
-                    "API client created in the CDSE portal); without them only "
-                    "Earth Search can serve optical scenes")
+                raise RuntimeError(f"Copernicus' images need {' and '.join(cdse.KEYS)}")
             return "/vsis3/" + href[len("s3://"):]
         if "blob.core.windows.net" not in href or "?" in href:
             return href
@@ -357,48 +344,40 @@ class StacAdapter:
         return _asset(scene.item, band, self.name)
 
     def health(self) -> dict:
-        if self.name == "cdse":
-            # The catalogue is public; the pixels are not. Healthy means the S3 key
-            # exchange works, not merely that the catalogue answered.
-            if not cdse.configured():
-                return {"adapter": self.name, "ok": False,
-                        "error": "CDSE_CLIENT_ID / CDSE_CLIENT_SECRET are not set; "
-                                 "optical scenes fall back to Earth Search, whose "
-                                 "scenes carry no CDSE cloud layers"}
-            try:
-                cdse.s3_credentials()
-                cdse.session()
-                return {"adapter": self.name, "ok": True,
-                        "s3": "credentials exchanged"}
-            except Exception as e:  # noqa: BLE001
-                return {"adapter": self.name, "ok": False, "error": why(e)}
         try:
             with httpx.Client(timeout=15) as c:
+                if self.name == "cdse":
+                    return {"adapter": self.name, **self._opens_an_image(c)}
                 r = c.get(f"{self.base}/collections/{self.collection}")
             r.raise_for_status()
-            return {"adapter": self.name, "ok": True, "status": r.status_code}
+            return {"adapter": self.name, "ok": True}
         except Exception as e:  # noqa: BLE001
             return {"adapter": self.name, "ok": False, "error": why(e)}
 
-
-def _ask(client: httpx.Client, method: str, url: str, payload: dict | None,
-         attempts: int = 4) -> dict:
-    """One catalogue request, waiting out the moments when it is overloaded."""
-    for attempt in range(attempts):
-        last = attempt == attempts - 1
+    def _opens_an_image(self, client: httpx.Client) -> dict:
+        """Everybody may search this catalogue, but the keys to its images end some day, and
+        that must not come to light as a month of failed images."""
+        import rasterio
+        from rasterio.errors import RasterioIOError
+        if not cdse.configured():
+            return {"ok": False, "error": f"{' and '.join(cdse.KEYS)} are not set"}
+        newest = _ask(client, "POST", f"{self.base}/search",
+                      {"collections": [self.collection], "limit": 1})["features"][0]
         try:
-            r = (client.post(url, json=payload) if method == "POST"
-                 else client.get(url, params=payload))
-            if r.status_code not in (429, 500, 502, 503, 504) or last:
-                r.raise_for_status()
-                return r.json()
-            wait = float(r.headers.get("Retry-After") or 2 ** attempt)
-        except httpx.TransportError:
-            if last:
-                raise
-            wait = 2 ** attempt
-        time.sleep(min(wait, 30.0))
-    raise RuntimeError("unreachable")  # pragma: no cover
+            with self._gdal()(), rasterio.open(self._sign(_asset(newest, "SCL", self.name))):
+                return {"ok": True}
+        except RasterioIOError as e:
+            return {"ok": False, "error":
+                    f"its images do not open with these keys ({why(e)}). Keys end on the day "
+                    f"chosen when they were made: {cdse.HOWTO}"}
+
+
+def _ask(client: httpx.Client, method: str, url: str, payload: dict | None) -> dict:
+    """One catalogue request."""
+    r = patiently(lambda: client.post(url, json=payload) if method == "POST"
+                  else client.get(url, params=payload))
+    r.raise_for_status()
+    return r.json()
 
 
 def analysis_grid(aoi: dict, crs: str, res: float, buffer_px: int = 0):
@@ -464,30 +443,12 @@ def _relative_orbit(p: dict) -> int | None:
     return int(m[1]) if m else None
 
 
-_SAS_MAX_ATTEMPTS = 5
-
-
-def _sas_fetch(account: str, container: str) -> str:
-    """Mint a read SAS token, backing off on Planetary Computer's throttling.
-
-    The token endpoint is aggressively rate-limited. A bare retry (one per scene in a
-    backtest) turns a single 429 into a storm against the very endpoint that is already
-    throttling us, so honour Retry-After and back off with jitter instead."""
-    import random
-    url = f"{_SAS}/{account}/{container}"
-    for attempt in range(_SAS_MAX_ATTEMPTS):
-        r = httpx.get(url, timeout=30)
-        if r.status_code not in (429, 503) or attempt == _SAS_MAX_ATTEMPTS - 1:
-            r.raise_for_status()
-            return r.json()["token"]
-        wait = float(r.headers.get("Retry-After") or 2 ** attempt) + random.uniform(0, 0.5)
-        time.sleep(min(wait, 30.0))
-    raise RuntimeError("unreachable")  # pragma: no cover
-
-
 @lru_cache(maxsize=8)
 def _sas_token(account: str, container: str, _bucket: int = 0) -> str:
-    return _sas_fetch(account, container)
+    """A token to read Planetary Computer's files with. They hand out few in a short time."""
+    r = patiently(lambda: httpx.get(f"{_SAS}/{account}/{container}", timeout=30), attempts=5)
+    r.raise_for_status()
+    return r.json()["token"]
 
 
 _SAS_LOCK = threading.Lock()

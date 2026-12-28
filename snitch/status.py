@@ -10,6 +10,7 @@ import os
 from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
 from .detectors import REGISTRY as DETECTORS
 from .recipes import REGISTRY as RECIPES
+from .worker import doing
 
 #: Results in the small chart beside each site.
 RECENT = 40
@@ -33,13 +34,19 @@ def problems(con, project_id: int | None = None) -> list[dict]:
                          args):
         seen = r["last_seen_at"] or r["occurred_at"]
         detail = json.loads(r["detail_json"] or "{}")
-        g = groups.setdefault((r["project_id"], r["code"], detail.get("key")), {
-            "code": r["code"], "title": explain.problem_title(r["code"]), "ids": [],
+        key = detail.get("key")
+        title = (f"{doing(key, {})} failed" if r["code"] == "RUN_FAILED" and key
+                 else explain.problem_title(r["code"]))
+        g = groups.setdefault((r["project_id"], r["code"], key), {
+            "code": r["code"], "title": title, "ids": [],
             "since": r["occurred_at"], "severity": r["severity"], "n": 0,
             "site": ({"uuid": r["project_uuid"], "name": r["project_name"]}
                      if r["project_uuid"] else None)})
+        said = r["message"].removeprefix(f"{title}: ")
+        if said != r["message"]:
+            said = said[:1].upper() + said[1:]
         # The newest one says how things stand; the oldest says since when.
-        g.update(message=r["message"], remedy=detail.get("remedy"), last_seen_at=seen,
+        g.update(message=said, remedy=detail.get("remedy"), last_seen_at=seen,
                  since=min(g["since"], r["occurred_at"]), n=g["n"] + 1)
         if _WEIGHT.get(r["severity"], 0) > _WEIGHT.get(g["severity"], 0):
             g["severity"] = r["severity"]

@@ -166,15 +166,15 @@ def _photograph(con, project, alert) -> dict:
             before_date=before and before[0].datetime[:10],
             after_date=after and after[0].datetime[:10], resolution_m=RESOLUTION_M)
         for name, (png, facts) in drawn.items():
-            scene = (after or before if name == "overlay" else
-                     after if name == "after" else before)[0]
+            scene, shown = (after or before if name == "overlay" else
+                            after if name == "after" else before)
             artifact_id = artifacts.put_bytes(con, png, "image/png", {
                 "kind": f"{name}_photograph", "scene": scene.scene_id, "stretch": stretch,
                 **facts})
             artifacts.link_project(con, artifact_id, project["id"], "photographs",
                                    f"{facts['taken']}_{alert['uuid']}_{name}.png")
             pictures[name] = {"artifact_id": artifact_id, "scene_id": scene.scene_id,
-                              "source": source.name}
+                              "source": shown.get("_source") or source.name}
     return {"before": None, "after": None, "overlay": None, **had, **pictures,
             "stretch": stretch, "looked_at": db.now(),
             "looked_until": until.isoformat(timespec="seconds")}

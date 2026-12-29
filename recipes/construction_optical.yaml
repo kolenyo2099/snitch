@@ -1,5 +1,5 @@
 id: construction_optical
-version: "2.0"
+version: "2.1"
 display_name: "Construction"
 plain_question: "Is something being built here?"
 how: >-
@@ -28,8 +28,11 @@ defaults:
   consecutive_confirmations: 3
   exit_ratio: 0.7
 upgrade:
-  note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
-  reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
+  - to: "2.0"
+    note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
+    reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
+  - to: "2.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
 default_provenance:
   threshold: heuristic
   optical_z_threshold: heuristic

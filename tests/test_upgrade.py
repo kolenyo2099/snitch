@@ -44,9 +44,26 @@ def test_old_settings_are_kept_unless_their_meaning_changed(env):
                .fetchall()) == 1
 
 
-def test_an_update_that_changes_no_numbers_is_not_announced(env):
+def test_only_what_is_new_to_a_monitor_is_said_and_changed(env):
+    """Its threshold was chosen after the version that gave thresholds another meaning."""
     con, _, _ = env
     p = _project(con)
+    first, second = recipes.REGISTRY["general_change_optical"]["upgrade"]
+    chosen = {"threshold": 4.5, "threshold_provenance": {"source": "user"}}
+    for version, told in (("2.0", [second]), ("1.0", [first, second])):
+        con.execute("DELETE FROM diagnostic")
+        _set(con, method(con, p), "general_change_optical", version, chosen)
+        assert recipes.upgrade(con) == 1
+        now = json.loads(method(con, p)["params_json"])
+        assert now["threshold"] == (4.5 if version == "2.0" else 3.0)
+        said = problems(con)["METHOD_UPDATED"]["message"]
+        assert [s for s in (first, second) if s["note"] in said] == told
+
+
+def test_an_update_that_changes_no_numbers_is_not_announced(env, monkeypatch):
+    con, _, _ = env
+    p = _project(con)
+    monkeypatch.setitem(recipes.REGISTRY["vegetation_loss_optical"], "upgrade", [])
     chosen = {"threshold": 4.5, "threshold_provenance": {"source": "user"}}
     _set(con, method(con, p), "vegetation_loss_optical", "1.0", chosen)
     assert recipes.upgrade(con) == 1
@@ -283,6 +300,7 @@ def test_recipes_with_mistakes_are_refused(tmp_path, monkeypatch):
         return recipes.load()
     assert check()
     for wrong in ({"mask_chain": ["clowds"]}, {"display_bands": ["B04", "B99", "B02"]},
-                  {"upgrade": {"reset": ["no_such_setting"]}}):
+                  {"upgrade": [{"to": "2.0", "note": "", "reset": ["no_such_setting"]}]},
+                  {"upgrade": [{"to": "9.0", "note": "Not made yet."}]}):
         with pytest.raises(ValueError):
             check(**wrong)

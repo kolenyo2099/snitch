@@ -79,7 +79,7 @@ class HarmonicResidual:
     score new observations as residual / robust sigma (Zhu & Woodcock 2014)."""
 
     spec = DetectorSpec(
-        id="harmonic_residual", version="1.0",
+        id="harmonic_residual", version="1.1",
         display_name="Harmonic residual (CCDC-style)", sensor="S2",
         required_bands=["B04", "B08", "B11", "B12"],
         needs_baseline=True, min_baseline_observations=30,
@@ -384,7 +384,7 @@ class DNBR:
     over water it means nothing at all."""
 
     spec = DetectorSpec(
-        id="dnbr", version="2.0", display_name="Burn extent and dNBR severity",
+        id="dnbr", version="2.1", display_name="Burn extent and dNBR severity",
         sensor="S2", required_bands=["B03", "B8A", "B12"], needs_baseline=True,
         min_baseline_observations=6, score_units="scaled_dNBR",
         score_polarity="higher_is_more_change", default_threshold=100.0,
@@ -455,7 +455,7 @@ class MNDWIExtent:
     """Open water against what this ground normally is on this day of the year."""
 
     spec = DetectorSpec(
-        id="mndwi_extent", version="2.0", display_name="Seasonal water extent change",
+        id="mndwi_extent", version="2.1", display_name="Seasonal water extent change",
         sensor="S2", required_bands=["B03", "B08", "B11"], needs_baseline=True,
         min_baseline_observations=12, score_units="fraction",
         score_polarity="higher_is_more_change", default_threshold=0.10,
@@ -512,7 +512,7 @@ class BuiltupDual:
     """Optical and radar built-up evidence fused on the shared analysis grid."""
 
     spec = DetectorSpec(
-        id="builtup_dual", version="2.0", display_name="Built-up expansion evidence",
+        id="builtup_dual", version="2.1", display_name="Built-up expansion evidence",
         sensor="S2", required_bands=["B02", "B03", "B04", "B08", "B11", "B12"],
         needs_baseline=True, min_baseline_observations=12, score_units="z",
         score_polarity="higher_is_more_change", default_threshold=3.0,
@@ -599,7 +599,7 @@ class SeasonalDistance:
 
     BANDS = ("B02", "B03", "B04", "B08", "B11", "B12")
     spec = DetectorSpec(
-        id="seasonal_distance", version="1.0", display_name="Distance from the seasonal normal",
+        id="seasonal_distance", version="1.1", display_name="Distance from the seasonal normal",
         sensor="S2", required_bands=list(BANDS), needs_baseline=True,
         min_baseline_observations=12, score_units="z",
         score_polarity="higher_is_more_change", default_threshold=3.0,

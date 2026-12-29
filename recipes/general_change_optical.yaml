@@ -1,5 +1,5 @@
 id: general_change_optical
-version: "2.0"
+version: "2.1"
 display_name: "General change"
 plain_question: "Has anything at all changed here?"
 how: >-
@@ -23,8 +23,13 @@ defaults:
   consecutive_confirmations: 2
   exit_ratio: 0.7
 upgrade:
-  note: "Every image is now compared with what this ground looks like at that time of year. Comparing two dates, as before, marked most of the site as changed on every image."
-  reset: [threshold, min_mapping_unit_m2, consecutive_confirmations, exit_ratio]
+  - to: "2.0"
+    detector: "1.0"
+    note: "Every image is now compared with what this ground looks like at that time of year. Comparing two dates, as before, marked most of the site as changed on every image."
+    reset: [threshold, min_mapping_unit_m2, consecutive_confirmations, exit_ratio]
+  - to: "2.1"
+    detector: "1.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
 default_provenance:
   threshold: heuristic
   min_mapping_unit_m2: heuristic

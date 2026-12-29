@@ -95,8 +95,22 @@ def test_a_result_of_an_earlier_version_is_not_described_as_one_of_this(client, 
                             (version,))
         ways[version] = opened(client.get(f"{V1}/alerts/{alert}/export"))["method.md"].decode()
     said = f"This result was made by version 1.0. What follows describes version {now}."
-    assert said in ways["1.0"] and RECIPES["battle_damage_radar"]["upgrade"]["note"] in ways["1.0"]
+    assert said in ways["1.0"]
+    assert RECIPES["battle_damage_radar"]["upgrade"][0]["note"] in ways["1.0"]
     assert "This result was made by" not in ways[now]
+
+
+def test_what_has_changed_since_a_result_is_counted_by_what_made_it():
+    """A method and the calculation in it have versions of their own."""
+    recipe = RECIPES["general_change_optical"]
+    first, second = (step["note"] for step in recipe["upgrade"])
+
+    def said(detector, version):
+        text = "\n".join(export._method(recipe, recipe["defaults"], detector, version))
+        return [note for note in (first, second) if note in text]
+    assert said("irmad_cva", "1.0") == [first, second], "what it was before"
+    assert said("seasonal_distance", "1.0") == [second]
+    assert said("seasonal_distance", DETECTORS["seasonal_distance"].spec.version) == []
 
 
 def test_a_file_that_is_gone_is_listed_as_gone(told):

@@ -161,11 +161,42 @@ def test_one_overpass_is_one_look_whatever_time_an_archive_gives_it(minutes, loo
 @pytest.mark.parametrize("properties, offset", [
     ({"s2:processing_baseline": "05.11"}, -0.1), ({"s2:processing_baseline": "03.01"}, 0),
     ({"processing:version": "05.11"}, -0.1), ({}, 0),
-    ({"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True}, 0)])
+    ({"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True}, 0),
+    ({"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": False,
+      "datetime": "2025-02-10T14:27:21Z"}, 0),
+    ({"s2:processing_baseline": "05.00", "earthsearch:boa_offset_applied": False,
+      "datetime": "2019-08-01T10:20:31Z"}, 0),
+    ({"s2:processing_baseline": "05.10", "earthsearch:boa_offset_applied": False,
+      "datetime": "2022-02-08T23:50:09Z"}, 0),
+    ({"s2:processing_baseline": "04.00", "earthsearch:boa_offset_applied": False,
+      "datetime": "2022-02-27T18:34:21Z"}, 0),
+    ({"s2:processing_baseline": "03.01", "earthsearch:boa_offset_applied": False,
+      "datetime": "2022-01-24T10:20:31Z"}, 0)])
 def test_the_offset_is_taken_off_exactly_once(properties, offset):
     """ESA has stored 1000 more than there is since 2022. Earth Search takes it off again, the
-    Planetary Computer hands out the files as they came."""
+    Planetary Computer hands out the files as they came. Earth Search also notes that it did,
+    and wrongly that it did not: in February 2025 for nearly every image."""
     assert adapters._boa_offset({"id": "S2A_X", "properties": properties}) == offset
+
+
+@pytest.mark.parametrize("stored, dark, taken_out", [(3500, 1040, 1000), (2500, 60, 0)])
+def test_where_the_note_says_nothing_the_dark_ground_does(image_server, stored, dark, taken_out):
+    """In January and February 2022 most images were handed on as they came, and some were not.
+    All of them say "not taken out". This is the entry of one of them."""
+    values = np.full((256, 256), stored, "uint16")
+    values[:20] = dark                                  # a lake
+    where = "EPSG:32631", Affine(10, 0, 499000, 0, -10, 2000)
+    image_server.files = {f"/{b}.tif": tif(values, *where) for b in ("B04", "B12")}
+    item = {"id": "S2B_35VMG_20220226_0_L2A", "collection": "sentinel-2-l2a",
+            "assets": {k: {"href": f"{image_server.url}/{b}.tif"}
+                       for k, b in (("red", "B04"), ("swir22", "B12"))},
+            "properties": {"datetime": "2022-02-26T09:53:42.942000Z",
+                           "s2:processing_baseline": "04.00",
+                           "earthsearch:boa_offset_applied": False}}
+    ds = StacAdapter("earthsearch").load(adapters.scene_ref(item, "earthsearch"), AOI,
+                                         ["B04", "B12"], resolution=10, target_crs="EPSG:32631")
+    for band in ("B04", "B12"):
+        assert float(ds[band].median()) == pytest.approx((stored - taken_out) / 1e4)
 
 
 def test_both_archives_give_the_same_numbers(image_server):
@@ -181,8 +212,9 @@ def test_both_archives_give_the_same_numbers(image_server):
         ds = StacAdapter(source).load(adapters.scene_ref(item, source), AOI, ["B04"],
                                       resolution=10, target_crs="EPSG:32631")
         return float(ds["B04"].mean())
-    assert red("earthsearch", "red", **{"earthsearch:boa_offset_applied": True}) == \
-        pytest.approx(0.3)
+    for note in (True, False):
+        assert red("earthsearch", "red", **{"earthsearch:boa_offset_applied": note}) == \
+            pytest.approx(0.3)
     assert red("planetary", "B04") == pytest.approx(0.3)
 
 
@@ -235,5 +267,40 @@ def test_an_image_from_a_source_that_wanted_an_account_is_found_elsewhere(monkey
     with pytest.raises(LookupError) as gone:
         adapters.elsewhere(old, AOI)
     assert str(gone.value) == (
-        "The image of 2023-05-01 came from Copernicus Data Space, which is no longer asked, and "
-        "no other source has it (no connection).")
+        "The image of 2023-05-01 came from Copernicus Data Space, where it cannot be read "
+        "without an account, and no other source has it (no connection).")
+
+
+def _with_files(scene, href):
+    """This entry, with a red band at that address."""
+    scene.item["assets"] = {"red": {"href": href}}
+    return scene
+
+
+def test_an_entry_that_leads_to_a_store_with_a_till_is_the_last_resort(monkeypatch, image_server):
+    """Two in a thousand entries of Earth Search point at ESA's own files, which only open for
+    whoever pays for the transfer. Snitch takes another tile of that overpass, or the same one
+    from the other archive."""
+    at = _at("2023-06-08T23:58:06Z")
+    billed = _with_files(_tile("S2A_1WCN_20230608_0_L2A", at),
+                         "s3://sentinel-s2-l2a/tiles/1/W/CN/2023/6/8/0/R10m/B04.jp2")
+    billed.item["properties"]["s2:processing_baseline"] = "05.11"
+    free = _with_files(_tile("S2A_60WWT_20230608_0_L2A", at),
+                       "https://sentinel-cogs.s3.us-west-2.amazonaws.com/B04.tif")
+    free.item["properties"]["s2:processing_baseline"] = "05.09"
+    assert [s.scene_id for s in adapters.acquisitions([billed, free], AOI)] == [free.scene_id]
+    assert [s.scene_id for s in adapters.acquisitions([billed], AOI)] == [billed.scene_id]
+
+    image_server.files = {"/B04.tif": tif(np.full((256, 256), 3000, "uint16"), "EPSG:32631",
+                                          Affine(10, 0, 499000, 0, -10, 2000))}
+    same = _with_files(_tile("S2A_MSIL2A_20230608T235621_R116_T01WCN", at, "planetary"),
+                       f"{image_server.url}/B04.tif")
+    monkeypatch.setattr(StacAdapter, "search", lambda self, *a, **k: {
+        "earthsearch": [billed], "planetary": [same]}[self.name])
+    data = adapters.load_scene(StacAdapter("earthsearch"), billed, AOI, ["B04"], resolution=10,
+                               target_crs="EPSG:32631")
+    assert np.median(data["B04"]) == pytest.approx(0.3)
+    assert data["_source"] == "planetary"
+    monkeypatch.setattr(StacAdapter, "search", lambda self, *a, **k: [billed])
+    with pytest.raises(LookupError, match="cannot be read without an account"):
+        StacAdapter("earthsearch").load(billed, AOI, ["B04"])

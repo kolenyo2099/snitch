@@ -26,8 +26,9 @@ defaults:
   consecutive_confirmations: 2
   exit_ratio: 1.0            # a p-value threshold is already the exit criterion
 upgrade:
-  note: "The test now allows for how much this ground normally varies, and ignores patches as small as one radar resolution cell. On quiet sites that removes nearly all false alarms."
-  reset: [min_mapping_unit_m2]
+  - to: "2.0"
+    note: "The test now allows for how much this ground normally varies, and ignores patches as small as one radar resolution cell. On quiet sites that removes nearly all false alarms."
+    reset: [min_mapping_unit_m2]
 default_provenance:
   threshold: statistical
   enl: literature

@@ -158,8 +158,13 @@ What the archives do, and Snitch has to undo:
 - An overpass is cut into tiles, which are joined again. If the tile with the rest of the site is
   missing, Snitch waits up to twelve hours for it.
 - An overpass that was published again under a new name counts once.
-- Since January 2022 Sentinel-2 reflectance has an offset of 1000, which is taken off unless the
-  archive has done that.
+- Since January 2022 Sentinel-2 reflectance has an offset of 1000. Earth Search takes it off and
+  notes that it did; the Planetary Computer passes it on. The note "not taken off" is wrong on a
+  million images, most of them from 2022 and from November 2024 to March 2025. It is right only for
+  some of the first five weeks, and there Snitch looks at how dark the darkest ground of the tile is
+  (`adapters._boa_offset`). Taken off twice, nearly all of a site has "changed".
+- Two in a thousand images of Earth Search lead to files that bill whoever reads them, near the date
+  line one in six. Another copy of the overpass, or the other archive, stands in.
 - **The two archives name and date an overpass differently.** Earth Search gives the moment at which
   the tile was recorded, the Planetary Computer the one at which the satellite began to record, and
   near Cape Town that is 34 minutes earlier. Images within 45 minutes are one overpass
@@ -304,8 +309,9 @@ reference, and in plain words how the method works and what it cannot tell. A fi
 that has no explanation in `recipes.PARAMS`, or no provenance, is refused at start.
 
 **Versions.** When the version of a recipe goes up, existing monitors follow. Settings that
-somebody chose stay, except those listed under `upgrade: reset`, whose numbers mean something else
-now. The site says once what has changed.
+somebody chose stay, except those whose numbers mean something else now. The recipe lists under
+`upgrade` what is new in which version (`note`) and which settings start afresh (`reset`). A monitor
+goes through the steps it has not seen, and its site says once what has changed.
 
 All optical methods and most radar ones share one idea: **compare a pixel with what this very
 pixel normally looks like at this time of year, in units of how much it normally varies.**

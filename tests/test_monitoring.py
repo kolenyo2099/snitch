@@ -766,7 +766,7 @@ def test_an_image_that_no_archive_has_any_more_keeps_its_result(two_archives):
     _drain(con)
     assert len(runs(con, kind="reanalysis", status="ok")) == 2
     said, = [r["error_json"] for r in runs(con, status="failed", kind="reanalysis")]
-    assert "came from Google Earth Engine, which is no longer asked" in said
+    assert "came from Google Earth Engine, where it cannot be read without an account" in said
     assert "1 of 3 dates could not be scored" in problems(con)["RUN_FAILED"]["message"]
     assert [r["sensed_at"][:10] for r in runs(con, status="ok") if con.execute(
         f"SELECT 1 FROM run WHERE id=? AND {db.live_run()}", (r["id"],)).fetchone()] == [gone]

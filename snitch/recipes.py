@@ -216,15 +216,29 @@ def load() -> dict:
         shown = r.get("display_bands", r["bands"][:3])
         if "display_bands" in r and (len(shown) != 3 or set(shown) - set(r["bands"])):
             raise ValueError(f"{path}: display_bands must be three of the recipe's bands")
-        unknown = set(r.get("upgrade", {}).get("reset", ())) - set(r["defaults"])
-        if unknown:
-            raise ValueError(f"{path}: upgrade resets unknown settings {sorted(unknown)}")
+        for step in r.get("upgrade", []):
+            unknown = set(step.get("reset", ())) - set(r["defaults"])
+            if unknown or _number(step["to"]) > _number(r["version"]):
+                raise ValueError(f"{path}: upgrade to {step['to']} is to a version that does not "
+                                 f"exist, or resets unknown settings {sorted(unknown)}")
         if any(v not in {"literature", "statistical", "heuristic"}
                for v in provenance.values()):
             raise ValueError(f"{path}: default provenance must be literature, "
                              "statistical, or heuristic")
         out[r["id"]] = r
     return out
+
+
+def _number(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in str(version).split("."))
+
+
+def changes_since(recipe: dict, version: str, of: str = "to") -> list[dict]:
+    """What is different from an earlier version of a recipe, oldest first. Or, with ``of`` set
+    to "detector", from what an earlier version of its detector made: the two are not counted
+    alike."""
+    return [step for step in recipe.get("upgrade", [])
+            if _number(step.get(of, step["to"])) > _number(version)]
 
 
 REGISTRY = load()
@@ -234,8 +248,9 @@ def upgrade(con) -> int:
     """Move monitors that were set up with another version of a recipe to this one.
 
     Settings that somebody chose are kept, except those that are gone, and those whose numbers
-    mean something else now (``upgrade: reset`` in the recipe). Scores already on record stay
-    as they are, with the version that produced them. Returns how many monitors moved."""
+    mean something else since a version they have not seen (``reset`` in the recipe). Scores
+    already on record stay as they are, with the version that produced them. Returns how many
+    monitors moved."""
     from . import db
     moved = 0
     for m in con.execute("SELECT * FROM project_methodology").fetchall():
@@ -243,7 +258,8 @@ def upgrade(con) -> int:
         if recipe is None:
             continue
         newer = m["recipe_version"] != recipe["version"]
-        reset = set(recipe.get("upgrade", {}).get("reset", ())) if newer else set()
+        steps = changes_since(recipe, m["recipe_version"])
+        reset = {name for step in steps for name in step.get("reset", ())}
         if "threshold" in reset:
             reset.add("threshold_provenance")
         old = json.loads(m["params_json"])
@@ -259,7 +275,7 @@ def upgrade(con) -> int:
         if not newer:
             continue
         moved += 1
-        note = recipe.get("upgrade", {}).get("note")
+        note = " ".join(step["note"] for step in steps)
         if note:
             lost = [k for k in PARAMS if k in reset & set(old) and old[k] != params.get(k)]
             db.diagnostic(

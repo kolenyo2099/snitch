@@ -146,10 +146,11 @@ def acquisitions(scenes: list[SceneRef], aoi: dict) -> list[SceneRef]:
             groups.append([s])
     out = []
     for group in groups:
-        # Newest processing first, then the tile that shows most; the id settles ties so
-        # that every date is read from the same tile wherever there is a choice.
+        # What anybody can read, then the newest processing, then the tile that shows most; the
+        # id settles ties so that every date is read from the same tile wherever there is a
+        # choice.
         ranked = sorted(group, key=lambda s: (
-            -_processing(s.item),
+            _billed(s.item), -_processing(s.item),
             -round(geo.coverage([s.item.get("geometry")], aoi), 2), s.scene_id))
         chosen, covered = [ranked[0]], geo.coverage([ranked[0].item.get("geometry")], aoi)
         for s in ranked[1:]:
@@ -249,6 +250,10 @@ class StacAdapter:
         scenes = [scenes] if isinstance(scenes, SceneRef) else list(scenes)
         if not scenes:
             raise ValueError("load requires at least one scene")
+        if any(_billed(t) for s in scenes for t in (s.item, *s.item.get(MOSAIC, []))):
+            found = [elsewhere(s, aoi) for s in scenes]
+            return found[0][0].load([s for _, s in found], aoi, bands, resolution, target_crs,
+                                    buffer_px)
         if not (target_crs and resolution):
             import rasterio
             with rasterio.Env(**GDAL_OPTIONS), \
@@ -284,7 +289,8 @@ class StacAdapter:
                 coords={"time": [np.datetime64(scene.at.replace(tzinfo=None))],
                         "y": ys, "x": xs})
             ds.attrs.update({"crs": crs, "transform": transform, "resolution_m": res,
-                             "scene_id": scene.scene_id, "solar_azimuth": azimuth,
+                             "scene_id": scene.scene_id, "source": self.name,
+                             "solar_azimuth": azimuth,
                              "solar_zenith": zenith})
             datasets.append(ds)
         return xr.concat(datasets, dim="time") if len(datasets) > 1 else datasets[0]
@@ -398,6 +404,14 @@ def _asset(item: dict, band: str) -> str:
     return item["assets"][key]["href"]
 
 
+def _billed(item: dict) -> bool:
+    """Whether an entry leads to ESA's own files, in a store that bills whoever reads them. Two
+    in a thousand of Earth Search's do, and near the date line one in six."""
+    assets = item.get("assets") or {}
+    key = _key(assets, "B04")
+    return key is not None and assets[key]["href"].startswith("s3://")
+
+
 def carries(scene: SceneRef, bands: list[str]) -> bool:
     """Whether an image has all of these bands, as far as the catalogue says. Radar was sent out
     in one polarisation only for some of the early images, and in another one near the poles."""
@@ -405,13 +419,48 @@ def carries(scene: SceneRef, bands: list[str]) -> bool:
     return not assets or all(_key(assets, b) for b in bands)
 
 
+#: Until this pass Earth Search handed most images on as ESA sends them, and since then none.
+_AS_SENT_UNTIL = "2022-02-27T15:00"
+
+
 def _boa_offset(item: dict) -> float:
-    """Since processing baseline 04.00 (January 2022) ESA stores surface reflectance with
-    1000 added, so that dark pixels do not clip at zero. Left in, every ratio index drops
-    on the day the format changed. Earth Search already removes it, and says so."""
-    if item.get("properties", {}).get("earthsearch:boa_offset_applied"):
+    """Since processing baseline 04.00 (January 2022) ESA stores surface reflectance with 1000
+    added, so that dark pixels do not clip at zero. Left in, every ratio index drops on the
+    day the format changed. Taken out twice, a forest is greener than anything can be, and all
+    of a site has changed.
+
+    Earth Search takes it out itself, and notes whether it did. "Yes" is right. "No" stands on
+    a million images and is right only for some of the first five weeks. Those are looked at."""
+    p = item.get("properties", {})
+    note, processing = p.get("earthsearch:boa_offset_applied"), _processing(item)
+    if note or processing < 4.0:
         return 0.0
-    return -0.1 if _processing(item) >= 4.0 else 0.0
+    if note is False and not (processing == 4.0 and p["datetime"] < _AS_SENT_UNTIL
+                              and _as_sent(_asset(item, "B04"), _asset(item, "B12"))):
+        return 0.0
+    return -0.1
+
+
+@lru_cache(maxsize=256)
+def _darkest(href: str) -> float:
+    """The darkest hundredth of a whole tile, from its smallest overview."""
+    import rasterio
+
+    def read() -> np.ndarray:
+        with rasterio.Env(**GDAL_OPTIONS), rasterio.open(href) as src:
+            return src.read(1, out_shape=(min(343, src.height), min(343, src.width)))
+    values = twice(read, href.rsplit("/", 1)[-1])
+    return float(np.percentile(values[values > 0], 1)) if (values > 0).any() else 0.0
+
+
+_LOOKING = threading.Lock()
+
+
+def _as_sent(*hrefs: str) -> bool:
+    """Whether the 1000 are still in these bands. Water, shadow and forest then lie just above
+    it, and otherwise far below."""
+    with _LOOKING:          # the bands of an image are read side by side, and all of them ask
+        return all(_darkest(href) > 750 for href in hrefs)
 
 
 def _sun(item: dict) -> tuple[float | None, float | None]:
@@ -464,6 +513,7 @@ def as_array_dict(data) -> dict:
     out["_crs"] = data.attrs["crs"]
     out["_transform"] = data.attrs["transform"]
     out["_resolution_m"] = data.attrs.get("resolution_m")
+    out["_source"] = data.attrs.get("source")
     out["_solar_azimuth"] = data.attrs.get("solar_azimuth")
     out["_solar_zenith"] = data.attrs.get("solar_zenith")
     return out
@@ -513,8 +563,9 @@ def first_healthy(preference: list[str], sensor: str) -> StacAdapter:
 
 
 def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
-    """An image that was found through a source which is no longer asked, from one that is. It
-    is the same overpass at another address, and keeps the name and time it has on record."""
+    """An image whose files are out of reach where it was found, from a source that anybody can
+    read: the first one is no longer asked, or bills for them. It is the same overpass at another
+    address, and keeps the name and time it has on record."""
     trouble = None
     for name in usable(SOURCES["S2"], "S2"):
         source = get_adapter(name)
@@ -526,10 +577,11 @@ def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
             continue
         # Whoever asks gets whole days. And two satellites can pass within that time close to
         # the poles.
-        near = [s for s in acquisitions(near, aoi) if abs(s.at - scene.at) <= SAME_PASS]
+        near = [s for s in acquisitions([s for s in near if not _billed(s.item)], aoi)
+                if abs(s.at - scene.at) <= SAME_PASS]
         if near:
             found = min(near, key=lambda s: abs(s.at - scene.at))
             return source, replace(found, scene_id=scene.scene_id, datetime=scene.datetime)
     raise LookupError(f"The image of {scene.datetime[:10]} came from {title(scene.adapter)}, "
-                      "which is no longer asked, and no other source has it"
+                      "where it cannot be read without an account, and no other source has it"
                       + (f" ({why(trouble)})" if trouble else "") + ".") from trouble

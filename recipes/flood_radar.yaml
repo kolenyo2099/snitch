@@ -28,8 +28,9 @@ defaults:
   consecutive_confirmations: 1  # floods recede; waiting for a second pass loses them
   exit_ratio: 0.9              # a ratio of 1 is no change at all
 upgrade:
-  note: "The published 1.25 divides decibels, and was applied to linear power by mistake: frozen or freshly ploughed fields were reported as floods. It is now read as published, after averaging over 50 m."
-  reset: [threshold, exit_ratio]
+  - to: "2.0"
+    note: "The published 1.25 divides decibels, and was applied to linear power by mistake: frozen or freshly ploughed fields were reported as floods. It is now read as published, after averaging over 50 m."
+    reset: [threshold, exit_ratio]
 default_provenance:
   threshold: literature
   threshold_mode: literature

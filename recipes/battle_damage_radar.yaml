@@ -23,8 +23,9 @@ defaults:
   consecutive_confirmations: 2
   exit_ratio: 0.85
 upgrade:
-  note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
-  reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
+  - to: "2.0"
+    note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
+    reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
 default_provenance:
   war_start: heuristic
   pre_interval: literature

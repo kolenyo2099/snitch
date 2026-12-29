@@ -10,7 +10,7 @@ import zipfile
 
 from . import artifacts, config, db
 from .detectors import REGISTRY as DETECTORS
-from .recipes import PARAMS, REGISTRY as RECIPES
+from .recipes import PARAMS, REGISTRY as RECIPES, changes_since
 
 SCHEMA_VERSION = "2.0"
 MAX_RASTER_BYTES = 200 * 1024 * 1024
@@ -83,7 +83,8 @@ def _value(key: str, value) -> str:
 
 def _method(recipe: dict, params: dict, detector: str, version: str) -> list[str]:
     spec = DETECTORS[recipe["detector"]].spec
-    note = recipe.get("upgrade", {}).get("note")
+    note = " ".join(step["note"] for step in changes_since(
+        recipe, version if detector == recipe["detector"] else "0", of="detector"))
     earlier = [] if version == spec.version else [
         f"**This result was made by version {version}. What follows describes version "
         f"{spec.version}.**" + (f" What changed since: {note}" if note else ""), ""]

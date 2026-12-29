@@ -527,7 +527,7 @@ def _load(project, recipe, adapter, scene, bands) -> dict:
 def _read(project, recipe, adapter, scene) -> Look:
     """Read one scene. Touches no database, so several can run side by side."""
     data = _load(project, recipe, adapter, scene, recipe["bands"])
-    return Look(scene, adapter.name, data,
+    return Look(scene, data.get("_source") or adapter.name, data,
                 shown={b: data[b] for b in chips.display_bands(recipe) if b in data})
 
 

@@ -7,11 +7,13 @@ import type { Level, Now, Polarity, Severity, Verdict } from "./types";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
                 "Dec"];
 
+/** Its parts stay together at the end of a line. */
 export function day(iso: string | null | undefined, withYear = true): string {
   if (!iso) return "–";
   const d = new Date(iso);
   if (Number.isNaN(+d)) return "–";
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${withYear ? ` ${d.getUTCFullYear()}` : ""}`;
+  return [d.getUTCDate(), MONTHS[d.getUTCMonth()], ...(withYear ? [d.getUTCFullYear()] : [])]
+    .join("\u00a0");
 }
 
 /** Text from the server, with the dates in it written like all others. */

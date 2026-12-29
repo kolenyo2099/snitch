@@ -74,8 +74,8 @@ main:focus { outline: none; }
 /* --- the frame -------------------------------------------------------------------------- */
 
 .skip { position: absolute; left: 12px; top: -60px; z-index: 30; background: var(--panel);
-        padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); }
-.skip:focus { top: 8px; }
+        padding: 8px 14px; border-radius: 8px; }
+.skip:focus { top: 8px; box-shadow: var(--shadow); }
 .mast { position: sticky; top: 0; z-index: 20; background: var(--panel);
        border-bottom: 1px solid var(--line); }
 .mast .bar { display: flex; align-items: center; gap: 28px; max-width: 1240px; height: 56px;
@@ -576,6 +576,7 @@ aside .map { height: 300px; }
   .wordmark { font-size: 0; gap: 0; }
   .mast nav a { padding: 0 9px; } .mast nav a.active::after { left: 9px; right: 9px; }
   .mast .new { width: 40px; padding: 0; } .mast .new span { display: none; }
+  .tabs a { padding: 0 9px; } .tabs a.active::after { left: 9px; right: 9px; }
   .panel { padding: 16px; }
   .map { height: 340px; } .map.tall { height: 56vh; }
   .verdicts { width: 100%; }
@@ -605,6 +606,8 @@ aside .map { height: 300px; }
   .scroll th:last-child, .scroll td:empty { display: none; }
 }
 @media (max-width: 400px) {
+  .tabs { justify-content: space-between; } .tabs a { padding: 0 6px; }
+  .tabs a.active::after { left: 6px; right: 6px; }
   .segmented label { padding-inline: 7px; font-size: 14px; }
   .verdicts { gap: 6px; } .verdicts .btn, .what .verdicts .btn { padding-inline: 3px; }
 }
@@ -612,6 +615,8 @@ aside .map { height: 300px; }
 @media (max-width: 370px) {
   .mast .bar { padding: 0 6px 0 12px; gap: 2px; }
   .mast nav { gap: 0; } .mast nav a { padding: 0 6px; gap: 4px; font-size: 14px; }
+  .tabs a { padding: 0 2px; gap: 4px; font-size: 14px; }
+  .tabs a.active::after { left: 2px; right: 2px; }
   .panel { padding: 14px 12px; }
   .scroll tr { column-gap: 8px; } .scroll th { font-size: 12px; }
   .scroll:not(.history) tr { grid-template-columns: 90px 44px repeat(2, minmax(0, 1fr)); }

@@ -373,7 +373,8 @@ class Radar:
                                                           buffer_px)
         texture = np.random.default_rng(scene.relative_orbit).lognormal(-2, 1.2,
                                                                         (height, width))
-        rng = np.random.default_rng(int(scene.at.timestamp()))
+        # The same speckle whatever the time is, or a test would fail once a week.
+        rng = np.random.default_rng([scene.relative_orbit, (self.now - scene.at).days])
         out = {b: texture * rng.gamma(4.4, 1 / 4.4, (height, width)) for b in bands}
         if scene.at >= self.destroyed:
             for site in map(_inner, out.values()):
@@ -382,10 +383,17 @@ class Radar:
             for plane in out.values():
                 plane[:, : width // 2] = np.nan
         self.spoil(scene, {b: _inner(v) for b, v in out.items()})
-        off = self.lies_off(scene)
-        return {**{b: np.roll(v, off, 0).astype("float32") for b, v in out.items()},
+        beyond = np.random.default_rng(1000 + scene.relative_orbit).lognormal(-2, 1.2,
+                                                                              (200, width))
+        return {**{b: moved_down(v, self.lies_off(scene), beyond) for b, v in out.items()},
                 "_crs": target_crs,
                 "_transform": transform, "_resolution_m": resolution}
+
+
+def moved_down(plane, by, beyond):
+    """The image if it lies so many pixels further down, and shows what is beyond its edge."""
+    whole = np.concatenate([plane, beyond]).astype("float32")
+    return np.roll(whole, by, 0)[:len(plane)]
 
 
 def _inner(plane):
@@ -502,14 +510,15 @@ def _went_by(con):
 def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(town):
     con, radar = town
     m = _watch(con, _site(con, radar))
-    learned = [r["scene_id"] for r in con.execute(
-        "SELECT o.scene_id FROM artifact a, json_each(a.meta_json, '$.observation_ids') j"
-        " JOIN observation o ON o.id=j.value WHERE a.id=?", (m["baseline_artifact_id"],))]
+    learned = {r["sensed_at"]: r["scene_id"] for r in con.execute(
+        "SELECT o.* FROM artifact a, json_each(a.meta_json, '$.observation_ids') j"
+        " JOIN observation o ON o.id=j.value WHERE a.id=?", (m["baseline_artifact_id"],))}
     war = radar.now - timedelta(days=WAR)
-    days = sorted({name.split("_")[2] for name in learned})
-    assert {name.split("_")[1] for name in learned} == {"64", "137"}, \
+    assert {name.split("_")[1] for name in learned.values()} == {"64", "137"}, \
         "one of them has too few images from before, one sees half of the town"
-    assert days[-1] < f"{war:%Y%m%d}" and days[0] >= f"{pwtt.minus_months(war, 12):%Y%m%d}"
+    began = datetime(war.year, war.month, war.day, tzinfo=timezone(timedelta(hours=34.45 / 15)))
+    assert pwtt.minus_months(began, 12) <= datetime.fromisoformat(min(learned))
+    assert datetime.fromisoformat(max(learned)) < began, "by the clocks of that place"
     assert not any("_8_" in x or "_100_" in x for x in radar.read), "nor was that read"
     assert set(radar.mapped) == {war.year - 1}
 
@@ -848,7 +857,9 @@ def test_shelling_is_found_and_dated(town):
             in first["explanation_text"])
     said = status.event(con, event["id"])["happened"]
     assert said["likely"] and said["by"]["run"]
-    assert (said["after"]["t"][:10], said["by"]["t"][:10]) == (_day(radar, 62), _day(radar, 50))
+    after, by = (datetime.fromisoformat(said[k]["t"]) for k in ("after", "by"))
+    assert after < radar.now - timedelta(days=60) <= by, "whichever orbit shows it best"
+    assert by - after == timedelta(days=12), "and that one alone"
     # What is kept for that goes when the site goes, and not before.
     from snitch import artifacts
     artifacts.gc(con)

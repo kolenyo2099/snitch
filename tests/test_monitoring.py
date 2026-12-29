@@ -17,6 +17,7 @@ from snitch import (
     adapters, alerting, baseline, db, dem, explain, geo, pipeline, registration, scheduler,
     worker)
 from snitch.recipes import REGISTRY as RECIPES
+from test_battle_damage import moved_down
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -414,6 +415,7 @@ def test_a_second_look_at_an_image_can_only_improve_it(site):
     assert after(0.9, "usable") == (0.9, "usable")
     assert after(0.5, "partial") == (0.9, "usable")
     assert after(0.8, "usable") == (0.9, "usable")
+    assert after(0.0, "misplaced") == (0.0, "misplaced"), "it does not show the site at all"
 
 
 def test_an_image_that_waits_to_be_scored_is_not_queued_again(site):
@@ -692,7 +694,7 @@ def test_an_image_is_not_the_one_before_itself(two_archives):
     assert on_record[0] == f"earthsearch_{day}" and itself.scene_id == f"planetary_{day}"
     look.scene = replace(itself, datetime=(itself.at + timedelta(minutes=40)).isoformat())
     assert len(before) == len(pipeline._earlier_looks(con, p, recipe, look)) == 3
-    wanted = [pipeline._LOOKS[(p["uuid"], name)] for name in on_record[1:]]
+    wanted = [pipeline._LOOKS[pipeline._name(p, name, look.data)] for name in on_record[1:]]
     assert all(a is b for a, b in zip(pipeline._earlier_looks(con, p, recipe, look), wanted))
 
 
@@ -827,8 +829,9 @@ class BothEyes(Sky):
             size = data["VV"].shape
             ground = 10 ** np.random.default_rng(0).normal(-1, 0.3, size)
             looks = np.random.default_rng(self.day(scene)).gamma(4.4, 1 / 4.4, (2, *size))
+            beyond = 10 ** np.random.default_rng(1).normal(-1, 0.3, (200, size[1]))
             for band, echo in (("VV", ground * looks[0]), ("VH", ground * looks[1] / 5)):
-                data[band] = np.roll(echo, self.lies_off(scene.datetime[:10]), 0).astype("float32")
+                data[band] = moved_down(echo, self.lies_off(scene.datetime[:10]), beyond)
         return data
 
     def search(self, aoi, start, end, collection=None, **asked):
@@ -925,6 +928,20 @@ def test_a_radar_image_goes_where_those_learned_from_lie(building_site, monkeypa
         assert s["aux"]["radar_scene"]["coregistration"]["shift_yx_px"] == pytest.approx(
             [-4, 0], abs=0.05)
         assert any("its radar image about 40 m beside" in n for n in s["notes"])
+
+
+def test_a_photograph_is_not_paired_with_a_radar_image_of_other_ground(building_site):
+    con, sky, p = building_site
+    night(con, p)
+    con.execute("DELETE FROM run")
+    day = str(ago(3).date())
+    sky.lies_off = lambda taken: 90 * (taken == day)
+    night(con, p)
+    judged = {r["sensed_at"][:10]: json.loads(r["summary_json"])["aux"]
+              for r in runs(con, status="ok")}
+    assert len(judged) > 1 and judged[day]["streams"] == ["optical"]
+    assert all(aux["streams"] == ["optical", "radar"] for at, aux in judged.items() if at != day)
+    assert not problems(con)
 
 
 def test_an_orbit_without_radar_images_is_said_to_have_none(building_site):

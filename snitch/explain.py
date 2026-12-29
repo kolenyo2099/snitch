@@ -289,12 +289,20 @@ NO_ALERT_REASONS = {
     "hysteresis": "The change that was known already is still faintly visible, below the "
                   "threshold.",
     "gated": "Not scored: too much of the site was hidden on this date.",
+    "misplaced": "Left out: this image does not show the site.",
     "baseline_missing": "Not scored: this method had not learned yet what is normal here.",
 }
 
 
 def no_alert_reason(reason: str) -> str:
     return NO_ALERT_REASONS.get(reason, reason)
+
+
+def other_ground(metres: float) -> str:
+    """Why a radar image that shows the wrong place was left out."""
+    return (f"This image shows ground {metres / 1000:.1f} km away from the site. Moved back by "
+            "that much it fits the images before it, and as it is it does not. That happens when "
+            "the clock of a satellite is wrong.")
 
 
 def judged(summary: dict) -> bool:

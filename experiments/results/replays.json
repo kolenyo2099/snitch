@@ -1816,6 +1816,88 @@
   },
   "failed_jobs": 0
  },
+ "clock-fault-left-out-site_activity_radar uzhnow 29": {
+  "version": "2.1",
+  "method": "site_activity_radar",
+  "orbit": 29,
+  "watched": "2026-05-22 for 40 days",
+  "change": "2026-01-01",
+  "judged_km2": 24.2,
+  "scored": 12,
+  "events": 13,
+  "confirmed": 2,
+  "confirmed_a_year_per_10_km2": 7.5,
+  "dates_with_a_message": "2 of 12",
+  "ever_confirmed_percent": 0.0,
+  "marked_by_month": {
+   "2026-04": 0.0,
+   "2026-05": 0.0,
+   "2026-06": 0.0
+  },
+  "failed_jobs": 0
+ },
+ "clock-fault-used-battle_damage_radar uzhnow": {
+  "version": "3.0",
+  "method": "battle_damage_radar",
+  "watched": "2026-05-22 for 40 days",
+  "change": "2026-01-01",
+  "judged_km2": 21.1,
+  "scored": 111,
+  "events": 16,
+  "confirmed": 4,
+  "confirmed_a_year_per_10_km2": 17.3,
+  "dates_with_a_message": "10 of 111",
+  "ever_confirmed_percent": 0.4,
+  "marked_by_month": {
+   "2026-01": 0.3,
+   "2026-02": 0.0,
+   "2026-03": 0.0,
+   "2026-04": 0.2,
+   "2026-05": 0.2,
+   "2026-06": 0.3
+  },
+  "failed_jobs": 0
+ },
+ "clock-fault-used-flood_radar uzhnow 29": {
+  "version": "2.1",
+  "method": "flood_radar",
+  "orbit": 29,
+  "watched": "2026-05-22 for 40 days",
+  "change": "2026-01-01",
+  "judged_km2": 0.9,
+  "scored": 13,
+  "events": 0,
+  "confirmed": 0,
+  "confirmed_a_year_per_10_km2": 0.0,
+  "dates_with_a_message": "0 of 13",
+  "ever_confirmed_percent": 0.0,
+  "marked_by_month": {
+   "2026-04": 0.0,
+   "2026-05": 0.0,
+   "2026-06": 0.0
+  },
+  "failed_jobs": 0
+ },
+ "clock-fault-used-site_activity_radar uzhnow 29": {
+  "version": "2.1",
+  "method": "site_activity_radar",
+  "orbit": 29,
+  "watched": "2026-05-22 for 40 days",
+  "change": "2026-01-01",
+  "judged_km2": 24.2,
+  "scored": 13,
+  "events": 10,
+  "confirmed": 2,
+  "confirmed_a_year_per_10_km2": 7.5,
+  "dates_with_a_message": "3 of 13",
+  "ever_confirmed_percent": 0.0,
+  "marked_by_month": {
+   "2026-04": 0.0,
+   "2026-05": 0.0,
+   "2026-06": 0.1
+  },
+  "failed_jobs": 0
+ },
  "flood-2.1 oleshky8 138": {
   "version": "2.1",
   "method": "flood_radar",

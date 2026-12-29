@@ -19,9 +19,9 @@ from statistics import median
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, dating,
-               db, explain, fetch, geo, landcover, masks, notify, photographs, pwtt, registration,
-               scheduler, seasons, vlm, worker)
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config,
+               constellation, dating, db, explain, fetch, geo, landcover, masks, notify,
+               photographs, pwtt, registration, scheduler, seasons, vlm, worker)
 from .constellation import last_change, spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -423,7 +423,7 @@ def _write_observation(con, project, scene, valid_fraction, mask_summary, status
                        rejection_reason=None, adapter_name=None, picture=None):
     """One row per image and project. A second look at the same image can only improve
     it: more of the site covered once the neighbouring tile is out, or seen by a method
-    with fewer masks."""
+    with fewer masks. Unless it turns out to show other ground."""
     row = con.execute(
         "INSERT INTO observation(project_id,scene_id,platform,collection,"
         "adapter,sensed_at,discovered_at,relative_orbit,pass_direction,valid_fraction,"
@@ -434,7 +434,8 @@ def _write_observation(con, project, scene, valid_fraction, mask_summary, status
         " mask_summary_json=excluded.mask_summary_json,"
         " rejection_reason=excluded.rejection_reason, adapter=excluded.adapter,"
         " source_uri=excluded.source_uri, stac_item_json=excluded.stac_item_json"
-        f" WHERE {_RANK.format('excluded.')}>{_RANK.format('observation.')}"
+        " WHERE excluded.status='misplaced' OR"
+        f" {_RANK.format('excluded.')}>{_RANK.format('observation.')}"
         f" OR ({_RANK.format('excluded.')}={_RANK.format('observation.')}"
         "      AND excluded.valid_fraction>observation.valid_fraction) RETURNING id",
         (project["id"], scene.scene_id, scene.platform, scene.collection,
@@ -492,10 +493,16 @@ def _check_overdue(con, project, recipe):
                 f"{since.day} {since:%B %Y}, {days} days ago" if last else
                 f"No image has shown enough of this site in the {days} days since it was "
                 "set up")
+        away = con.execute("SELECT COUNT(*) n FROM observation WHERE project_id=? AND"
+                           f" status='misplaced' AND sensed_at>? AND {_of_sensor(sensor)}",
+                           (project["id"], last or "")).fetchone()["n"]
+        why = {"remedy": f"{away} radar image{'s' * (away > 1)} since then show other ground "
+                         "and were left out. The list of images says why."} if away else \
+            _not_clouds(sensor)
         db.condition(con, "ACQUISITION_OVERDUE", "error",
                      f"{seen}. One is expected about every {every} days, so a change now "
                      "would go unnoticed.", project_id=project["id"], key=sensor,
-                     detail={"last_usable": last, "days": days, **_not_clouds(sensor)})
+                     detail={"last_usable": last, "days": days, **why})
     else:
         db.resolve(con, project["id"], "ACQUISITION_OVERDUE", key=sensor)
 
@@ -513,7 +520,7 @@ def _check_visibility(con, project, recipe, methodology_id):
     sensor, blind = recipe["sensor"], []
     for r in con.execute(
             "SELECT status, sensed_at, valid_fraction FROM observation WHERE project_id=?"
-            f" AND {_of_sensor(sensor)}"
+            f" AND {_of_sensor(sensor)} AND status!='misplaced'"
             f" AND COALESCE(rejection_reason,'') NOT LIKE '{_OFF_FRAME}%'"
             f" AND COALESCE(rejection_reason,'') NOT LIKE '{_OFF_FRAME_OLD}%'"
             " ORDER BY sensed_at DESC", (project["id"],)):
@@ -604,49 +611,78 @@ def _mask(look: Look, recipe, params, aoi: dict, sky: dict | None = None,
             look.data[k] = np.where(look.invalid, np.nan, v)
 
 
-#: The last looks at each site as they were recorded, for ``clearsky`` to compare the next
-#: one with. Only a cache: after a restart they are read again.
+#: The last looks at each site as they were recorded, for the next one to be compared with. Only
+#: a cache: after a restart they are read again.
 _LOOKS: OrderedDict[tuple, dict] = OrderedDict()
 LOOKS_BYTES = 256 << 20
 
 
-def _remember(project, scene, parts: dict | None) -> None:
+def _name(project, scene_id: str, data: dict) -> tuple:
+    """What a look goes by in there. Another method can read the same image on another grid."""
+    shape = next(v.shape for k, v in data.items() if not k.startswith("_"))
+    return project["uuid"], scene_id, *shape, *tuple(data["_transform"])[:6]
+
+
+def _remember(name: tuple, parts: dict | None) -> None:
     if parts is None:
         return
-    _LOOKS[(project["uuid"], scene.scene_id)] = {
-        k: parts[k] for k in ("blue", "red", "swir")}
+    _LOOKS[name] = parts
     while len(_LOOKS) > 1 and sum(
             v.nbytes for look in _LOOKS.values() for v in look.values()) > LOOKS_BYTES:
         _LOOKS.popitem(last=False)
 
 
-def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
-    """The three images before this one that showed any of the site to speak of."""
-    grid = next(v.shape for k, v in look.data.items() if not k.startswith("_"))
+def _looks_before(con, project, scene, data: dict, read, which: str, *args) -> list[dict]:
+    """The three images before this one, of those that match ``which``, that showed any of the
+    site to speak of. ``read`` gets one from the archive if it is not at hand any more."""
     out = []
     for r in con.execute(
             "SELECT scene_id, adapter, stac_item_json FROM observation WHERE project_id=?"
-            f" AND {_of_sensor('S2')} AND valid_fraction>=0.3 AND sensed_at<? AND"
-            " sensed_at>=? ORDER BY sensed_at DESC LIMIT 3",
-            (project["id"], _iso(look.scene.at - adapters.SAME_PASS),
-             _iso(look.scene.at - timedelta(days=60)))).fetchall():
-        key = (project["uuid"], r["scene_id"])
-        if key not in _LOOKS:
-            bands = [next(b for b in clearsky.BANDS[part] if b in recipe["bands"])
-                     for part in ("blue", "red", "swir")]
+            f" AND valid_fraction>=0.3 AND sensed_at<? AND {which}"
+            " ORDER BY sensed_at DESC LIMIT 3",
+            (project["id"], _iso(scene.at - adapters.SAME_PASS), *args)).fetchall():
+        name = _name(project, r["scene_id"], data)
+        if name not in _LOOKS:
             try:
-                adapter, scene = _on_record(project, json.loads(r["stac_item_json"]),
-                                            r["adapter"], r["scene_id"])
-                data = _load(project, recipe, adapter, scene, bands)
+                _remember(name, read(*_on_record(project, json.loads(r["stac_item_json"]),
+                                                 r["adapter"], r["scene_id"])))
             except Exception as e:  # noqa: BLE001
                 log.warning("earlier image could not be read", extra={"extra": {
                     "scene": r["scene_id"], "error": str(e)}})
                 continue
-            _remember(project, scene, dict(zip(("blue", "red", "swir"),
-                                               (data[b] for b in bands))))
-        if key in _LOOKS and _LOOKS[key]["blue"].shape == grid:
-            out.append(_LOOKS[key])
+        out.append(_LOOKS[name])
     return out
+
+
+def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
+    """The photographs that ``clearsky`` holds this one against."""
+    bands = {part: next(b for b in clearsky.BANDS[part] if b in recipe["bands"])
+             for part in ("blue", "red", "swir")}
+
+    def read(adapter, scene):
+        data = _load(project, recipe, adapter, scene, list(bands.values()))
+        return {part: data[b] for part, b in bands.items()}
+    return _looks_before(con, project, look.scene, look.data, read,
+                         f"{_of_sensor('S2')} AND sensed_at>=?",
+                         _iso(look.scene.at - timedelta(days=60)))
+
+
+def _shows_other_ground(con, project, scene, data: dict, usual, read) -> str | None:
+    """Why this radar image says nothing about the site, if it shows some other place. The
+    fault that puts it there is known, or its picture gives it away."""
+    known = constellation.fault(scene)
+    if known:
+        return known["description"]
+    picture = registration.brightness(data)
+    far = registration.displaced(picture, usual, lambda: [x["radar"] for x in _looks_before(
+        con, project, scene, data, lambda *of: {"radar": registration.middle(
+            registration.brightness(read(*of)))},
+        f"{_of_sensor('S1')} AND relative_orbit=?", scene.relative_orbit)])
+    if far is None:
+        _remember(_name(project, scene.scene_id, data),
+                  {"radar": registration.middle(picture)})
+        return None
+    return explain.other_ground(far * abs(data["_transform"].a))
 
 
 def _ahead(items, read, readers: int = 1):
@@ -1159,7 +1195,8 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
         if adapter is not None and used.name != adapter.name:
             break                       # never one baseline from two sources
         adapter = used
-        looks = [s for s in _looks(con, p, recipe, scenes) if _covers(p, recipe, s)]
+        looks = [s for s in _looks(con, p, recipe, scenes)
+                 if _covers(p, recipe, s) and not constellation.fault(s)]
         found, matched = found + len(scenes), matched + len(looks)
         for i, (s, look, error) in enumerate(_ahead(
                 looks, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
@@ -1178,6 +1215,8 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
                         return no(str(e), remedy=_NO_FOREST)
                 look.data["_trees"] = trees
             if frame:
+                if frame.shows_other_ground(look.data):
+                    continue
                 _put_in_place(look, frame.usual)
             recorded = dict(look.data)
             _mask(look, recipe, params, json.loads(p["aoi_geojson"]))
@@ -1274,11 +1313,12 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
     adapter, scenes = _search(con, p, recipe, since, war)
     passes = [s for s in _by_known_name(con, p, "S1", adapters.acquisitions(scenes, aoi))
               if since <= s.at < war and s.relative_orbit is not None
-              and adapters.carries(s, recipe["bands"])]
+              and adapters.carries(s, recipe["bands"]) and not constellation.fault(s)]
     looks = [s for s in passes if _covers(p, recipe, s)]
     per_orbit = Counter(s.relative_orbit for s in looks)
     enough = [s for s in looks if per_orbit[s.relative_orbit] >= fewest]
     before: dict[int, pwtt.Before] = {}
+    lately: dict[int, deque] = {}
     used, built, last, unread, why_unread = [], None, None, Counter(), None
     for i, (s, look, error) in enumerate(_ahead(
             enough, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
@@ -1297,7 +1337,12 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
                 return no(str(e), _NOT_BUILT_UP)
         look.data["_built"], look.data["_unknown"] = built, np.zeros_like(built)
         so_far = before.setdefault(s.relative_orbit, pwtt.Before())
-        _put_in_place(look, so_far.usual() if so_far.images else None)
+        newest = lately.setdefault(s.relative_orbit, deque(maxlen=registration.BEFORE))
+        usual, picture = (so_far.usual() if so_far.images else None,
+                          registration.brightness(look.data))
+        if registration.displaced(picture, usual, lambda: newest) is not None:
+            continue
+        _put_in_place(look, usual)
         _mask(look, recipe, params, aoi)
         if not look.data["_scoreable_fraction"]:
             return no(f"No ground of this site was built up in {mapped}, by the "
@@ -1305,6 +1350,7 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
                       "were.", _NOT_BUILT_UP)
         if look.valid_fraction < floor:
             continue
+        newest.append(registration.middle(picture))
         so_far.add({b: pwtt.without_speckle(look.shown[b]) for b in pwtt.BANDS})
         used.append((s, look.valid_fraction, look.masked))
         last = look
@@ -1445,7 +1491,8 @@ def _radar_scenes(con, project, start: datetime, end: datetime):
     adapter = adapters.get_adapter("planetary")
     scenes = adapter.search(json.loads(project["aoi_geojson"]), start, end,
                             collection=adapters.COLLECTIONS["S1"])
-    return adapter, _looks(con, project, {"sensor": "S1"}, scenes)
+    return adapter, [s for s in _looks(con, project, {"sensor": "S1"}, scenes)
+                     if not constellation.fault(s)]
 
 
 def _radar_on(project, recipe, adapter, scene, like: Look) -> dict:
@@ -1481,6 +1528,8 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
                 _readers(adapter)):
             unread = unread or error
             if error is not None:
+                continue
+            if frame.shows_other_ground(image):
                 continue
             registration.put_in_place(image, frame.usual)
             data, share = _of_the_site(image, like)
@@ -1542,14 +1591,19 @@ def _knows_radar(base) -> bool:
 
 def _pair_radar(con, project, recipe, look: Look, base) -> dict | None:
     """Add the radar image nearest in time to ``look``. Returns where it came from."""
-    at = look.scene.at
+    at, usual = look.scene.at, base["coef"]["_RADAR_PLACE"][0]
+
+    def read(adapter, scene):
+        return _radar_on(project, recipe, adapter, scene, look)
     try:
         adapter, scenes = _radar_scenes(con, project, at - timedelta(days=6),
                                         at + timedelta(days=6))
-        if not scenes:
+        for scene in sorted(scenes, key=lambda s: abs(s.at - at)):
+            image = read(adapter, scene)
+            if not _shows_other_ground(con, project, scene, image, usual, read):
+                break
+        else:
             return None
-        scene = min(scenes, key=lambda s: abs(s.at - at))
-        image = _radar_on(project, recipe, adapter, scene, look)
     except Exception as e:  # noqa: BLE001
         db.condition(con, "RADAR_MISSING", "warning",
                      f"The radar image that goes with {look.scene.datetime[:10]} could not "
@@ -1557,7 +1611,7 @@ def _pair_radar(con, project, recipe, look: Look, base) -> dict | None:
                      "alone.", project_id=project["id"], key=recipe["id"])
         return None
     db.resolve(con, project["id"], "RADAR_MISSING", key=recipe["id"])
-    shift = registration.put_in_place(image, base["coef"]["_RADAR_PLACE"][0])
+    shift = registration.put_in_place(image, usual)
     data, share = _of_the_site(image, look)
     for band in ("VV", "VH"):
         look.data[band] = np.where(look.invalid, np.nan, data[band])
@@ -1823,11 +1877,17 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
         if base and "TREES" in base["coef"]:
             look.data["_trees"] = base["coef"]["TREES"][0] > 0.5
         if base and recipe["sensor"] == "S1":
-            _put_in_place(look, _usual_place(det, base, scene))
+            usual = _usual_place(det, base, scene)
+            why = _shows_other_ground(con, p, scene, look.data, usual, lambda adapter, scene:
+                                      _load(p, recipe, adapter, scene, registration.BANDS))
+            if why:
+                return _record_other_ground(con, p, m, recipe, params, look, row, why)
+            _put_in_place(look, usual)
         recorded = clearsky.planes(look.data)
         _mask(look, recipe, params, aoi, sky=base["sky"] if base else None,
               earlier=lambda: _earlier_looks(con, p, recipe, look))
-        _remember(p, scene, recorded)
+        _remember(_name(p, scene.scene_id, look.data), recorded and {
+            k: recorded[k] for k in ("blue", "red", "swir")})
         if kind == "forward":
             _report_masks(con, p, recipe, look, base["meta"] if base else {})
             if base and (_lacks_sky(recipe, base["meta"])
@@ -1867,6 +1927,22 @@ def _already_scored(con, methodology_id: int, scene) -> bool:
                        " ?)", (methodology_id, scene.scene_id, *(
                            _iso(scene.at + side * adapters.SAME_PASS) for side in (-1, 1)))
                        ).fetchone() is not None
+
+
+def _record_other_ground(con, p, m, recipe, params, look: Look, row: dict, why: str) -> dict:
+    """The image does not show this site. It is kept with the reason and its picture, so that
+    whoever doubts that can look."""
+    picture = _site_picture(con, p, recipe, params, look)
+    with db.transaction(con):
+        obs_id = _write_observation(con, p, look.scene, 0.0, {}, "misplaced",
+                                    rejection_reason=why, adapter_name=look.adapter,
+                                    picture=picture)
+        _insert_run(con, {**row, "status": "skipped", "skip_reason": "misplaced",
+                          "target_observation_id": obs_id, "summary_json": json.dumps(
+                              {"no_alert_reason": "misplaced", "no_alert_reason_text": why})})
+        if row["kind"] == "forward":
+            _check_visibility(con, p, recipe, m["id"])
+    return {"run": row["uuid"], "gated": True, "alert": None, "alerts": []}
 
 
 def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict:
@@ -2252,7 +2328,8 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
         _yield_to_live_work(con)
     if last_error is not None and not counts["scored"] and not counts["hidden"]:
         raise last_error
-    note = f"Done: {counts['scored']} dates scored, {counts['hidden']} too cloudy"
+    note = f"Done: {counts['scored']} dates scored, {counts['hidden']} " + (
+        "too cloudy" if recipe["sensor"] == "S2" else "left out")
     if counts["failed"]:
         note += f", {counts['failed']} could not be read"
     db.progress(con, job, len(todo), len(todo), note)

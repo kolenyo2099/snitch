@@ -13,18 +13,26 @@ by, such as an open field, the points around it decide.
 
 The first image settles where all others go. Nobody knows which of them lies right, so what Snitch
 outlines can lie some tens of metres beside the place.
+
+An image can also show other ground altogether. For three days in 2026 the clock of Sentinel-1D was
+wrong by a fifth of a second, and by then the satellite is 1.2 km further on. Nothing in such an
+image says so, and moving it would not help: what was taken out as the effect of slopes belongs to
+other slopes. ``displaced`` knows it by its picture, and it is left out.
 """
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import ndimage
+from scipy import fft, ndimage
 
 BANDS = ("VV", "VH")
 #: An image is read so many pixels beyond the site, or moving it would leave a gap at the edge.
-#: Further than that no image is moved. None of some 4,000 lay further off than 5. So where the
-#: search ends beyond ``DOUBT_PX``, the place the image belongs to may well be out of reach.
+#: Further than that no image is moved. Among 6,900 images of 27 places, none lay between 7 pixels
+#: and the 120 of a wrong clock. So where the search ends beyond ``DOUBT_PX``, the place the image
+#: belongs to may well be out of reach.
 REACH_PX, DOUBT_PX = 8, 6.5
 #: So many pixels of ground it takes to see that an image lies beside the others. Moved by 3 or 4
 #: pixels, nearly every one is found out on 2 km of a town or a forest, and every other on 800 m.
@@ -49,6 +57,18 @@ OWN_BLUR_PX = 1.0
 BETTER = 4.0
 #: Squares for every point. More would only make it slower.
 ENOUGH = 12
+
+#: Whether an image shows other ground is looked for so many pixels around, and by the middle of a
+#: large site alone. A wrong clock displaces all of it alike.
+FAR_PX, MIDDLE_PX = 170, 512
+#: It does if there is one other place that it fits better than its own and than any third, by so
+#: much, as a correlation. Fitting badly alone proves nothing: after a flood or a battle no image
+#: fits any more. Nor does fitting better elsewhere, because by chance it then fits a little better
+#: in many places. Against the usual picture this only raises a suspicion, as years later much has
+#: changed. Then the last ``BEFORE`` images decide. (experiments/README.md has the trials.)
+SUSPECT, SURE, BEFORE = -0.1, 0.15, 3
+#: Two pictures are only compared where they share at least this part of the ground.
+SHARED = 0.25
 
 
 def margin(height: int, width: int, around: int = 0) -> int:
@@ -91,10 +111,15 @@ class Frame:
 
     def __init__(self):
         self.usual: np.ndarray | None = None
+        self.last: deque[np.ndarray] = deque(maxlen=BEFORE)
         self._n: np.ndarray | None = None
+
+    def shows_other_ground(self, data: dict) -> bool:
+        return displaced(brightness(data), self.usual, lambda: self.last) is not None
 
     def add(self, data: dict) -> None:
         picture = brightness(data)
+        self.last.append(middle(picture))
         seen = np.isfinite(picture)
         if self.usual is None:
             self.usual = np.full(seen.shape, np.nan, "float32")
@@ -246,6 +271,70 @@ def find(picture: np.ndarray, usual: np.ndarray) -> Shift:
             roughly = True
     found.too_far |= bool(np.abs(found.points).max() > DOUBT_PX)
     return found
+
+
+def middle(picture: np.ndarray) -> np.ndarray:
+    """As much of a picture as it takes to tell whether it shows other ground."""
+    return picture[tuple(slice(max(n - MIDDLE_PX, 0) // 2, (n + MIDDLE_PX) // 2)
+                         for n in picture.shape)].copy()
+
+
+def _outlines(picture: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What stands out from the 200 m around it, in every other pixel, and where that is known.
+    Weather brightens and darkens whole fields and leaves their outlines."""
+    seen = np.isfinite(picture)[::2, ::2]
+    if not seen.any():
+        return (np.zeros(seen.shape, "float32"),) * 2
+    known = np.where(np.isfinite(picture), picture, np.nanmedian(picture))
+    out = ndimage.gaussian_filter(known, 2.0)[::2, ::2]
+    out = np.where(seen, out - ndimage.gaussian_filter(out, 10.0), 0)
+    usual = max(1.4826 * float(np.median(np.abs(out[seen]))), 1e-6)
+    return np.clip(out / usual, -4, 4), seen.astype("float32")
+
+
+def _fits(picture: np.ndarray, other: np.ndarray) -> tuple[float, float, float, float]:
+    """How well a picture fits another: in its place, at the best of all places more than 200 m
+    away, and at the second best of those. Then how many pixels away the best is. Each is a
+    correlation, over the ground that the two then share."""
+    (a, seen_a), (b, seen_b) = _outlines(picture), _outlines(other)
+    size = [fft.next_fast_len(2 * n, real=True) for n in a.shape]
+    far = min(FAR_PX // 2, *(n - 5 for n in a.shape))
+
+    def at_every_shift(u, v):
+        both = fft.irfft2(fft.rfft2(u, size) * np.conj(fft.rfft2(v, size)), size)
+        return np.roll(both, (far, far), (0, 1))[:2 * far + 1, :2 * far + 1]
+    spread = at_every_shift(a * a, seen_b) * at_every_shift(seen_a, b * b)
+    fits = np.where(at_every_shift(seen_a, seen_b) > SHARED * a.size,
+                    at_every_shift(a, b) / np.sqrt(np.maximum(spread, 1e-3)), -1)
+    y, x = np.mgrid[-far:far + 1, -far:far + 1] * 2
+    in_place, apart = np.maximum(abs(y), abs(x)) <= REACH_PX + 2, 2 * (REACH_PX + 2)
+    there = np.where(np.hypot(y, x) > apart, fits, -1)
+    best = int(np.argmax(there))
+    down, right = y.flat[best], x.flat[best]
+    others = np.where(np.hypot(y - down, x - right) > apart, there, -1)
+    return (float(fits[in_place].max()), float(there.flat[best]), float(others.max()),
+            float(np.hypot(down, right)))
+
+
+def displaced(picture: np.ndarray, usual: np.ndarray | None,
+              before: Callable[[], Sequence[np.ndarray]]) -> float | None:
+    """How many pixels away the ground lies that an image shows, if that is not the ground it
+    should show. ``usual`` is what was learned, and ``before`` fetches the ``middle`` of the last
+    images from the same orbit, which can take a while."""
+    if usual is None or min(usual.shape) < SQUARE_PX:
+        return None
+    picture = middle(picture)
+    here, there, _, _ = _fits(picture, middle(usual))
+    if there - here <= SUSPECT:
+        return None
+    last = list(before())
+    if len(last) < BEFORE:
+        return None
+    seen = np.isfinite(last)
+    average = np.where(seen.any(axis=0), np.where(seen, last, 0).sum(axis=0)
+                       / np.maximum(seen.sum(axis=0), 1), np.nan)
+    here, there, third, far = _fits(picture, average.astype("float32"))
+    return far if there - max(here, third) > SURE else None
 
 
 def moved(power: np.ndarray, shift: Shift, strip: int = 512) -> np.ndarray:

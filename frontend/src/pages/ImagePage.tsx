@@ -75,8 +75,9 @@ function Outcome({ r }: { r: RunDetail }) {
       </Notice>);
   if (r.status === "skipped" || s?.valid_pixels === 0)
     return (
-      <Notice tone="warn" icon="hidden" title={r.status === "skipped" ? "Too little could be seen"
-        : "This image was not judged"}>
+      <Notice tone="warn" icon="hidden" title={s?.no_alert_reason === "misplaced"
+        ? "This image does not show the site"
+        : r.status === "skipped" ? "Too little could be seen" : "This image was not judged"}>
         <p>{dates(s?.no_alert_reason_text ?? r.image?.rejection_reason)}</p>
         <p>A change on this day would have gone unnoticed.</p>
       </Notice>);

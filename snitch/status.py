@@ -211,7 +211,8 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
     does not undo what an earlier attempt found out."""
     out: dict[tuple, dict] = {}
     for r in con.execute(
-            "SELECT run.*, o.valid_fraction, o.platform, o.scene_id seen_scene,"
+            "SELECT run.*, CASE WHEN o.status!='misplaced' THEN o.valid_fraction END seen,"
+            " o.platform, o.scene_id seen_scene,"
             " json_extract(o.picture_json, '$.artifact_id') picture,"
             " (SELECT json_group_array(uuid) FROM (SELECT uuid FROM alert WHERE"
             "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts,"
@@ -228,7 +229,7 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
         out[key] = {
             "run": r["uuid"], "t": r["sensed_at"], "kind": r["kind"],
             "status": r["status"] if judged else "skipped",
-            "satellite": r["platform"], "visible": r["valid_fraction"],
+            "satellite": r["platform"], "visible": r["seen"],
             "area": s.get("changed_area_m2") if ok else None,
             "new_area": s.get("new_area_m2") if ok else None,
             "score": s.get("score_patch", s.get("score_headline")),
@@ -294,7 +295,7 @@ def images(con, project_id: int, *, show: str | None = None, limit: int = 60,
         items.append({
             "scene_id": r["scene_id"], "t": r["t"],
             "satellite": o["platform"] if o else None, "source": o["adapter"] if o else None,
-            "visible": o["valid_fraction"] if o else None,
+            "visible": o["valid_fraction"] if o and o["status"] != "misplaced" else None,
             "status": o["status"] if o else "failed",
             "reason": o["rejection_reason"] if o else None,
             "picture": picture(o["picture_json"]) if o else None,

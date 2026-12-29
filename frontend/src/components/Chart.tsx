@@ -19,6 +19,7 @@ export function outcome(r: Result): string {
   if (r.status === "failed") return "Could not be read";
   if (r.status === "skipped")
     return r.reason === "not_judged" ? "Not judged, there was nothing to compare it with"
+      : r.reason === "misplaced" ? "Left out, it does not show this site"
       : "Not scored, too much was hidden";
   if (r.alerts.length > 1) return `${r.alerts.length} alerts`;
   if (r.alerts.length) return "1 alert";

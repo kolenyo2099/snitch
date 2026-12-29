@@ -25,14 +25,15 @@ import time
 import warnings
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from places import DATA, NOTHING, RESULTS, moment, write_result
-from snitch import adapters, baseline, detectors, geo, landcover, registration
+from snitch import adapters, baseline, constellation, detectors, geo, landcover, registration
 
 warnings.filterwarnings("ignore")
 FOLDER = DATA / "forest"
@@ -87,6 +88,12 @@ def days(stamps) -> np.ndarray:
     return np.array([(moment(s) - DAY0).total_seconds() / 86400 for s in stamps])
 
 
+def fault(satellite: str, day: float) -> bool:
+    """Snitch does not use what a satellite took while its clock was wrong."""
+    return bool(constellation.fault(SimpleNamespace(
+        scene_id=satellite, at=DAY0 + timedelta(days=float(day)))))
+
+
 # -- fetching a square, and dating its clearings ---------------------------------------------------
 
 def square_around(lon: float, lat: float, km: float = 5.0) -> dict:
@@ -120,7 +127,7 @@ def fetch(name: str, lon: float, lat: float, dry: bool) -> None:
     cleared = seen["forest"] & np.isfinite(seen["gone"])
     FOLDER.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(FOLDER / f"{name}.npz", at=at, trees=trees, crs=crs,
-                        transform=np.array(transform[:6]),
+                        by=[s.scene_id[:3] for s, _ in images], transform=np.array(transform[:6]),
                         **seen, **{p: np.stack(stored[p]) for p in POLS})
     write_result("forest-squares.json", name, {
         "centre": [lon, lat], "dry": dry, "orbit": orbit, "radar_images": len(images),
@@ -271,7 +278,9 @@ def falls(at, red, nir, swir, scl):
 class Square:
     def __init__(self, name: str):
         z = np.load(FOLDER / f"{name}.npz")
-        self.name, self.at, self.stored, self.known = name, z["at"], {p: z[p] for p in POLS}, {}
+        right = [not fault(*of) for of in zip(z["by"], z["at"])]
+        self.name, self.at, self.known = name, z["at"][right], {}
+        self.stored = {p: z[p][right] for p in POLS}
         self.learn, self.watch = np.where(self.at < START - 30)[0], np.where(self.at >= START)[0]
         if len(self.learn) < 12:
             sys.exit(f"{name}: only {len(self.learn)} radar images to learn from")

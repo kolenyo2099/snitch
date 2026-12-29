@@ -1,5 +1,5 @@
-"""Radar images that do not lie where the others do, and what they must not look like: a change of
-the ground."""
+"""Radar images that do not lie where the others do, or show other ground altogether, and what they
+must not look like: a change of the site."""
 import json
 import warnings
 from dataclasses import replace
@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from snitch import dem, registration
-from snitch.registration import BANDS, REACH_PX, Frame, brightness, find, moved, put_in_place
+from snitch import constellation, dem, registration
+from snitch.registration import (
+    BANDS, REACH_PX, Frame, brightness, displaced, find, moved, put_in_place)
 from test_battle_damage import _site, _watch, town  # noqa: F401 - the fixture
 
 
@@ -208,6 +209,60 @@ def test_a_site_of_one_field_is_not_moved():
     assert put_in_place(_image(ground, 4.0), _usual(ground)).longest_px == 0
 
 
+# --- other ground altogether --------------------------------------------------
+
+def _shown(ground, down=0, right=0, seed=0, size=200) -> np.ndarray:
+    """What an image shows of the middle of it, if everything lies so many pixels further down and
+    right."""
+    top, left = ((n - size) // 2 - by for n, by in zip(ground.shape, (down, right)))
+    return brightness(_image(ground, seed=seed))[top:top + size, left:left + size]
+
+
+def _nobody():
+    raise AssertionError("no image had to be read for this")
+
+
+@pytest.mark.parametrize("down, right", [(121, -27), (-120, -22), (0, 135), (60, 60)],
+                         ids=["heading south", "heading north", "sideways", "less far"])
+def test_an_image_of_other_ground_is_known_by_its_picture(down, right):
+    """The clock of Sentinel-1D was wrong for three days, and 1.2 km further on everything
+    looked like a change."""
+    ground = _ground((560, 560))
+    before = [_shown(ground, seed=n) for n in (1, 2, 3)]
+    usual = np.mean(before, axis=0)
+    far = displaced(_shown(ground, down, right), usual, lambda: before)
+    assert far == pytest.approx(np.hypot(down, right), abs=3)
+    assert displaced(_shown(ground, 5, -4), usual, _nobody) is None
+    assert displaced(_shown(ground, down, right), None, _nobody) is None, "the very first one"
+    assert displaced(_shown(ground, down, right), usual, lambda: before[:2]) is None
+
+
+@pytest.mark.parametrize("now", ["flooded", "razed", "forest", "half", "nothing"])
+def test_an_image_that_fits_nowhere_shows_the_site_all_the_same(now):
+    """After a flood or a battle no image fits those from before. That is what Snitch is for."""
+    ground = _ground((560, 560))
+    before = [_shown(ground, seed=n) for n in (1, 2, 3)]
+    late = _shown({"flooded": np.full((560, 560), -20.0), "forest": np.full((560, 560), -9.0),
+                   "razed": _ground((560, 560), seed=2)}.get(now, ground))
+    if now in ("half", "nothing"):
+        late[:, 100 if now == "half" else 0:] = np.nan
+    assert displaced(late, np.mean(before, axis=0), lambda: before) is None
+
+
+def test_what_has_changed_since_it_was_learned_decides_nothing():
+    """Years later the usual picture fits hardly better in its place than elsewhere. The last
+    images know."""
+    old, new, asked = _ground((560, 560)), _ground((560, 560), seed=2), []
+    before = [_shown(new, seed=n) for n in (1, 2, 3)]
+
+    def fetch():
+        asked.append(1)
+        return before
+    usual = np.mean([_shown(old, seed=n) for n in (4, 5, 6)], axis=0)
+    assert displaced(_shown(new), usual, fetch) is None and asked
+    assert displaced(_shown(new, 121, -27), usual, fetch) == pytest.approx(124, abs=3)
+
+
 # --- what the methods make of it ---------------------------------------------
 
 METHODS = "battle_damage_radar", "flood_radar", "site_activity_radar", "forest_disturbance_radar"
@@ -279,3 +334,63 @@ def test_an_image_that_cannot_be_put_right_is_marked(ordinary, monkeypatch):
     _follow(con, radar, "site_activity_radar")
     marked = ["MISREGISTRATION" in r["summary_json"] for r in con.execute("SELECT * FROM run")]
     assert marked and all(marked)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_an_image_of_other_ground_is_left_out_and_says_so(ordinary, method):
+    """Not judged, not learned from, no cloud, and the ones after it are judged as ever."""
+    con, radar = ordinary
+    late = (radar.now - timedelta(days=14)).isoformat()
+    learned = {(radar.now - timedelta(days=d)).isoformat() for d in range(122, 900, 120)}
+    radar.lies_off = lambda scene: 90 * (scene.datetime in learned | {late})
+    m = _follow(con, radar, method)
+    from snitch import pipeline, status
+    runs = {r["sensed_at"]: r for r in con.execute("SELECT * FROM run ORDER BY sensed_at")}
+    assert runs[late]["status"] == "skipped" and runs[late]["skip_reason"] == "misplaced"
+    assert {r["status"] for at, r in runs.items() if at != late} == {"ok"}
+    why = json.loads(runs[late]["summary_json"])["no_alert_reason_text"]
+    assert "This image shows ground 0.9 km away" in why or "ground 1.1 km away" in why
+    listed, = (i for i in status.images(con, m["project_id"])["items"] if i["t"] == late)
+    assert listed["status"] == "misplaced" and listed["reason"] == why and listed["picture"]
+    assert listed["visible"] is None and listed["results"][0]["visible"] is None
+    assert not con.execute("SELECT COUNT(*) FROM alert").fetchone()[0]
+    wrong = {r["code"] for r in con.execute("SELECT code FROM diagnostic")}
+    assert not wrong & {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION", "RUN_FAILED"}
+    used = pipeline._baseline_meta(con, m["baseline_artifact_id"])["observation_ids"]
+    days = [r["sensed_at"] for r in con.execute(
+        "SELECT sensed_at FROM observation WHERE id IN (SELECT value FROM json_each(?))",
+        (json.dumps(used),))]
+    assert len(days) > 10
+    assert len(learned & {*days}) <= 1, "of the first three nobody can tell which are right"
+
+
+def test_a_known_fault_needs_no_look_at_the_picture(ordinary, monkeypatch, tmp_path):
+    con, radar = ordinary
+    late = radar.now - timedelta(days=14)
+    (tmp_path / "events.json").write_text(json.dumps({"events": [
+        {"id": "x", "sensor": "S1", "leave_out": "S1_64", "title": "Fault",
+         "description": "Its clock was wrong.", "start": (late - timedelta(hours=1)).isoformat(),
+         "end": (late + timedelta(hours=1)).isoformat()}]}))
+    monkeypatch.setattr(constellation, "PATH", str(tmp_path / "events.json"))
+    _follow(con, radar, "site_activity_radar")
+    told = {r["sensed_at"]: json.loads(r["summary_json"])["no_alert_reason_text"]
+            for r in con.execute("SELECT * FROM run WHERE status='skipped'")}
+    assert told == {late.isoformat(): "Its clock was wrong."}
+
+
+def test_if_every_image_shows_other_ground_somebody_is_told(ordinary):
+    """Then the site is not being watched, and radar has no clouds to blame for that."""
+    con, radar = ordinary
+    since = radar.now - timedelta(days=60)
+    radar.lies_off = lambda scene: 90 * (scene.at >= since)
+    _follow(con, radar, "site_activity_radar")
+    # It has learned from the year before the last month, so from images of both kinds.
+    con.execute("DELETE FROM diagnostic")
+    con.execute("UPDATE observation SET status='misplaced', valid_fraction=0 WHERE sensed_at>=?",
+                (since.isoformat(),))
+    from snitch import pipeline, status
+    p = con.execute("SELECT * FROM project").fetchone()
+    pipeline._check_overdue(con, p, pipeline.RECIPES["site_activity_radar"])
+    said, = status.problems(con)
+    assert said["code"] == "ACQUISITION_OVERDUE" and said["blocking"]
+    assert "radar images since then show other ground" in said["remedy"]

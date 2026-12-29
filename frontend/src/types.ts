@@ -287,7 +287,7 @@ export interface SatelliteImage {
   satellite: string | null;
   source: string | null;
   visible: number | null;
-  status: "usable" | "partial" | "rejected" | "failed";
+  status: "usable" | "partial" | "rejected" | "misplaced" | "failed";
   reason: string | null;
   picture: Picture | null;
   results: (Result & { method: number })[];

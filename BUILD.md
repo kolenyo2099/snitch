@@ -199,17 +199,26 @@ What the archives do, and Snitch has to undo:
    outline can lie some tens of metres beside the place.
    [experiments/](experiments/README.md#5-do-the-radar-images-lie-on-top-of-each-other) has the
    measurements.
-4. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
+4. **An image of other ground is left out.** For three days in 2026 the clock of Sentinel-1D was wrong
+   by a fifth of a second, and by then the satellite is 1.2 km further on. Nothing in those images says
+   so. Known faults are on a list (§4.4). Any other shows in the picture (`registration.displaced`): the
+   image fits the last three of its orbit clearly better 200 m to 1.7 km away than in its place, and
+   better there than anywhere else. Fitting badly alone proves nothing, because after a flood or a
+   battle no image fits those before it. The image is neither judged nor learned from, and is kept with
+   the reason and its picture
+   ([measurements](experiments/README.md#9-does-an-image-show-the-site-at-all)).
+5. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
    Flooding (R4), battle damage (R9) and forest (R2) average for themselves.
-5. An echo below −40 dB is no data. The radar cannot measure that little, and one damaged file is
+6. An echo below −40 dB is no data. The radar cannot measure that little, and one damaged file is
    enough to mark a whole city.
-6. Steep ground is left out (§8.1).
+7. Steep ground is left out (§8.1).
 
 ### 4.4 When the satellites change
 
 `snitch/constellation_events.json` lists known changes of platforms and orbits, and can be
 edited. A monitor that learned from images on both sides of such an event says so, and its alerts
-carry a caveat.
+carry a caveat. An event with `leave_out` is a fault: no image that this satellite took between its
+start and its end is used.
 
 ---
 
@@ -255,7 +264,7 @@ monitoring found. Whoever compares scores with each other asks for results by th
 |---|---|---|
 | 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90). Images are published days late | No image lately, or source not reachable |
 | 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered | Turned away with a reason |
-| 3 | **Load** the needed bands on the site's grid. A radar image is put in its place at once (§4.3) | Tried again, also at the next checks (§4.1) |
+| 3 | **Load** the needed bands on the site's grid. A radar image is put in its place at once (§4.3) | Tried again, also at the next checks (§4.1). Left out, if it shows other ground |
 | 4 | **Mask** what could not be seen (§8.1). A picture of the whole site is kept either way | |
 | 5 | **Gate**: is enough of the site visible? | "Could not see". A normal result, on record |
 | 6 | **Align** a photograph with the baseline, if moving it really improves the match | A shift, noted |

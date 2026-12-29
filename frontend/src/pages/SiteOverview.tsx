@@ -96,7 +96,8 @@ function Look({ s, images, events }: {
             <select value={now.scene_id} onChange={(e) => setChosen(e.target.value)}>
               {[...pictures].reverse().map((i) => (
                 <option key={i.scene_id} value={i.scene_id}>{day(i.t)}
-                  {i.status === "usable" ? "" : ", mostly hidden"}</option>))}
+                  {i.status === "usable" ? "" : i.status === "misplaced" ? ", other ground"
+                    : ", mostly hidden"}</option>))}
             </select>
           </label>
           <button type="button" className="btn icon-only" aria-label="Later image"

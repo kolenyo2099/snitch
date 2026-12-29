@@ -919,6 +919,11 @@ found and read without an account, and that both show the same ground on the sam
 When a rule is added, break it on purpose and see a test fail. A rule that can be removed without
 any test noticing is not tested.
 
+Whether a method finds anything on real ground, and how often it reports nothing for something, no
+test can say. [experiments/](experiments/README.md) has what was tried on real images and what
+followed from it, with the script that lets Snitch watch a place through the past. A change to the
+arithmetic of a method belongs in there with its numbers, before and after.
+
 CI also installs Snitch with Docker the way the README says, on a machine that has never seen it,
 and reads a real satellite image in the worker. No other test notices when a library is missing
 from the image or when the data folder cannot be written to.

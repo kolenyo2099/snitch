@@ -134,7 +134,8 @@ until it is started with `OLLAMA_HOST=0.0.0.0`, and then it answers your whole n
 ```
 
 [BUILD.md](BUILD.md) is the specification: how it decides, and why. [AUDIT.md](AUDIT.md) is the last
-critical review, with what is still open.
+critical review, with what is still open. [experiments/](experiments/README.md) is the log of what was
+tried on real images, with numbers, results and the scripts to repeat it.
 
 | Path | What |
 |---|---|

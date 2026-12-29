@@ -1355,8 +1355,8 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
 
 
 _NOT_BUILT_UP = "“Site activity (radar)” watches ground of every kind."
-_NO_FOREST = ("“Vegetation loss” watches fields and shrubs too, and “Site activity (radar)” any "
-              "ground.")
+_NO_FOREST = ("The map takes some plantations and dry woods for fields or grassland. “Vegetation "
+              "loss” watches those too, and “Site activity (radar)” any ground.")
 _TRACK_ENDS = ("The satellite's track ends inside this site. Draw a smaller one, or split it into "
                "several sites.")
 

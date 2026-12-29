@@ -1,0 +1,249 @@
+{
+ "C1": {
+  "centre": [
+   25.08,
+   0.495
+  ],
+  "dry": false,
+  "orbit": 167,
+  "radar_images": 132,
+  "photographs": 131,
+  "forest_ha": 2080,
+  "cleared_ha": 1627,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "D2": {
+  "centre": [
+   -62.6176,
+   -16.4988
+  ],
+  "dry": true,
+  "orbit": 10,
+  "radar_images": 129,
+  "photographs": 208,
+  "forest_ha": 1181,
+  "cleared_ha": 574,
+  "cleared_trees_on_the_map": 0.79
+ },
+ "G1": {
+  "centre": [
+   -63.16,
+   -16.05
+  ],
+  "dry": true,
+  "orbit": 10,
+  "radar_images": 129,
+  "photographs": 313,
+  "forest_ha": 535,
+  "cleared_ha": 236,
+  "cleared_trees_on_the_map": 0.92
+ },
+ "K1": {
+  "centre": [
+   105.105,
+   13.22
+  ],
+  "dry": false,
+  "orbit": 26,
+  "radar_images": 170,
+  "photographs": 166,
+  "forest_ha": 1279,
+  "cleared_ha": 877,
+  "cleared_trees_on_the_map": 0.99
+ },
+ "K2": {
+  "centre": [
+   105.417,
+   12.9
+  ],
+  "dry": true,
+  "orbit": 26,
+  "radar_images": 170,
+  "photographs": 158,
+  "forest_ha": 1468,
+  "cleared_ha": 419,
+  "cleared_trees_on_the_map": 0.89
+ },
+ "L1": {
+  "centre": [
+   -65.345,
+   -9.108
+  ],
+  "dry": false,
+  "orbit": 156,
+  "radar_images": 133,
+  "photographs": 189,
+  "forest_ha": 1488,
+  "cleared_ha": 219,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "M1": {
+  "centre": [
+   -54.35,
+   -11.355
+  ],
+  "dry": false,
+  "orbit": 141,
+  "radar_images": 132,
+  "photographs": 430,
+  "forest_ha": 449,
+  "cleared_ha": 15,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "P1": {
+  "centre": [
+   -52.71,
+   -6.895
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 80,
+  "photographs": 182,
+  "forest_ha": 1195,
+  "cleared_ha": 659,
+  "cleared_trees_on_the_map": 0.86
+ },
+ "P2": {
+  "centre": [
+   -52.6453,
+   -6.7204
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 102,
+  "photographs": 194,
+  "forest_ha": 1348,
+  "cleared_ha": 368,
+  "cleared_trees_on_the_map": 0.99
+ },
+ "P3": {
+  "centre": [
+   -52.4594,
+   -6.435
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 102,
+  "photographs": 207,
+  "forest_ha": 1621,
+  "cleared_ha": 135,
+  "cleared_trees_on_the_map": 0.79
+ },
+ "P4": {
+  "centre": [
+   -52.8012,
+   -6.8445
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 102,
+  "photographs": 196,
+  "forest_ha": 2481,
+  "cleared_ha": 1801,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "P5": {
+  "centre": [
+   -52.5017,
+   -7.0435
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 68,
+  "photographs": 214,
+  "forest_ha": 1237,
+  "cleared_ha": 778,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "P6": {
+  "centre": [
+   -52.7576,
+   -6.533
+  ],
+  "dry": false,
+  "orbit": 68,
+  "radar_images": 102,
+  "photographs": 201,
+  "forest_ha": 1247,
+  "cleared_ha": 245,
+  "cleared_trees_on_the_map": 0.85
+ },
+ "R1": {
+  "centre": [
+   102.15,
+   0.86
+  ],
+  "dry": false,
+  "orbit": 69,
+  "radar_images": 129,
+  "photographs": 93,
+  "forest_ha": 1663,
+  "cleared_ha": 1496,
+  "cleared_trees_on_the_map": 0.15
+ },
+ "U1": {
+  "centre": [
+   -74.43,
+   -8.56
+  ],
+  "dry": false,
+  "orbit": 171,
+  "radar_images": 173,
+  "photographs": 161,
+  "forest_ha": 989,
+  "cleared_ha": 612,
+  "cleared_trees_on_the_map": 0.99
+ },
+ "U2": {
+  "centre": [
+   -74.39,
+   -8.305
+  ],
+  "dry": false,
+  "orbit": 171,
+  "radar_images": 173,
+  "photographs": 144,
+  "forest_ha": 2477,
+  "cleared_ha": 1391,
+  "cleared_trees_on_the_map": 1.0
+ },
+ "V0": {
+  "centre": [
+   -60.431,
+   -16.3785
+  ],
+  "dry": true,
+  "orbit": 112,
+  "radar_images": 155,
+  "photographs": 356,
+  "forest_ha": 2350,
+  "cleared_ha": 37,
+  "cleared_trees_on_the_map": 0.99
+ },
+ "V1": {
+  "centre": [
+   -60.308,
+   -16.359
+  ],
+  "dry": true,
+  "orbit": 112,
+  "radar_images": 155,
+  "photographs": 207,
+  "forest_ha": 695,
+  "cleared_ha": 165,
+  "cleared_trees_on_the_map": 0.97
+ },
+ "V2": {
+  "centre": [
+   -60.4338,
+   -16.5122
+  ],
+  "dry": true,
+  "orbit": 112,
+  "radar_images": 155,
+  "photographs": 342,
+  "forest_ha": 2094,
+  "cleared_ha": 43,
+  "cleared_trees_on_the_map": 1.0
+ }
+}

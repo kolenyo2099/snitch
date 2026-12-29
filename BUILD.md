@@ -450,7 +450,9 @@ on unfiltered dual-pol radar (Conradsen et al. 2016,
 0.01 by default, and every result states how many pixels should cross it by chance. Two corrections
 make this hold on real ground: the shift of the scene as a whole (frost, wet soil) is taken out
 first, and the statistic is divided by how much more than speckle a pixel varied during the
-baseline.
+baseline. In a town at peace (Uzhhorod, three periods) it confirmed 9 to 16 places a year on 10 km².
+Held against photographs, 37 of the 38 places of 2026 had changed more than four in five like patches
+of the town, most of them building sites (experiment 8).
 
 **R8. General change** (`seasonal_distance`). The distance from the seasonal curve in six bands
 together, each in units of its own spread, as in COLD (Zhu et al. 2020,

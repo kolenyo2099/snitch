@@ -290,15 +290,16 @@ def _logit(p):
 
 
 class RaddProbabilistic:
-    """How likely it is that the trees are gone, after the RADD alerts for the Congo Basin. Every
-    pixel is compared with its own past, and the odds of "cleared" against "forest" add up from
-    image to image after Bayes.
+    """How likely it is that the trees are gone, after the RADD alerts (Reiche et al. 2018 and
+    2021). Every pixel is compared with its own past, what moved the echo of the whole forest is
+    weather, and the odds of "cleared" against "forest" add up from image to image after Bayes.
 
-    The rest is Snitch's own, and was chosen on clearings of known date (BUILD.md §8). A single
-    pixel is mostly speckle, so each stands for the 150 m around it. What moved the echo of the
-    whole forest is weather. One image counts at most a hundred to one, and is never enough
-    to be certain. And what images have shown fades: grass, trunks and rain bring the echo of
-    a clearing back after two to four months, while its trees are as gone as before."""
+    The rest is Snitch's own. Held against the published rule on clearings of known date it finds
+    as many, and reports far fewer places for nothing (experiments/README.md). A single pixel is
+    mostly speckle, so each stands for the 150 m around it. Both polarisations count, not only the
+    clearer one. One image counts at most a hundred to one, and is never enough to be certain. And
+    what images have shown fades: grass, trunks and rain bring the echo of a clearing back after
+    two to four months, while its trees are as gone as before."""
 
     spec = DetectorSpec(
         id="radd_probabilistic", version="2.1",

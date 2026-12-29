@@ -87,3 +87,32 @@ P4 disc trim (shift sd 0.71, 2.7)              | first  40/ 61/ 77   58/ 79/ 95 
 V0 box all (shift sd 0.44, 1.0)                | first   0/  0/ 14    0/  0/  0  nan/nan/nan area   7% false   5.2 (max   5.2) standing 0.05% | sure    0/  0/  9    0/  0/  0  nan/nan/nan area   3% false   0.7 (max   0.7) standing 0.01%
 V0 disc all (shift sd 0.44, 1.0)               | first   0/  0/ 27    0/  0/ 20  nan/nan/nan area  11% false   6.1 (max   6.1) standing 0.06% | sure    0/  0/  9    0/  0/  0  nan/nan/nan area   3% false   0.9 (max   0.9) standing 0.01%
 V0 disc trees (shift sd 0.44, 1.0)             | first   0/  0/ 27    0/  0/ 20  nan/nan/nan area  11% false   6.3 (max   6.3) standing 0.06% | sure    0/  0/  9    0/  0/  0  nan/nan/nan area   3% false   1.1 (max   1.1) standing 0.01%
+
+== Images as the archive places them ("code") and moved into place ("placed"), version 2.1
+P1 code 9s                                     | first  32/ 38/ 58   62/ 71/ 88   91/100/100 area  59% false   1.5 (max   1.5) standing 0.12% | sure    1/ 17/ 37    0/ 44/ 71   18/ 36/ 91 area  44% false   0.0 (max   0.0) standing 0.04%
+P2 code 10s                                    | first  54/ 56/ 65   81/ 85/ 85  100/100/100 area  48% false   5.9 (max   5.9) standing 0.14% | sure   18/ 28/ 37   23/ 42/ 50   20/ 40/ 40 area  26% false   0.5 (max   0.5) standing 0.04%
+P3 code 11s                                    | first  60/ 64/ 68   91/ 91/100  100/100/100 area  82% false   0.9 (max   0.9) standing 0.02% | sure   12/ 64/ 68    9/ 91/100    0/100/100 area  79% false   0.0 (max   0.0) standing 0.01%
+P1 placed 21s                                  | first  32/ 38/ 58   62/ 71/ 85   91/100/100 area  59% false   1.5 (max   1.5) standing 0.06% | sure    1/ 17/ 38    0/ 44/ 68   18/ 36/ 91 area  44% false   0.0 (max   0.0) standing 0.01%
+   P1: moved 16 of 80; metres in the middle: median 0, largest 5; anywhere: largest 9
+P2 placed 22s                                  | first  54/ 56/ 65   77/ 81/ 85  100/100/100 area  47% false   5.9 (max   5.9) standing 0.14% | sure   14/ 26/ 35   23/ 42/ 50   20/ 40/ 40 area  26% false   0.5 (max   0.5) standing 0.04%
+   P2: moved 5 of 102; metres in the middle: median 0, largest 4; anywhere: largest 6
+P3 placed 21s                                  | first  60/ 64/ 68   91/ 91/100  100/100/100 area  82% false   0.9 (max   0.9) standing 0.02% | sure   12/ 64/ 68    9/ 91/100    0/100/100 area  79% false   0.0 (max   0.0) standing 0.01%
+   P3: moved 0 of 102; metres in the middle: median 0, largest 0; anywhere: largest 0
+P4 code 12s                                    | first  32/ 60/ 77   58/ 84/ 89  100/100/100 area  88% false   4.1 (max   4.1) standing 0.03% | sure    8/ 35/ 56    5/ 58/ 74   38/ 75/100 area  79% false   0.0 (max   0.0) standing 0.00%
+P5 code 8s                                     | first  27/ 27/ 43   30/ 30/ 46   62/ 62/ 88 area  33% false   2.4 (max   2.4) standing 0.06% | sure    7/  7/ 38    5/  8/ 30   62/ 62/ 75 area  17% false   0.0 (max   0.0) standing 0.00%
+P6 code 11s                                    | first  44/ 63/ 85   56/ 67/ 78  100/100/100 area  80% false   1.5 (max   1.5) standing 0.03% | sure    7/ 22/ 81    0/ 33/ 78   33/100/100 area  78% false   0.0 (max   0.0) standing 0.01%
+P4 placed 34s                                  | first  31/ 61/ 77   58/ 84/ 89  100/100/100 area  88% false   3.5 (max   3.5) standing 0.03% | sure    8/ 35/ 56    5/ 53/ 74   38/ 75/ 88 area  79% false   0.0 (max   0.0) standing 0.00%
+   P4: moved 71 of 102; metres in the middle: median 4, largest 9; anywhere: largest 15
+P5 placed 19s                                  | first  25/ 25/ 42   24/ 24/ 43   62/ 62/ 88 area  32% false   2.4 (max   2.4) standing 0.05% | sure    6/  6/ 38    3/  3/ 30   62/ 62/ 75 area  17% false   0.0 (max   0.0) standing 0.00%
+   P5: moved 32 of 68; metres in the middle: median 0, largest 6; anywhere: largest 9
+P6 placed 21s                                  | first  44/ 63/ 85   56/ 67/ 78  100/100/100 area  80% false   1.5 (max   1.5) standing 0.03% | sure    7/ 22/ 81    0/ 33/ 78   33/100/100 area  78% false   0.0 (max   0.0) standing 0.01%
+   P6: moved 27 of 102; metres in the middle: median 0, largest 5; anywhere: largest 8
+V0 code 14s                                    | first   0/  0/ 27    0/  0/ 20  nan/nan/nan area  10% false   6.3 (max   6.3) standing 0.06% | sure    0/  0/  9    0/  0/  0  nan/nan/nan area   3% false   1.1 (max   1.1) standing 0.01%
+V1 code 15s                                    | first   9/  9/ 55   17/ 17/ 50   67/ 67/100 area  73% false   8.1 (max   8.1) standing 0.10% | sure    0/  9/ 45   17/ 17/ 67   67/ 67/100 area  54% false   1.3 (max   1.3) standing 0.04%
+V2 code 14s                                    | first   0/  0/ 14    0/  0/  0    0/  0/  0 area   0% false   3.1 (max   3.1) standing 0.01% | sure    0/  0/  0    0/  0/  0    0/  0/  0 area   0% false   0.0 (max   0.0) standing 0.00%
+V0 placed 43s                                  | first   0/  0/ 27    0/  0/ 20  nan/nan/nan area  10% false   6.1 (max   6.1) standing 0.06% | sure    0/  0/  9    0/  0/  0  nan/nan/nan area   3% false   1.3 (max   1.3) standing 0.02%
+   V0: moved 55 of 155; metres in the middle: median 0, largest 20; anywhere: largest 24
+V1 placed 42s                                  | first   9/  9/ 55   17/ 17/ 50   67/ 67/100 area  73% false   7.7 (max   7.7) standing 0.09% | sure    0/  9/ 36   17/ 17/ 67   67/ 67/100 area  54% false   1.3 (max   1.3) standing 0.03%
+   V1: moved 112 of 155; metres in the middle: median 5, largest 16; anywhere: largest 19
+V2 placed 31s                                  | first   0/  0/ 14    0/  0/  0    0/  0/  0 area   0% false   2.8 (max   2.8) standing 0.01% | sure    0/  0/  0    0/  0/  0    0/  0/  0 area   0% false   0.1 (max   0.1) standing 0.00%
+   V2: moved 64 of 155; metres in the middle: median 0, largest 11; anywhere: largest 30

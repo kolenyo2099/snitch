@@ -16,7 +16,7 @@ in the repository; `fetch.py` reads them again.
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about three quarters |
-| [8](#8-what-does-battle-damage-mark-in-a-quiet-town) | What does battle damage mark in a quiet town? | At about half of the places something new was built or cleared. At the others photographs show nothing | Nothing was changed. The method says so |
+| [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Site activity: nearly always a building site. Battle damage: at about half of the places something new was built or cleared, at the others photographs show nothing | Nothing was changed. The methods say so |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -378,16 +378,30 @@ Suceava, the worst in March 2022.
 With the flooded ground left out of the median, 44, 61 and 61 % of the new water is marked, instead of
 42, 54 and 58 %. Of what is marked, 13, 25 and 23 % looks dry there, instead of 12, 22 and 22 %.
 
+**Snitch as a whole.** `replay.py oleshky8 2023-05-20 50 --recipe flood_radar --orbit N` watches the middle
+4 km. Ground in a confirmed alert (`flood-as-they-lie` and `flood-2.1` in
+[results/replays.json](results/replays.json)):
+
+| Orbit | First image after the dam broke | 2.0 | 2.1 |
+|---|---|---|---|
+| 14 | 9 June, three days after | 15.6 % | 24.3 % |
+| 65 | 13 June | 11.2 % | 11.6 % |
+| 87 | 14 June | 10.6 % | 10.9 % |
+| 138 | 6 June, the morning it broke, then the 18th, when most of the water had gone | 0 | 0 |
+
+The more ground was under water, the more the new version finds. On the first three orbits one message
+was sent, about that image, and none about the 24 others that were judged.
+
 **Decision.** Version 2.1 of the flood method: the median of the site and 2 km around it, without what is
 under water, and at most 2.5 dB.
 
 **Not settled.** Where more than half of a site is under water, three quarters of it are still missed.
 The result says so when much was taken for the weather.
 
-## 8. What does battle damage mark in a quiet town?
+## 8. What do battle damage and site activity mark in a quiet town?
 
-**Why.** Between 4 and 14 confirmed places a year on 10 km², in towns where nobody fights. Whoever gets such
-a message wants to know whether anything is there.
+**Why.** Battle damage confirms 4 to 14 places a year on 10 km² in towns where nobody fights, site activity
+9 to 16. Whoever gets such a message wants to know whether anything is there.
 
 **Method.** `photographs.py` takes two clear photographs (Sentinel-2) of the same season, one from before
 Snitch began to watch and one from the end, and asks how much every spot changed in five bands. Every
@@ -396,8 +410,8 @@ random. If the marks were chance, one in five would have changed more than 80 % 
 marks tend to lie on large buildings and yards, though, which may change more than gardens in any
 year. So the same places were also compared between two photographs from before anything was marked.
 
-**Result** ([results/photographs.json](results/photographs.json)). Places that changed more than 80 % of
-like patches, and more than 95 %:
+**Battle damage** ([results/photographs.json](results/photographs.json)). Places that changed more than
+80 % of like patches, and more than 95 %:
 
 | | Confirmed places | by chance | in the years before | in the time watched |
 |---|---|---|---|---|
@@ -416,8 +430,20 @@ like patches, and more than 95 %:
 - With the images where the archive put them (experiment 5), Suceava had 7 confirmed places and 6 of them
   above 80 %. The 7 that came with moving them add only 2.
 
-**Decision.** The method stays as it is. It says that it sees change and not why, and what share of its marks
-in a quiet town is building.
+**Site activity.** The same comparison for its confirmed places in Uzhhorod, watched from orbit 80:
+
+| | Confirmed places | by chance | in the years before | in the time watched |
+|---|---|---|---|---|
+| Uzhhorod 2022–23 | 21 | 4 and 1 | 10 and 6 | 13 and 9 |
+| Uzhhorod 2026 | 38 | 8 and 2 | 27 and 15 | 37 and 26 |
+
+In 2026 something is to be seen at nearly every place: a sports field on which a building stands now, a
+large building site at the airfield, new halls. That there was already much to see there the year before
+fits: where people build, they build for years. In 2022–23 it is less clear. Its photographs are two
+years apart, and in two years every town changes a little everywhere.
+
+**Decision.** Both methods stay as they are. They say that they see change and not why, and what is behind
+their marks in a quiet town.
 
 **Not settled.** A photograph has pixels of 10 m and does not show everything that radar does, such as a
 roof that was taken off and put on again between the two days.

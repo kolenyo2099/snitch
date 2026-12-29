@@ -169,8 +169,9 @@ def _ordinal_history(score: float, history: list[float],
         rank = sum(1 for h in history if h <= score) + 1
     else:
         rank = sum(1 for h in history if h >= score) + 1
-    if rank == 1:
-        return f"This is the strongest change on {n} dates at this site."
+    if rank in (1, n):
+        return (f"This is the {'strongest' if rank == 1 else 'weakest'} change on {n} dates at "
+                "this site.")
     return f"This is the {_ordinal(rank)} strongest on {n} dates at this site."
 
 

@@ -38,7 +38,7 @@ default_provenance:
   severity_breaks: literature
 reference:
   citation: "Key, C.H. & Benson, N.C. (2006). Landscape Assessment. FIREMON, USDA Forest Service RMRS-GTR-164-CD."
-  url: "https://www.fs.usda.gov/research/treesearch/24066"
+  url: "https://research.fs.usda.gov/treesearch/24066"
   note: "dNBR is scaled by 1000. The seven standard severity classes are stored as pixel counts on every run."
 limitations:
   - "Freshly cleared or ploughed ground can look burnt, and a light fire in dry grass may not show."

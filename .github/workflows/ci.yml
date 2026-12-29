@@ -21,7 +21,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - name: Tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -rs
 
   frontend:
     runs-on: ubuntu-latest

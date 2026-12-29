@@ -391,7 +391,7 @@ class DNBR:
                              "unless it also lost a fifth of its near-infrared and lies "
                              "three times its normal spread below its seasonal normal."),
         reference={"citation": "Key & Benson (2006), FIREMON RMRS-GTR-164-CD.",
-                   "url": "https://www.fs.usda.gov/research/treesearch/24066"},
+                   "url": "https://research.fs.usda.gov/treesearch/24066"},
         param_schema={"threshold": {"type": "number", "default": 100.0}},
     )
     CLASSES = [(-np.inf, -250, "enhanced_regrowth_high"),

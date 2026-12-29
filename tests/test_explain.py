@@ -54,10 +54,13 @@ def test_what_makes_it_less_sure_stands_in_the_text():
         "normal here was learned from only 5 images; 8 are recommended.")
 
 
-def test_the_smallest_probability_is_the_strongest_change():
-    text = explain.explain(**{**BASE, "score": 1e-6, "history": [1e-9, 0.2, 0.5]},
-                           polarity="lower_is_more_change")
-    assert "This is the 2nd strongest on 4 dates at this site." in text
+@pytest.mark.parametrize("score, words", [
+    (1e-12, "This is the strongest change on 4 dates at this site."),
+    (1e-6, "This is the 2nd strongest on 4 dates at this site."),
+    (0.9, "This is the weakest change on 4 dates at this site.")])
+def test_the_smallest_probability_is_the_strongest_change(score, words):
+    assert words in explain.explain(**{**BASE, "score": score, "history": [1e-9, 0.2, 0.5]},
+                                    polarity="lower_is_more_change")
 
 
 @pytest.mark.parametrize("entries", [explain.CAVEATS, explain.DIAGNOSTICS])

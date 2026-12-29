@@ -78,13 +78,20 @@ def test_a_problem_this_version_has_no_name_for_is_over(env):
 
 
 @pytest.fixture
-def taken_over(tmp_path, monkeypatch):
-    """A database the first version wrote, opened by this one."""
+def first_version(tmp_path, monkeypatch):
+    """A database the first version wrote."""
     path = str(tmp_path / "t.db")
+    monkeypatch.setattr(db, "DB_PATH", path)
     old = sqlite3.connect(path)
     old.executescript(Path(__file__).with_name("old_installation.sql").read_text())
+    yield old
     old.close()
-    monkeypatch.setattr(db, "DB_PATH", path)
+
+
+@pytest.fixture
+def taken_over(first_version):
+    """The same, opened by this one."""
+    first_version.close()
     con = db.connect()
     yield con
     con.close()
@@ -106,6 +113,28 @@ def test_verdicts_and_notes_on_alerts_become_those_of_the_event(taken_over):
         "a later alert that nobody judged does not undo the verdict on the first"
     assert events[1]["user_note"] == "Seen from the road.\nThe dam is open."
     assert events[2]["user_note"] is None
+
+
+def test_what_the_first_version_said_in_the_place_of_people_is_no_verdict(first_version):
+    """It marked what it had not seen again within weeks as "not sure yet", with a note, and
+    the change waited for nobody any more. Some people had written there as well."""
+    marks = {1: ("unclear", " [retracted: never confirmed]"),
+             2: ("unclear", "Ask Ana. [retracted: never confirmed]"),
+             3: ("false", "Only a shadow. [retracted: never confirmed]"),
+             4: ("unclear", "The road is closed.")}
+    for alert, (verdict, note) in marks.items():
+        first_version.execute("UPDATE alert SET user_status=?, user_note=?, incident_id=?"
+                              " WHERE id=?", (verdict, note, alert, alert))
+        first_version.execute(
+            "INSERT OR IGNORE INTO incident SELECT ?, ? || uuid, project_id, opened_at,"
+            " closed_at, state, peak_score, cumulative_area_m2, title, methodology_id"
+            " FROM incident WHERE id=1", (alert, alert))
+    first_version.commit()
+    con = db.connect()
+    events = {e["id"]: (e["user_status"], e["user_note"]) for e in status.events(con)["items"]}
+    assert events == {1: ("new", None), 2: ("new", "Ask Ana."), 3: ("false", "Only a shadow."),
+                      4: ("unclear", "The road is closed.")}
+    con.close()
 
 
 def test_an_old_event_is_no_larger_than_its_site_and_new_only_once(taken_over):

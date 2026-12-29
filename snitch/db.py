@@ -300,6 +300,13 @@ _BACKFILL = {
 #: What the first version wrote down that this one would misread. Put right once, when a
 #: database of that version is opened for the first time.
 _FROM_FIRST_VERSION = (
+    # What it had not seen again in time it declared "not sure yet" by itself, in the place
+    # for what people say, and nobody was asked about it any more. That is no verdict.
+    "UPDATE alert SET user_status='new' WHERE user_status='unclear'"
+    " AND user_note LIKE '%[retracted: never confirmed]'",
+    "UPDATE alert SET user_note=NULLIF(TRIM(REPLACE(user_note,"
+    " '[retracted: never confirmed]', '')), '')"
+    " WHERE user_note LIKE '%[retracted: never confirmed]%'",
     # Verdicts and notes belonged to single alerts. The event takes over the last verdict
     # anybody gave, and every note.
     "UPDATE incident SET user_status=COALESCE((SELECT user_status FROM alert a"

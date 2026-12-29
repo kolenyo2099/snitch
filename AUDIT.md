@@ -79,8 +79,9 @@ opening it. What changed, is it real, and is anything being missed?
   that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
-- Two installations that the first version had run itself were taken over: verdicts and notes are still
-  there, old problems are closed, and the work it had queued up a dozen times over is done once.
+- Three installations that the first version had run itself were taken over: verdicts and notes are
+  still there, old problems are closed, and the work it had queued up a dozen times over is done once.
+  What it had declared "not sure yet" by itself waits for a person again.
 - All screens were used in a browser on that data, from 320 to 1,360 pixels wide.
 - The terrain rules were compared on the real elevation of 13 places.
 - Whole years of monitoring were simulated at random, with clouds, clearings, dead mail servers and
@@ -93,6 +94,7 @@ opening it. What changed, is it real, and is anything being missed?
 - **Not tried for want of an account:** Copernicus with S3 keys, Google Earth Engine (battle damage),
   Slack, Matrix, and mail servers with TLS. All are tested against stand-ins only.
 - **Forest disturbance by radar** was tested on synthetic images only, not on a real clearing.
+- **Browsers:** the page was used in Chromium only, not in Firefox or Safari, nor with a screen reader.
 - **Two methods, one clearing** makes two events.
 - **Looking back** with a radar method shows radar pictures only.
 - **Narrow valleys:** where most ground is steep, floods are looked for only on the flat part. The site

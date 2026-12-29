@@ -629,6 +629,46 @@ def test_looking_back_goes_to_the_start_of_the_fighting_and_opens_nothing(town, 
     assert con.execute("SELECT COUNT(*) n FROM incident").fetchone()["n"] == events
 
 
+def test_looking_back_dates_destruction_by_the_side_that_sees_it(town, client, monkeypatch):
+    """Bakhmut, watched since December 2026. An image from the other side did not show what had
+    been destroyed in 2023, and the page said that it had happened between that image and the
+    next one."""
+    from snitch import photographs, status
+    con, radar = town
+    radar.orbits = {64: (7, 900), 137: (2, 900)}
+    began, radar.destroyed = radar.now - timedelta(days=100), radar.now + timedelta(days=1)
+
+    def one_side(scene, bands):
+        if scene.relative_orbit == 64 and scene.at >= began:
+            for band in bands.values():
+                band[40:56, 40:56] *= 4
+    radar.spoil = one_side
+    m = _watch(con, _site(con, radar, war_start=(radar.now - timedelta(days=200)).date()
+                          .isoformat()))
+    event = con.execute("SELECT * FROM incident").fetchone()
+    first = con.execute("SELECT * FROM alert ORDER BY id").fetchone()
+    from_the_other_side = con.execute("SELECT * FROM run ORDER BY sensed_at").fetchone()
+    assert "_137_" in from_the_other_side["scene_id"]
+    assert from_the_other_side["sensed_at"] < event["opened_at"] == first["sensed_at"]
+
+    def happened():
+        said = status.event(con, event["id"])["happened"]
+        return said["after"] and said["after"]["t"][:10], said["by"]["t"][:10], said["by"]["run"]
+
+    def photographed_before():
+        return photographs._last_normal(con, first).date().isoformat()
+    assert happened() == (None, event["opened_at"][:10], None)
+    assert photographed_before() < _day(radar, 200), "it may have happened on the first day"
+    asked = []
+    monkeypatch.setattr(photographs, "queue", lambda con, site: asked.append(site))
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    client.post(f"/api/v1/projects/{uuid}/backtest?methodology={m['id']}")
+    _work(con, m)
+    after, by, run = happened()
+    assert (after, by) == (_day(radar, 103), _day(radar, 91)) and run
+    assert photographed_before() == after and asked, "so another photograph is needed"
+
+
 def test_looking_back_over_a_large_area_says_how_long_it_takes(town, client, monkeypatch):
     from snitch import api
     con, radar = town

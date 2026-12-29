@@ -184,6 +184,25 @@ def test_haze_over_the_site_is_haze_however_clear_the_rest_of_the_tile(sky):
     assert hidden(data, sky, cover=0.38)[most].all()
 
 
+def test_ground_without_any_blue_in_the_light_of_day_was_not_seen(sky):
+    """On 4 August 2024 the smoke over Velasco was so dense that the archive, which takes the
+    haze off every image, took off more blue than there was on two thirds of the site."""
+    out = hidden(paint(scene(), PATCH, B02=-0.02, B04=0.02), sky, cover=0.1)
+    assert out[PATCH].all() and not out[:8, :8].any()
+    assert out[30, 12], "eighty metres away too much was taken off as well"
+    lake = paint(scene(), PATCH, B02=0.0, B04=0.01, B08=0.02, B11=0.01)
+    assert not hidden(lake, sky).any(), "clear water gives back hardly any light"
+    specks = paint(scene(), (slice(None, None, 4), slice(None, None, 4)), B02=0.0)
+    assert not hidden(specks, sky).any()
+    ever_dark = {**sky, "coef": {**sky["coef"], "blue": sky["coef"]["blue"] / 10}}
+    assert not hidden(paint(scene(), (...,), B02=0.0), ever_dark).any()
+    # The same goes for an image from which the 1,000 that ESA adds were taken off twice.
+    twice = scene()
+    for band in GROUND:
+        twice[band] = twice[band] - 0.1
+    assert hidden(twice, sky, cover=0.1).all()
+
+
 def test_the_test_steps_aside_when_a_band_is_missing(sky):
     data = scene()
     del data["B02"]

@@ -197,8 +197,8 @@ function Photographs({ of: p, looking, onLook }: {
   of: NonNullable<Event["photographs"]>; looking: boolean; onLook: () => void;
 }) {
   if (p.before && p.after)
-    return <p className="dim small">Radar found this change. The photographs are the last clear
-      one from before it and the first clear one after.</p>;
+    return <p className="dim small">Radar found this change. The photographs show the place on a
+      clear day before it and on one after it.</p>;
   const ask = (label: string) => (
     <button type="button" className="btn small" onClick={onLook}>
       <Icon name="image" size={16} />{label}</button>);
@@ -246,13 +246,21 @@ const LATEST: Record<Now, string> = {
   hidden: "This ground was not in view", gone: "The change is not visible",
 };
 
+/** Between which images it happened. Looking back can find it years before the first alert. */
+function Happened({ after, by }: Event["happened"]) {
+  const image = (i: { t: string; run: string | null }) =>
+    i.run ? <Link to={`/runs/${i.run}`}>{day(i.t)}</Link> : day(i.t);
+  if (!after) return by.run
+    ? <>Before {image(by)}. No earlier image shows this ground without it</>
+    : <>Before {day(by.t)}, when it was first seen</>;
+  return <>Between {image(after)}, when a clear image did not show it, and {image(by)}
+    {by.run && ", when one did"}</>;
+}
+
 function Numbers({ e }: { e: Event }) {
   return (
     <Facts items={[
-      ["Happened", e.not_yet
-        ? <>Between <Link to={`/runs/${e.not_yet.run}`}>{day(e.not_yet.t)}</Link>, when a clear image
-            did not show it, and {day(e.opened_at)}</>
-        : `Before ${day(e.opened_at)}, when it was first seen`],
+      ["Happened", <Happened {...e.happened} />],
       ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}${e.blind_since
         ? `. Not in view on ${plural(e.blind_since, "image")} since` : ""}`],
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05

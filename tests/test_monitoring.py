@@ -4,6 +4,7 @@ through the job queue exactly as the worker does it.
 Most of these began as a reproduced failure: an endless loop of jobs, a second method that
 never saw an image, a cloudy month that looked like a quiet one."""
 import json
+import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -1005,30 +1006,46 @@ def test_an_event_says_between_which_images_it_happened(site):
     """An image with a cloud over that very ground narrows nothing down, and ground that
     looked changed at the first clear look may have been so for years."""
     from snitch import artifacts, status
-    con, sky, _ = site
+    con, sky, pipeline = site
     p = _project(con)
     sky.changed = str(ago(12).date())
     night(con, p)
     event = con.execute("SELECT id, opened_at FROM incident").fetchone()
-    before = [r for r in runs(con) if r["sensed_at"] < event["opened_at"]][::-1]
-    assert len(before) >= 2
+    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
+    before = con.execute(f"SELECT * FROM run WHERE {db.live_run()} AND sensed_at<?"
+                         " ORDER BY sensed_at DESC", (event["opened_at"],)).fetchall()
+    assert len(before) > 30 and {r["status"] for r in before} == {"ok"}
 
     def answer():
-        return (status.event(con, event["id"])["not_yet"] or {}).get("run")
+        found = status.event(con, event["id"])["happened"]
+        return (found["after"] or {}).get("run"), found["by"]["run"]
 
-    def shows(run, score):
-        raster = artifacts.put_cog(con, np.full(SHAPE, score, "float32"), "EPSG:32631",
-                                   TRANSFORM, {"run": run["uuid"], "score": str(score)})
+    def shows(run, score, on=slice(None)):
+        scores = np.zeros(SHAPE, "float32")
+        scores[on] = score
+        raster = artifacts.put_cog(con, scores, "EPSG:32631", TRANSFORM,
+                                   {"run": run["uuid"], "score": f"{score} {on}"})
         con.execute("UPDATE run SET score_raster_id=? WHERE id=?", (raster, run["id"]))
-    assert answer() == before[0]["uuid"]
+    newest, second, third = (r["uuid"] for r in before[:3])
+    assert answer() == (newest, None)
     shows(before[0], np.nan)
-    assert answer() == before[1]["uuid"], "nobody could see the ground on the first"
+    assert answer() == (second, None), "nobody could see the ground on the first"
+    shows(before[0], 50.0, slice(None, None, 3))
+    assert answer() == (second, None), "a third of the ground: it had begun"
     shows(before[0], 0.0)
     con.execute("UPDATE run SET summary_json=json_set(summary_json,'$.valid_pixels',0)"
                 " WHERE id=?", (before[0]["id"],))
-    assert answer() == before[1]["uuid"], "it was compared with nothing, so 0 says nothing"
+    assert answer() == (second, None), "it was compared with nothing, so 0 says nothing"
+    # Looked back at later: it had been there, and nobody was told.
     shows(before[1], 50.0)
-    assert answer() is None
+    assert answer() == (third, second)
+    for r in before[2:]:
+        shows(r, 50.0)
+    assert answer() == (None, before[-1]["uuid"]), "every image shows it"
+    shows(before[-1], 51.0)
+    os.remove(artifacts.local_path(con, con.execute(
+        "SELECT score_raster_id FROM run WHERE id=?", (before[-1]["id"],)).fetchone()[0]))
+    assert answer() == (None, before[-2]["uuid"]), "a file that is gone says nothing"
 
 
 def test_the_pictures_of_an_alert_say_when_they_were_taken(site):

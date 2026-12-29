@@ -476,7 +476,7 @@ and never makes a clear day look cloudy.
 
 | Mask | |
 |---|---|
-| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud and smoke brighten blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud. A drought turns a whole site pale and red, and the smoke of its fires with it, so what the site did as a whole is taken out first |
+| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud and smoke brighten blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud. A drought turns a whole site pale and red, and the smoke of its fires with it, so what the site did as a whole is taken out first. Ground without any blue in the light of day was not seen either: under dense smoke, the correction for haze that comes with the images can take off more than there was |
 | `scl_shadow` | Cloud, cirrus and shadow from the classification that comes with Sentinel-2 |
 | `snow` | The snow class, or a snow index above 0.4 on ground that is bright |
 | `slope`, `hand` | Steep ground, and ground high above the nearest stream |
@@ -671,7 +671,7 @@ page, the alerts go out without it, and it is not asked again for half an hour.
 |---|---|
 | `/` | Which sites are watched and which are not, and the events that need a decision, worst first |
 | `/events` | All events with filters; verdicts for one or several, with undo |
-| `/alerts/<uuid>` | One event: is it real? Before and after, where, since when, every image of that ground, who was told |
+| `/alerts/<uuid>` | One event: is it real? Before and after, where, when it happened, every image of that ground, who was told |
 | `/projects/<uuid>` | One site: map with the picture of any date, a chart per method, `…/images`, `…/settings` |
 | `/runs/<uuid>` | What one method made of one image, with all ground that differed on it, news or not |
 | `/new` | A new site |
@@ -679,6 +679,13 @@ page, the alerts go out without it, and it is not asked again for half an hour.
 
 "To review" is what is worth a person's time, by the same rule that decides about messages (§13.4).
 What only one image shows so far, and is small, is listed apart as "early".
+
+**When it happened** is not the day of the first alert. It lies between the last image that clearly did
+not show the change (less than a fifth of its ground above the threshold) and the first one since then
+that did (more than half of it). For that, the page goes back through every result there is, so looking
+back over past images can date ruins that are years older than the site in Snitch. Radar may see a
+wall from one side and not from the other. So for battle damage only images from the orbit that found
+the change can say that it was not there yet (`status.dated`).
 
 Every screen says within half a minute when the server does not answer. A page that was left open
 must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
@@ -712,10 +719,13 @@ have been, how many confirmed, and on which dates somebody would have been told.
 - The change is outlined, not covered.
 - Every picture says which day it was taken.
 - What radar found is shown on photographs as well (`photographs.py`): the last clear one from
-  before the change and the first clear one from after it, but none from after the change was over.
+  before the change and the first clear one from after the alert, but none from after the change was
+  over. If the change is older than the alert (§13.1), the latest clear one from in between will do.
   Radar pictures take training to read, and the question on the page is whether the change is
   real. No alert waits for these photographs, and nothing is measured on them. While there is none
-  from after, the one from before shows what kind of place it is.
+  from after, the one from before shows what kind of place it is. "Before" goes by when the change
+  happened (§13.1). If a look back shows that to be earlier than thought, another photograph is
+  looked for: two pictures of the same ruins would make a real alert look like a false one.
 - The whole site is kept as every image showed it, clouds included. "Nothing changed" and "too
   cloudy" are claims, and this is what they were made from.
 

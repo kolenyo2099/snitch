@@ -78,9 +78,11 @@ def archive(monkeypatch):
 
 @pytest.fixture
 def found(records):
-    """A change that radar saw thirty days ago, at a site that is watched by radar only."""
+    """A change that radar saw thirty days ago, at a site that is watched by radar only. It had
+    come by twelve days earlier."""
     site = records.site(recipe="site_activity_radar")
     records.con.execute("UPDATE project SET adapter_preference='[\"planetary\"]'")
+    records.run(site, ago(42))
     event = records.event(site, opened=f"{ago(30)}T17:00:00+00:00")
     alert = records.alert(site, ago(30), event=event)
     records.con.execute("UPDATE alert SET geometry_geojson=?", (json.dumps(GROUND),))
@@ -89,6 +91,12 @@ def found(records):
 
 def look(con, site):
     photographs.find(con, None, {"project_id": site["id"], "alert_id": None})
+
+
+def ask(con, site):
+    """As the button on the page does."""
+    photographs.find(con, None, {"project_id": site["id"], "alert_id": con.execute(
+        "SELECT id FROM alert").fetchone()["id"]})
 
 
 def shown(con, event):
@@ -145,7 +153,8 @@ def test_before_means_before_the_last_radar_image_without_it(records, archive, f
     """The change happened somewhere between that image and the first one with it. A
     photograph from in between may show either."""
     site, event, _ = found
-    monkeypatch.setattr(status, "not_yet", lambda *a: {"t": f"{ago(36)}T17:00:00Z", "run": ""})
+    monkeypatch.setattr(status, "dated", lambda *a: {
+        "after": {"t": f"{ago(36)}T17:00:00Z"}, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None}})
     look(records.con, site)
     assert shown(records.con, event)["before"]["taken"] == ago(40)
 
@@ -155,12 +164,79 @@ def test_an_image_that_was_compared_with_nothing_shows_no_ground_without_it(reco
     """Two months of a war were stored that way. What is destroyed on the first image that was
     really judged may have been so for as long."""
     site, event, _ = found
-    records.con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
-    records.con.execute("UPDATE run SET sensed_at=(SELECT opened_at FROM incident)")
+    con = records.con
+    con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
     archive.cloudy = lambda day: day not in (ago(80), ago(50), ago(20))
-    records.run(site, ago(45), valid_pixels=0)
-    look(records.con, site)
-    assert shown(records.con, event)["before"]["taken"] == ago(80)
+    look(con, site)
+    assert shown(con, event)["before"]["taken"] == ago(50)
+    con.execute("UPDATE run SET summary_json='{\"valid_pixels\": 0}' WHERE sensed_at<?",
+                (ago(35),))
+    con.execute("UPDATE alert SET photographs_json=NULL")
+    look(con, site)
+    assert shown(con, event)["before"]["taken"] == ago(80)
+
+
+def scored(records, site, day, changed: bool, **kw) -> int:
+    """An image that shows the whole site as changed, or none of it."""
+    score = 0.0 if changed else 9.0         # this method says how likely it is that nothing did
+    transform, *grid = adapters.analysis_grid(json.loads(site["aoi_geojson"]),
+                                              site["analysis_crs"], 10.0)
+    raster = artifacts.put_cog(records.con, np.full(grid, score, "float32"),
+                               site["analysis_crs"], transform, {"day": day, "score": score})
+    run = records.run(site, day, **kw)
+    records.con.execute("UPDATE run SET score_raster_id=?, finished_at=? WHERE id=?",
+                        (raster, (NOW - timedelta(minutes=30)).isoformat(), run))
+    return run
+
+
+def test_photographs_go_by_what_a_look_back_finds(records, archive, found):
+    """Of ground that had been ruins for three years, the photograph from before was one from
+    last month."""
+    site, event, _ = found
+    con = records.con
+    archive.bare_from = ago(130)
+    look(con, site)
+    first = shown(con, event)
+    assert first["before"]["taken"] == ago(45) and photographs.wanted(con, site["id"]) == []
+    con.execute("UPDATE alert SET photographs_json=json_set(photographs_json, '$.looked_at', ?,"
+                " '$.looked_until', ?)", ((NOW - timedelta(hours=1)).isoformat(),
+                                          f"{ago(2)}T12:00:00+00:00"))
+    for day in range(54, 240, 12):
+        scored(records, site, ago(day), day < 130, kind="backtest")
+    assert photographs.wanted(con, site["id"]), "past images were scored since"
+    look(con, site)
+    p = shown(con, event)
+    assert p["before"]["taken"] == ago(140), "the last radar image without it was from day 138"
+    assert p["after"] == first["after"] and p["outlined"] == first["outlined"]
+    assert len(stretches(con)) == 1, "or the two could not be compared"
+    assert photographs.wanted(con, site["id"]) == []
+
+    # Under cloud ever since the alert, the ruins are shown as they were shortly before it.
+    con.execute("UPDATE alert SET photographs_json=NULL")
+    archive.cloudy = lambda day: day > ago(31)
+    look(con, site)
+    p = shown(con, event)
+    assert p["before"]["taken"] == ago(140)
+    assert p["after"]["taken"] == p["outlined"]["taken"] == ago(35)
+    archive.cloudy = lambda day: day > ago(131)
+    con.execute("UPDATE alert SET photographs_json=NULL")
+    look(con, site)
+    assert (ago(125), ("SCL",)) in archive.opened and shown(con, event)["after"] is None
+    archive.opened.clear()
+    ask(con, site)
+    assert not archive.opened, "nothing is looked through twice"
+    archive.cloudy = lambda day: False
+    con.execute("UPDATE alert SET photographs_json=NULL")
+    look(con, site)
+    first = shown(con, event)
+
+    # Nor does one that shows the ruins stay, if there was no clear one before them.
+    archive.cloudy = lambda day: day < ago(130)
+    con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
+                " '$.normal_until', ?)", (f"{ago(42)}T10:00:00+00:00",))
+    ask(con, site)
+    p = shown(con, event)
+    assert p["before"] is None and p["after"] == first["after"]
 
 
 def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,
@@ -226,9 +302,7 @@ def test_a_photograph_from_after_it_was_gone_is_no_photograph_of_it(records, arc
     archive.asked.clear()
     records.con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
                         " '$.looked_until', ?)", (f"{ago(1)}T00:00:00+00:00",))
-    photographs.find(records.con, None, {
-        "project_id": site["id"], "alert_id": records.con.execute(
-            "SELECT id FROM alert").fetchone()["id"]})
+    ask(records.con, site)
     assert not archive.asked and not shown(records.con, event)["error"]
 
 
@@ -363,6 +437,7 @@ def test_only_the_newest_news_of_an_event_needs_them(records, archive, found):
 def test_an_older_event_gets_them_when_somebody_asks(records, archive, found, client):
     site, event, alert = found
     con = records.con
+    records.run(site, ago(212))
     con.execute("UPDATE alert SET sensed_at=?", (f"{ago(200)}T17:00:00+00:00",))
     assert client.get(f"/api/v1/alerts/{alert}").json()["event"]["photographs"] == {
         "before": None, "after": None, "outlined": None, "looked_at": None, "error": None,

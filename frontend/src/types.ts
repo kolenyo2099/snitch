@@ -177,8 +177,10 @@ export interface AlertDetail {
   event: (SiteEvent & {
     alerts: EventAlert[];
     sightings: Sighting[];
-    /** The last clear look at this ground without the change. */
-    not_yet: { t: string; run: string } | null;
+    /** The last clear look at this ground without the change, and the first one with it. The
+     *  latter has a run of its own only if it is older than the first alert. */
+    happened: { after: { t: string; run: string } | null;
+                by: { t: string; run: string | null } };
   }) | null;
   replaced_by: { run: string; alert: string | null } | null;
 }

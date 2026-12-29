@@ -38,6 +38,10 @@ WATER_SWIR = 0.06
 #: A cloud fades out over about this distance. Further away the same faint brightness is
 #: haze across the whole scene, which hides nothing.
 FADE_M = 100
+#: No ground in the light of day is this short of blue, unless it always is. Archives take the
+#: haze off each image, and under dense smoke they take off too much: below zero, on two thirds of
+#: a site. What the other bands show there is as wrong.
+NO_BLUE, SOME_BLUE = 0.0005, 0.01
 #: Share of the tile under cloud, in percent, below which the day counts as cloudless. That can
 #: still be 60 km² of cloud, more than most sites have ground: with a patch of more than so many
 #: square metres at the site, it is not.
@@ -225,6 +229,8 @@ def obscured(data: dict, sky: dict, day: float, classified: np.ndarray,
                            & _near(seen["nir"], usual["nir"],
                                    np.maximum(0.05, 0.2 * usual["nir"])))
         light = np.nan_to_num(seen["nir"] / usual["nir"], nan=1.0)
+        blank = binary_opening((seen["blue"] <= NO_BLUE) & (usual["blue"] > SOME_BLUE)
+                               & (seen["nir"] > 0.1), block)
     labelled = classified & ~ordinary
 
     def clouds(suspected: np.ndarray) -> np.ndarray:
@@ -250,5 +256,9 @@ def obscured(data: dict, sky: dict, day: float, classified: np.ndarray,
         dark = (light < SHADE) & (usual["nir"] > 0.1) & (rise < limit / 2)
         shadow = binary_opening(dark & _cast(cloud, sun, resolution), block)
     margin = max(1, round(30 / resolution))
-    return (binary_dilation(cloud, _disc(margin)) if cloud.any() else cloud) | (
-        binary_dilation(shadow, _disc(max(1, margin - 1))) if shadow.any() else shadow)
+    out = np.zeros_like(cloud)
+    for hidden, around in ((cloud, margin), (shadow, max(1, margin - 1)),
+                           (blank, max(1, round(FADE_M / resolution)))):
+        if hidden.any():
+            out |= binary_dilation(hidden, _disc(around))
+    return out

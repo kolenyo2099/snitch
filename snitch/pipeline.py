@@ -290,9 +290,15 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
                                 "kind": "forward"}, p["id"])
         n += 1
     _check_visibility(con, p, recipe, m["id"])
-    if recipe["sensor"] == "S1" and (n or photographs.wanted(con, p["id"])):
-        photographs.queue(con, p["id"])     # its turn comes when they have been scored
+    _photographs_too(con, p, recipe, bool(n))       # their turn comes when these are scored
     return n
+
+
+def _photographs_too(con, project, recipe, news: bool = False) -> None:
+    """What radar finds is shown on photographs as well, and past images may say that it
+    happened earlier than thought."""
+    if recipe["sensor"] == "S1" and (news or photographs.wanted(con, project["id"])):
+        photographs.queue(con, project["id"])
 
 
 def _check_supply(con, project, recipe, scenes, looks, start, learned=None) -> None:
@@ -2111,6 +2117,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
     if counts["failed"]:
         note += f", {counts['failed']} could not be read"
     db.progress(con, job, len(todo), len(todo), note)
+    _photographs_too(con, p, recipe)
     return dict(counts)
 
 
@@ -2189,6 +2196,7 @@ def reanalyse(con, job, payload):
                       f"{failures} of {len(rows)} dates could not be scored with the new "
                       "settings. They keep their old result.", project_id=p["id"])
     db.progress(con, job, len(rows), len(rows), note)
+    _photographs_too(con, p, recipe)
     return {"reanalysed": n, "failed": failures}
 
 

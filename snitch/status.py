@@ -5,7 +5,10 @@ second needs an answer that is worked out, not assumed: a site nobody can see an
 where nothing happens look the same until something says which it is."""
 from __future__ import annotations
 import json
-import os
+from functools import lru_cache
+
+import numpy as np
+from rasterio.errors import RasterioError, WindowError
 
 from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
 from .detectors import REGISTRY as DETECTORS
@@ -451,35 +454,81 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
                             if more else None)}
 
 
-def not_yet(con, incident, first) -> dict | None:
-    """The last image that showed this ground clearly, before the change was on it. The
-    change happened between then and the first sighting. None where that is not known, or
-    where the ground looked changed already."""
-    import numpy as np
-    import rasterio
+def looks_before(con, alert) -> list:
+    """The results that can tell whether the ground of an alert had changed before, the latest
+    first. What radar shows from one side it may not show from the other, however long it has
+    been there, so a method that uses every orbit is asked about the same one."""
+    spec = _spec(con, alert["methodology_id"])
+    return con.execute(
+        "SELECT run.uuid, run.sensed_at, run.kind, a.sha256 FROM run"
+        " LEFT JOIN artifact a ON a.id=run.score_raster_id"
+        " LEFT JOIN observation o ON o.id=run.target_observation_id"
+        f" WHERE run.methodology_id=:m AND {db.judged_run()} AND run.sensed_at<:t AND"
+        f" {db.live_run()} AND (NOT :sides OR o.relative_orbit IS (SELECT s.relative_orbit"
+        " FROM run r JOIN observation s ON s.id=r.target_observation_id WHERE r.id=:run))"
+        " ORDER BY run.sensed_at DESC",
+        {"m": alert["methodology_id"], "t": alert["sensed_at"], "run": alert["run_id"],
+         "sides": bool(spec and spec.every_orbit)}).fetchall()
+
+
+def _spec(con, methodology_id: int):
     m = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
-                    (incident["methodology_id"],)).fetchone()
+                    (methodology_id,)).fetchone()
     recipe = RECIPES.get(m["recipe_id"] if m else None)
-    if not recipe:
-        return None
-    polarity = DETECTORS[recipe["detector"]].spec.score_polarity
-    changed_at = alerting.strength(first["threshold"], polarity)
-    ground = json.loads(first["geometry_geojson"])
-    for r in con.execute(
-            "SELECT uuid, sensed_at, score_raster_id FROM run WHERE methodology_id=? AND"
-            f" {db.judged_run()} AND score_raster_id NOT NULL AND sensed_at<?"
-            f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT 20",
-            (incident["methodology_id"], first["sensed_at"])).fetchall():
-        path = artifacts.local_path(con, r["score_raster_id"])
-        if not path or not os.path.exists(path):
+    return DETECTORS[recipe["detector"]].spec if recipe else None
+
+
+def dated(con, first) -> dict:
+    """When a change happened, from its first alert: ``after`` the last image that clearly did
+    not show it, and ``by`` the first one since then that did. That can be years before anybody
+    was told, if the site was looked back at. ``after`` is None where no image shows the ground
+    without the change."""
+    out = {"after": None, "by": {"t": first["sensed_at"], "run": None}}
+    spec = _spec(con, first["methodology_id"])
+    if not spec:
+        return out
+    changed_at = float(alerting.strength(first["threshold"], spec.score_polarity))
+    for r in filter(lambda r: r["sha256"], looks_before(con, first)):
+        try:
+            shown = _shown(artifacts.path_for(r["sha256"]), first["geometry_geojson"],
+                           changed_at, spec.score_polarity)
+        except (RasterioError, WindowError):
+            continue                    # deleted, or from before the site was drawn anew
+        this = {"t": r["sensed_at"], "run": r["uuid"]}
+        if shown is None:
             continue
-        with rasterio.open(path) as src:
-            here = geo.rasterise(ground, src.crs, src.transform, src.shape)
-            score = src.read(1)[here]
-        if score.size and np.isfinite(score).mean() >= 0.5:
-            already = (alerting.strength(score, polarity) >= changed_at).mean() >= 0.5
-            return None if already else {"t": r["sensed_at"], "run": r["uuid"]}
-    return None
+        if shown < CLEARLY_NOT:
+            return {**out, "after": this}
+        if shown >= 0.5:
+            out["by"] = this
+    return out
+
+
+#: Where less than this share of the ground of a change shows it, it is not there yet. Between
+#: this and half of it, it is under way.
+CLEARLY_NOT = 0.2
+
+
+@lru_cache(4096)
+def _shown(path: str, ground: str, changed_at: float, polarity: str) -> float | None:
+    """The share of some ground that stands above the threshold in a stored result. None if
+    less than half of it could be seen. A result never changes, so each is read once."""
+    import rasterio
+    from rasterio.features import geometry_mask, geometry_window
+    from rasterio.transform import from_bounds
+    from rasterio.warp import transform_geom
+    with rasterio.open(path) as src:
+        where = [transform_geom("EPSG:4326", src.crs, json.loads(ground), precision=-1)]
+        window = geometry_window(src, where)
+        # An event all over a large site is looked at from further away.
+        every = max(1, round(max(window.height, window.width) / 500))
+        shape = max(1, round(window.height / every)), max(1, round(window.width / every))
+        score = src.read(1, window=window, out_shape=shape)
+        at = from_bounds(*src.window_bounds(window), *shape[::-1])
+    score = score[geometry_mask(where, shape, at, invert=True)]
+    if not score.size or np.isfinite(score).mean() < 0.5:
+        return None
+    return float((alerting.strength(score, polarity) >= changed_at).mean())
 
 
 def alerts_of(con, incident_id: int) -> list:
@@ -506,7 +555,7 @@ def event(con, incident_id: int) -> dict:
     stands = next(iter(alerting.alerts(con, incident_id)), alerts[-1])
     out = _event(con, incident, stands, len(alerts),
                  any(a["confidence"] == "confirmed" for a in alerts))
-    out["not_yet"] = not_yet(con, incident, alerts[0])
+    out["happened"] = dated(con, alerts[0])
     if out["photographs"]:
         out["photographs"]["looking"] = any(
             db.pending(con, "photographs", incident["project_id"], alert_id=i)

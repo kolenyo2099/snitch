@@ -14,7 +14,8 @@ from bisect import bisect
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from statistics import median
 
 import numpy as np
 
@@ -395,6 +396,18 @@ def _not_clouds(sensor: str) -> dict:
                       "under Settings."} if sensor == "S1" else {}
 
 
+def _days_between(con, project, sensor: str) -> int:
+    """How often an image can be expected here. One satellite comes by on the same radar orbit
+    every 12 days, two every 6, and what has come so far tells which it is."""
+    if sensor == "S1":
+        seen = [date.fromisoformat(r["day"]) for r in con.execute(
+            "SELECT DISTINCT substr(sensed_at,1,10) day FROM observation WHERE project_id=?"
+            f" AND {_of_sensor(sensor)} ORDER BY day DESC LIMIT 12", (project["id"],))]
+        if len(seen) > 5:
+            return round(median((later - day).days for later, day in zip(seen, seen[1:])))
+    return geo.revisit_days(json.loads(project["aoi_geojson"]), sensor)
+
+
 def _check_overdue(con, project, recipe):
     sensor = recipe["sensor"]
     last = con.execute("SELECT MAX(sensed_at) t FROM observation WHERE project_id=?"
@@ -403,9 +416,9 @@ def _check_overdue(con, project, recipe):
     # A site that has never returned a usable scene is overdue too, counted from
     # activation — silence from day one is exactly the case worth shouting about.
     since = _dt(last or project["created_at"])
-    every = geo.revisit_days(json.loads(project["aoi_geojson"]), sensor)
+    every = _days_between(con, project, sensor)
     days = (_now() - since).days
-    if days > max(15, 3 * every):
+    if days > max(15, min(3 * every, 30)):
         seen = (f"The last image that showed enough of this site is from "
                 f"{since.day} {since:%B %Y}, {days} days ago" if last else
                 f"No image has shown enough of this site in the {days} days since it was "

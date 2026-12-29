@@ -522,6 +522,27 @@ def test_the_small_chart_only_shows_what_was_watched(client, records):
     assert [(r["area"], r["alert"]) for r in recent] == [(20.0, False), (30.0, True)]
 
 
+def test_an_image_that_was_compared_with_nothing_does_not_count_as_quiet(client, records):
+    """The first method for battle damage stored "nothing differs" for every image of the first
+    two months, because there was nothing yet to compare it with."""
+    site = records.site()
+    records.run(site, "2025-05-01", valid_pixels=0, changed_area_m2=0, notes=["Too early."],
+                no_alert_reason="below_threshold", no_alert_reason_text="Nothing differed.")
+    records.run(site, "2025-05-06", valid_pixels=0, changed_area_m2=0)
+    records.run(site, "2025-05-11", valid_pixels=9, changed_area_m2=0,
+                no_alert_reason_text="Nothing differed.")
+    recent = look(client)["sites"][0]["methods"][0]["recent"]
+    assert [r["t"][:10] for r in recent] == ["2025-05-11"]
+    results = [i["results"][0] for i in reversed(client.get(
+        f"{V1}/projects/{site['uuid']}/images").json()["items"])]
+    assert [(r["status"], r["reason"], r["area"], r["reason_text"]) for r in results] == [
+        ("skipped", "not_judged", None, "Too early."),
+        ("skipped", "not_judged", None, "There was nothing to compare this image with."),
+        ("ok", None, 0, "Nothing differed.")]
+    page = client.get(f"{V1}/runs/{results[0]['run']}").json()["summary"]
+    assert page["no_alert_reason_text"] == "Too early."
+
+
 def test_an_overview_of_a_large_event_is_still_small(client, records):
     """The outline of a clearing of 400 hectares runs to hundreds of kilobytes."""
     site = records.site()

@@ -22,7 +22,7 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (adapters, alerting, artifacts, auth, config, db, fetch, geo, masks, notify,
+from . import (adapters, alerting, artifacts, auth, config, db, explain, fetch, geo, masks, notify,
                photographs, recipes, scheduler, status, watchdog)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -955,6 +955,8 @@ def run_detail(uuid: str, c=Depends(con)):
         named.setdefault(masks.CAUSES.get(name, name), i)
     d["masks"] = [{"id": i, "label": label} for label, i in named.items()]
     d["hidden"] = _hidden(d.get("summary") or {})
+    if d.get("summary"):
+        d["summary"]["no_alert_reason_text"] = explain.quiet(d["summary"])
     for name, sign, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
         near = c.execute(
             "SELECT uuid, sensed_at FROM run WHERE methodology_id=? AND status IN"

@@ -469,7 +469,7 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | Code | |
 |---|---|
 | `NO_ACQUISITION` | The catalogue has no new image of this site |
-| `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days) |
+| `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days, at most 30). How often radar comes by is read from the images so far |
 | `LOW_VALID_FRACTION`, `PERSISTENT_OCCLUSION` | The last image, or three and more in a row, were too cloudy. An image that ends inside the site is not counted |
 | `ORBIT_MISMATCH` | No radar image from the chosen orbit |
 | `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |

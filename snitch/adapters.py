@@ -508,9 +508,9 @@ def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
         except Exception as e:  # noqa: BLE001 - the next one may have it
             trouble = e
             continue
-        found = [s for s in acquisitions(near, aoi) if abs(s.at - scene.at) <= SAME_PASS]
-        if found:
-            return source, replace(found[0], scene_id=scene.scene_id, datetime=scene.datetime)
+        if near:            # two satellites can pass within that time close to the poles
+            found = min(acquisitions(near, aoi), key=lambda s: abs(s.at - scene.at))
+            return source, replace(found, scene_id=scene.scene_id, datetime=scene.datetime)
     raise LookupError(f"The image of {scene.datetime[:10]} came from {title(scene.adapter)}, "
                       "which is no longer asked, and no other source has it"
                       + (f" ({why(trouble)})" if trouble else "") + ".") from trouble

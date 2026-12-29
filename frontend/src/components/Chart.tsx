@@ -15,7 +15,9 @@ type Mark = Result & { ms: number; x: number; y: number | null };
  *  this is shown. */
 export function outcome(r: Result): string {
   if (r.status === "failed") return "Could not be read";
-  if (r.status === "skipped") return "Not scored, too much was hidden";
+  if (r.status === "skipped")
+    return r.reason === "not_judged" ? "Not judged, there was nothing to compare it with"
+      : "Not scored, too much was hidden";
   if (r.alerts.length > 1) return `${r.alerts.length} alerts`;
   if (r.alerts.length) return "1 alert";
   // Only a look back has new ground without an alert. Whether it would have been reported is

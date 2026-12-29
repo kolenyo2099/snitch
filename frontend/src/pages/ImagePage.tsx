@@ -73,9 +73,10 @@ function Outcome({ r }: { r: RunDetail }) {
         <p>{r.error?.error ?? "Something went wrong while reading it."}</p>
         <p>It says nothing about the ground: neither that something changed nor that nothing did.</p>
       </Notice>);
-  if (r.status === "skipped")
+  if (r.status === "skipped" || s?.valid_pixels === 0)
     return (
-      <Notice tone="warn" icon="hidden" title="Too little could be seen">
+      <Notice tone="warn" icon="hidden" title={r.status === "skipped" ? "Too little could be seen"
+        : "This image was not judged"}>
         <p>{dates(s?.no_alert_reason_text ?? r.image?.rejection_reason)}</p>
         <p>A change on this day would have gone unnoticed.</p>
       </Notice>);
@@ -118,10 +119,10 @@ function Look({ r }: { r: RunDetail }) {
   const outlines = useMemo(() => [
     ...(ground ? [{ id: "", geometry: ground, label: "Differs from normal",
                     faint: r.alerts.length > 0 }] : []),
+    // Orange is what was news on this image, whatever was made of it since.
     ...r.alerts.map((a) => ({
       id: a.uuid, geometry: a.geometry,
-      label: `${area(a.changed_area_m2)}, ${SEVERITY[a.severity]}`,
-      faint: a.user_status !== "new" }))], [r, ground]);
+      label: `${area(a.changed_area_m2)}, ${SEVERITY[a.severity]}` }))], [r, ground]);
   const partly = (r.summary?.valid_fraction ?? 1) < 0.999;
   // The number of a mask on one image means nothing on the next.
   const mask = shade === "all" ? r.mask_raster_id
@@ -145,7 +146,8 @@ function Look({ r }: { r: RunDetail }) {
 }
 
 function Numbers({ r }: { r: RunDetail }) {
-  const s = r.summary ?? {}, ok = r.status === "ok", unit = s.polarity;
+  const s = r.summary ?? {}, unit = s.polarity;
+  const ok = r.status === "ok" && s.valid_pixels !== 0;
   return (
     <Facts items={[
       ["Visible", s.valid_fraction != null && `${percent(s.valid_fraction)} of the ${

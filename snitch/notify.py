@@ -92,8 +92,8 @@ def enabled() -> dict[str, dict]:
 
 
 #: What a channel cannot do without.
-NEEDS = {"ntfy": ("topic", "server"), "webhook": ("url",), "slack": ("webhook_url",), "matrix": ("homeserver", "room_id"),
-         "email": ("to", "from", "smtp_host")}
+NEEDS = {"ntfy": ("topic", "server"), "webhook": ("url",), "slack": ("webhook_url",),
+         "matrix": ("homeserver", "room_id"), "email": ("to", "from", "smtp_host")}
 
 
 def missing(name: str, cfg: dict) -> list[str]:

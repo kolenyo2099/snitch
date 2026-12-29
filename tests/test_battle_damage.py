@@ -352,7 +352,11 @@ def test_an_image_shows_where_the_ground_differs_with_or_without_an_alert(town, 
     for r, g in list(zip(runs, got))[1:]:
         assert geo.area_km2(g["geometry"]) * 1e6 == pytest.approx(
             json.loads(r["summary_json"])["changed_area_m2"], rel=0.02)
-    # What was judged by a lost file, or by an earlier version, has a page as well.
+    # Patches too small to report are no part of it.
+    con.execute("UPDATE run SET params_json=json_set(params_json,'$.min_mapping_unit_m2',1e6)")
+    assert not client.get(f"/api/v1/runs/{runs[3]['uuid']}/changed").json()["geometry"][
+        "coordinates"]
+    # What was judged by an earlier version has a page as well.
     con.execute("UPDATE run SET summary_json=json_remove(summary_json,'$.threshold')")
     assert client.get(f"/api/v1/runs/{runs[3]['uuid']}/changed").json()["geometry"] is None
 
@@ -398,13 +402,18 @@ def test_a_site_is_never_blind_because_one_orbit_stopped(town):
 
 
 def test_a_town_that_radar_has_not_seen_is_not_told_to_try_radar(town):
-    from snitch import status
+    from snitch import pipeline, status
     con, radar = town
-    radar.orbits = {64: (40, 900)}
-    _watch(con, _site(con, radar, war_start=(radar.now - timedelta(days=90)).date()
-                      .isoformat()))
+    radar.orbits = {64: (25, 900)}
+    _watch(con, _site(con, radar))
+    assert "ACQUISITION_OVERDUE" not in {code for code, _ in _problems(con)}, \
+        "it comes by every 12 days, and has left out one visit"
+    con.execute("DELETE FROM observation WHERE sensed_at>?",
+                ((radar.now - timedelta(days=30)).isoformat(),))
+    pipeline._check_overdue(con, con.execute("SELECT * FROM project").fetchone(),
+                            RECIPES["battle_damage_radar"])
     overdue, = [g for g in status.problems(con) if g["code"] == "ACQUISITION_OVERDUE"]
-    assert "a change now would go unnoticed" in overdue["message"]
+    assert "37 days ago. One is expected about every 12 days" in overdue["message"]
     assert "the weather is not the cause" in overdue["remedy"]
 
 

@@ -190,6 +190,7 @@ def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
     rows = con.execute(
         "SELECT sensed_at, summary_json, EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
         " FROM run WHERE methodology_id=? AND status='ok' AND kind!='backtest'"
+        " AND json_extract(summary_json, '$.valid_pixels') IS NOT 0"
         f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT ?",
         (methodology_id, limit)).fetchall()
     return [{"t": r["sensed_at"], "alert": bool(r["hit"]),
@@ -211,16 +212,20 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
         key = r["methodology_id"], r["scene_id"] or r["seen_scene"] or r["uuid"]
         if r["status"] == "failed" and out.get(key, {}).get("status") in ("ok", "skipped"):
             continue
-        s, ok = json.loads(r["summary_json"] or "{}"), r["status"] == "ok"
+        s = json.loads(r["summary_json"] or "{}")
+        judged = explain.judged(s)
+        ok = r["status"] == "ok" and judged
         alerts = json.loads(r["alerts"])
         out[key] = {
-            "run": r["uuid"], "t": r["sensed_at"], "status": r["status"], "kind": r["kind"],
+            "run": r["uuid"], "t": r["sensed_at"], "kind": r["kind"],
+            "status": r["status"] if judged else "skipped",
             "satellite": r["platform"], "visible": r["valid_fraction"],
             "area": s.get("changed_area_m2") if ok else None,
             "new_area": s.get("new_area_m2") if ok else None,
             "score": s.get("score_patch", s.get("score_headline")),
-            "threshold": s.get("threshold"), "reason": s.get("no_alert_reason"),
-            "reason_text": s.get("no_alert_reason_text"), "picture": r["picture"],
+            "threshold": s.get("threshold"),
+            "reason": s.get("no_alert_reason") if judged else "not_judged",
+            "reason_text": explain.quiet(s), "picture": r["picture"],
             "alert": alerts[0] if alerts else None, "alerts": alerts,
         }
     return out

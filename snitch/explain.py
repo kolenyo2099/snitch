@@ -266,3 +266,16 @@ NO_ALERT_REASONS = {
 
 def no_alert_reason(reason: str) -> str:
     return NO_ALERT_REASONS.get(reason, reason)
+
+
+def judged(summary: dict) -> bool:
+    """Whether a result says anything about the ground. The first method for battle damage had
+    nothing to compare an image with for two months, and stored that nothing differed."""
+    return summary.get("valid_pixels") != 0
+
+
+def quiet(summary: dict) -> str | None:
+    """Why an image raised nothing."""
+    if judged(summary):
+        return summary.get("no_alert_reason_text")
+    return " ".join(summary.get("notes") or ["There was nothing to compare this image with."])

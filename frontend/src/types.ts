@@ -195,6 +195,8 @@ export interface Summary {
   /** The share of the site that the method ever judges. ``valid_fraction`` is a share of this. */
   scoreable_fraction?: number;
   mask_summary?: Record<string, number>;
+  /** Ground that got a score. With none of it, the result says nothing about this image. */
+  valid_pixels?: number;
   no_alert_reason?: string | null;
   no_alert_reason_text?: string | null;
 }

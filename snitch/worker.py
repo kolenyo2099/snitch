@@ -8,16 +8,25 @@ from .log import log
 HANDLERS: dict[str, callable] = {}
 
 
-class StopWorker(Exception):
+class StopWorker(BaseException):
     """Raised in the main thread by SIGTERM/SIGINT. Python delivers it at the next
     bytecode boundary, so a job in flight is abandoned between scenes or requests
     instead of holding the container until SIGKILL — and it is re-queued, not
     failed, so the next worker picks it up from the queue rather than the retry
-    budget paying for a deploy."""
+    budget paying for a deploy.
+
+    Not an ``Exception``: the long jobs catch those per scene and carry on, which would
+    turn "please stop" into "that scene failed"."""
 
 
-def _renew_lease(job_id: int, stop: threading.Event,
-                 interval: float = db.LEASE_SECONDS / 5) -> None:
+class Reported(RuntimeError):
+    """The cause is already on record as a diagnostic its reader can act on. The job still
+    fails and is retried, but a second message saying that a job failed would only bury
+    the first."""
+
+
+def _keep_alive(job_id: int, kind: str, stop: threading.Event,
+                interval: float = db.LEASE_SECONDS / 5) -> None:
     """Keep a running job's lease fresh. A lease that expires while its job is still
     executing gets reclaimed by the next worker and run a second time — duplicated
     backtests, alerts and notifications. Handlers that report progress already extend
@@ -28,6 +37,7 @@ def _renew_lease(job_id: int, stop: threading.Event,
             try:
                 con.execute("UPDATE job SET lease_expires_at=? WHERE id=?"
                             " AND status='leased'", (db._lease_expires(), job_id))
+                db.beat(con, "worker", kind)
             finally:
                 con.close()
         except Exception:  # noqa: BLE001
@@ -43,29 +53,26 @@ def handler(kind: str):
 
 @handler("noop")
 def _noop(con, job, payload):
-    """Exists so the queue is demonstrable without any imagery (spec §17.1)."""
+    """Shows that the queue works, without any imagery."""
     return {"echo": payload}
 
 
 def _load_handlers():
-    # Explicit assignment is intentional. With ``python -m snitch.worker`` Python
-    # executes this file as ``__main__``, while decorators imported by pipeline can bind
-    # to a second ``snitch.worker`` module. Relying only on decorator side effects
-    # therefore leaves the running worker with just `noop`.
-    from . import export, pipeline
+    from . import notify, photographs, pipeline
     HANDLERS.update({
         "poll": pipeline.poll,
         "baseline": pipeline.fit_baseline,
         "run": pipeline.run_scene,
         "backtest": pipeline.backtest,
         "reanalyse": pipeline.reanalyse,
-        "export": export._export_job,
+        "notify": notify.deliver,
+        "photographs": photographs.find,
     })
 
 
-def run_one(con) -> bool:
-    """Lease and execute a single job. Returns False when the queue is empty."""
-    job = db.lease(con)
+def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
+    """Lease and execute a single job. Returns False when nothing is due."""
+    job = db.lease(con, kinds=kinds)
     if job is None:
         return False
     payload = json.loads(job["payload_json"])
@@ -73,40 +80,65 @@ def run_one(con) -> bool:
     if fn is None:
         _load_handlers()  # safe for callers that use run_one() without main()
         fn = HANDLERS.get(job["kind"])
-    renew_stop = threading.Event()
-    heartbeat = threading.Thread(target=_renew_lease, args=(job["id"], renew_stop),
-                                 daemon=True)
-    heartbeat.start()
+    done = threading.Event()
+    threading.Thread(target=_keep_alive, args=(job["id"], job["kind"], done),
+                     daemon=True).start()
+    about = {"job": job["id"], "kind": job["kind"]}
     try:
         if fn is None:
             raise KeyError(f"no handler for job kind {job['kind']!r}")
         fn(con, job, payload)
         db.finish(con, job["id"])
-        log.info("job done", extra={"extra": {"job": job["id"], "kind": job["kind"]}})
+        db.resolve(con, job["project_id"], "RUN_FAILED",
+                   key=db.work_key(job["kind"], payload))
+        log.info("job done", extra={"extra": about})
     except StopWorker:
-        try:
-            con.rollback()          # never leave a half-open transaction behind
-        except Exception:  # noqa: BLE001
-            pass
+        _rollback(con)              # never leave a half-open transaction behind
         db.requeue(con, job["id"])
-        log.info("job requeued for shutdown",
-                 extra={"extra": {"job": job["id"], "kind": job["kind"]}})
+        log.info("job requeued for shutdown", extra={"extra": about})
         raise
-    except Exception:
+    except Exception as e:
+        _rollback(con)
         err = traceback.format_exc()
-        final_status = db.finish(con, job["id"], error=err)
-        log.error("job failed", extra={"extra": {"job": job["id"],
-                                                 "kind": job["kind"]}})
-        if final_status == "failed":
-            db.diagnostic(con, "RUN_FAILED", "error",
-                          f"Job {job['kind']} failed: {err.strip().splitlines()[-1]}",
-                          project_id=job["project_id"], detail={"traceback": err})
+        status = db.finish(con, job["id"], error=err)
+        log.error("job failed", extra={"extra": {**about, "error": str(e)}})
+        # A check is made again until it works. That it has not for an hour is worth saying.
+        if (status == "failed" or job["attempts"] > len(db.PAUSES)) \
+                and not isinstance(e, Reported):
+            # What Snitch raises itself is a sentence. Anything else needs its name, too:
+            # "KeyError: 'B04'" says more than "'B04'".
+            why = (str(e) if type(e) in (RuntimeError, ValueError)
+                   else err.strip().splitlines()[-1])
+            by_hand = {"remedy": "Start it again in the settings of this site."} \
+                if job["kind"] in ("backtest", "reanalyse") else {}
+            db.gave_up(con, job, f"{doing(job['kind'], payload)} failed: {why}",
+                       {"traceback": err, **by_hand})
     finally:
-        renew_stop.set()
+        done.set()
     return True
 
 
+def doing(kind: str, payload: dict) -> str:
+    """The job in the words its reader would use."""
+    if kind == "run":
+        at = payload.get("item", {}).get("properties", {}).get("datetime", "")[:10]
+        return f"Scoring the image of {at}" if at else "Scoring an image"
+    return {"poll": "Checking for new images", "baseline": "Learning what is normal",
+            "backtest": "Looking back at past images",
+            "reanalyse": "Scoring past images again",
+            "photographs": "Looking for photographs",
+            "notify": "Sending a notification"}.get(kind, f"Job {kind}")
+
+
+def _rollback(con) -> None:
+    try:
+        con.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main(poll_seconds: float = 2.0):
+    from . import notify, watchdog
     _load_handlers()
     con = db.connect()
 
@@ -116,21 +148,27 @@ def main(poll_seconds: float = 2.0):
     signal.signal(signal.SIGINT, _stop)
 
     log.info("worker started", extra={"extra": {"handlers": sorted(HANDLERS)}})
+    notify.hurry(con)                   # whoever corrects a password in a file restarts it
+    due = 0.0
     while True:
         try:
+            if time.monotonic() >= due:         # and if that fails, the work goes on
+                due = time.monotonic() + watchdog.EVERY
+                watchdog.tick(con, "worker")
             if not run_one(con):
                 time.sleep(poll_seconds)
         except StopWorker:
             break
         except Exception:
-            try:
-                con.rollback()
-            except Exception:  # noqa: BLE001
-                pass
+            _rollback(con)
             log.error("worker loop error", exc_info=True)
             time.sleep(poll_seconds)
     log.info("worker stopped")
 
 
 if __name__ == "__main__":
-    main()
+    # ``python -m`` runs this file as ``__main__`` while every other module imports it as
+    # ``snitch.worker``: two copies, with two sets of handlers and two StopWorker classes
+    # that do not recognise each other. Run the shared one.
+    from snitch.worker import main as run
+    run()

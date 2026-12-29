@@ -1,60 +1,64 @@
-storage:
-  data_dir: ./data
-  max_artifact_gb: 50
-  gc_enabled: false
+# Settings to start with. The Settings page explains each of them and knows a few more. What
+# is entered there goes to settings.yaml in the data folder and wins over this file, which
+# Snitch only reads. An environment variable wins over both:
+#   SNITCH_UI__BASE_URL=https://snitch.example.org  is  ui: base_url
+# Passwords and tokens belong in .env or on the Settings page, never here: this file is part
+# of the repository.
+
+notifications:
+  email:
+    enabled: false
+    to: []
+    from: null
+    smtp_host: null
+    smtp_port: 587          # the password is read from SMTP_PASSWORD
+  slack: {enabled: false, webhook_url: null}
+  webhook: {enabled: false, url: null}
+  matrix: {enabled: false, homeserver: null, room_id: null}   # token: MATRIX_TOKEN
+  desktop: {enabled: false}
+
+alerts:
+  # Which changes are worth a message. Every change is on the Events page either way.
+  notify_min_severity: low
+  # Seen on one image only: send at once from this severity up, otherwise wait until a
+  # second image confirms it. About half of the small ones never are.
+  notify_first_sighting: medium
+  notification_cooldown_hours: 24
+  # Also say when a site has gone unwatched: clouds for weeks, a source that is down.
+  notify_problems: true
+  # Every so many days, say that the watch goes on. Snitch cannot report that its own
+  # computer is off, but you can notice that this message stays away. 0 turns it off.
+  sign_of_life_days: 7
+  cooldown_days: 45
 
 adapters:
-  cdse:
-    enabled: true
-    credentials_env: [CDSE_CLIENT_ID, CDSE_CLIENT_SECRET]
-    timeout_s: 60
-  earthsearch:
-    enabled: true
-  planetary:
-    # Sentinel-1 RTC. Blob access is signed with an anonymously issued SAS token,
-    # so there is no credential to configure.
-    enabled: true
-    collection: sentinel-1-rtc
-  # Hard ceiling on one analysis grid, in pixels (~5,000 km² at 10 m). Larger areas
-  # are refused with an explanation rather than exhausting worker memory.
+  cdse: {enabled: true}         # Copernicus; used when there are keys to it, see .env.example
+  earthsearch: {enabled: true}  # open Sentinel-2 archive, no account
+  planetary: {enabled: true}    # Sentinel-1 radar, no account
+  # Largest site, in 10 m pixels: about 5,000 km². Beyond it the worker runs out of memory.
   max_pixels: 50000000
   gee:
     enabled: false
-    service_account_json: null
     project_id: null
     monthly_eecu_budget: 100
     daily_eecu_cap: 10
-    # Anything estimated at or above this goes through a batch Export task, which
-    # needs a bucket; synchronous getDownloadURL is never used for real work.
-    batch_export_eecu: 1.0
-    export_bucket: null
-    eecu_per_megapixel: 0.0008
-
-scheduler:
-  max_concurrent_runs: 2
-  poll_jitter_minutes: 30
-
-alerts:
-  default_exit_ratio: 0.7
-  incident_window_days: 30
-  cooldown_days: 45
-  notification_cooldown_hours: 24
 
 explanations:
   vlm_enabled: false
   vlm_endpoint: null
   vlm_model: null
 
-notifications:
-  webhook: {enabled: false, url: null}
-  email: {enabled: false, smtp_host: null, smtp_port: 587, from: null, to: []}
-  slack: {enabled: false, webhook_url: null}
-  matrix: {enabled: false, homeserver: null, room_id: null, token_env: MATRIX_TOKEN}
-  desktop: {enabled: false}
+scheduler:
+  poll_jitter_minutes: 30
+
+storage:
+  data_dir: ./data
+  max_artifact_gb: 50
+  gc_enabled: false
 
 ui:
-  password: null
-  # On a desk: leave true, and the browser needs no password. On a server set
-  # false — a reverse proxy arrives from loopback too, so trusting it would
-  # bypass the password entirely.
-  trust_local: true
+  # The address people use to open Snitch, for the links inside notifications.
+  base_url: null
+  # Whether this computer gets in without the password. Not set: as long as there is no
+  # password. Never set true behind a reverse proxy: every visitor arrives from this computer.
+  trust_local: null

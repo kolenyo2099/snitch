@@ -1,0 +1,383 @@
+"""Radar finds a change; somebody has to judge it. What they get to look at."""
+import io
+import json
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from snitch import adapters, artifacts, db, geo, photographs, status, worker
+
+NOW = datetime.now(timezone.utc)
+#: The satellite comes by at ten in the morning. This was the last time.
+LAST = NOW.replace(hour=10, minute=0, second=0, microsecond=0)
+if LAST > NOW:
+    LAST -= timedelta(days=1)
+
+
+def ago(days: float) -> str:
+    return str((LAST - timedelta(days=days)).date())
+
+
+class Archive:
+    """An archive of photographs: one every five days, of green ground that turns to bare
+    soil on the day the change happens."""
+    name = "archive"
+    skipped = ()
+
+    def __init__(self):
+        self.cloudy = lambda day: False
+        self.bare_from = "9999"
+        self.down = False
+        self.asked, self.opened, self.visits = [], [], 0
+
+    def search(self, aoi, start, end, collection=None, limit=500, max_cloud=90.0):
+        self.asked.append((str(start.date()), str(end.date())))
+        self.area = aoi
+        days = [LAST - timedelta(days=5 * n) for n in range(150)]
+        return [adapters.scene_ref(
+            {"id": f"S2_{d.date()}", "collection": "sentinel-2-l2a",
+             "geometry": {"type": "Polygon", "coordinates":
+                          [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]]},
+             "properties": {"datetime": d.isoformat()}, "assets": {}}, self.name)
+            for d in days if start.date() <= d.date() <= end.date()]
+
+    def load(self, scene, aoi, bands, resolution, target_crs, buffer_px):
+        day = scene.datetime[:10]
+        self.opened.append((day, tuple(bands)))
+        transform, *grid = adapters.analysis_grid(aoi, target_crs, resolution, buffer_px)
+        here = geo.rasterise(GROUND, target_crs, transform, tuple(grid))
+        out = {"B02": np.full(grid, 0.03), "B03": np.full(grid, 0.08),
+               "B04": np.full(grid, 0.03), "SCL": np.full(grid, 4.0)}
+        if day >= self.bare_from:
+            out["B04"][here], out["B03"][here] = 0.25, 0.15
+        if self.cloudy(day):
+            out["SCL"][:] = 9.0
+        return {b: out[b].astype("float32") for b in bands} | {
+            "_crs": target_crs, "_transform": transform}
+
+
+GROUND = {"type": "MultiPolygon", "coordinates": [[[
+    [0.008, 0.008], [0.011, 0.008], [0.011, 0.011], [0.008, 0.011], [0.008, 0.008]]]]}
+
+
+@pytest.fixture
+def archive(monkeypatch):
+    here = Archive()
+
+    def healthy(prefs, sensor=None):
+        here.sources, here.visits = prefs, here.visits + 1
+        if here.down:
+            raise ConnectionError("no answer")
+        return here
+    monkeypatch.setattr(adapters, "first_healthy", healthy)
+    return here
+
+
+@pytest.fixture
+def found(records):
+    """A change that radar saw thirty days ago, at a site that is watched by radar only."""
+    site = records.site(recipe="site_activity_radar")
+    records.con.execute("UPDATE project SET adapter_preference='[\"planetary\"]'")
+    event = records.event(site, opened=f"{ago(30)}T17:00:00+00:00")
+    alert = records.alert(site, ago(30), event=event)
+    records.con.execute("UPDATE alert SET geometry_geojson=?", (json.dumps(GROUND),))
+    return site, event, alert
+
+
+def look(con, site):
+    photographs.find(con, None, {"project_id": site["id"], "alert_id": None})
+
+
+def shown(con, event):
+    return status.event(con, event)["photographs"]
+
+
+def stretches(con) -> set:
+    """The ranges of values the pictures were drawn with. More than one, and before and after
+    cannot be compared."""
+    return {json.dumps(json.loads(r["meta_json"])["stretch"]) for r in con.execute(
+        "SELECT meta_json FROM artifact WHERE media_type='image/png'")}
+
+
+def colours(con, picture) -> np.ndarray:
+    """The picture itself, without the caption below it."""
+    image = Image.open(io.BytesIO(artifacts.read(con, picture["id"])))
+    w, h = picture["size"]
+    return np.asarray(image.crop((0, 0, w, h)).convert("RGB")).astype(int)
+
+
+# --- what is shown -----------------------------------------------------------
+
+def test_a_change_found_by_radar_is_shown_on_photographs(records, archive, found):
+    site, event, alert = found
+    archive.bare_from = ago(33)
+    archive.cloudy = lambda day: day in (ago(45), ago(30), ago(25))
+    look(records.con, site)
+    p = shown(records.con, event)
+    assert (p["before"]["taken"], p["after"]["taken"]) == (ago(50), ago(20)), \
+        "the last clear one from before the change, the first clear one after it"
+    before, after, outlined = (colours(records.con, p[k])
+                               for k in ("before", "after", "outlined"))
+    middle = tuple(n // 2 for n in before.shape[:2])
+    assert before[middle][1] > before[middle][0], "green"
+    assert after[middle][0] > after[middle][1], "bare"
+    red = (outlined == (255, 64, 64)).all(-1)
+    assert red.any() and not red[middle], "drawn round the change, not over it"
+    assert "true colour" in p["before"]["about"]
+    assert len(stretches(records.con)) == 1
+    assert "earthsearch" in archive.sources, "though the site names radar sources only"
+
+
+def test_the_picture_shows_the_change_and_what_surrounds_it(records, archive, found):
+    site, event, _ = found
+    look(records.con, site)
+    size = shown(records.con, event)["after"]["size"]
+    assert size[0] == size[1] and geo.area_km2(archive.area) < 0.5 * site["aoi_area_km2"]
+    lon, lat = geo.landmark(archive.area)
+    assert abs(lon - 0.0095) < 1e-3 and abs(lat - 0.0095) < 1e-3
+
+
+def test_before_means_before_the_last_radar_image_without_it(records, archive, found,
+                                                             monkeypatch):
+    """The change happened somewhere between that image and the first one with it. A
+    photograph from in between may show either."""
+    site, event, _ = found
+    monkeypatch.setattr(status, "not_yet", lambda *a: {"t": f"{ago(36)}T17:00:00Z", "run": ""})
+    look(records.con, site)
+    assert shown(records.con, event)["before"]["taken"] == ago(40)
+
+
+def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,
+                                                                            found):
+    site, event, _ = found
+    look(records.con, site)
+    assert shown(records.con, event)["after"]["taken"] == ago(25), "not that same morning"
+
+
+def test_ground_that_changed_later_is_shown_after_it_changed(records, archive, found):
+    site, event, _ = found
+    records.alert(site, ago(12), event=event, reason="confirmed,grew")
+    look(records.con, site)
+    p = shown(records.con, event)
+    assert p["after"]["taken"] == ago(10)
+    assert p["before"]["taken"] == ago(45), "still the ground before any of it began"
+
+
+def test_an_event_that_grew_before_it_was_confirmed_is_shown_after_it_grew(records, archive,
+                                                                           found):
+    site, event, _ = found
+    records.alert(site, ago(18), event=event, reason="grew")
+    records.alert(site, ago(6), event=event, reason="confirmed")
+    look(records.con, site)
+    assert shown(records.con, event)["after"]["taken"] == ago(15)
+
+
+def test_the_photograph_from_after_follows_when_the_sky_clears(records, archive, found):
+    site, event, alert = found
+    con = records.con
+    archive.cloudy = lambda day: day > ago(31)
+    look(con, site)
+    p = shown(con, event)
+    assert p["before"]["taken"] == p["outlined"]["taken"] == ago(45) and p["after"] is None
+    assert p["looked_at"] and not p["error"]
+    first = p["before"]["id"]
+
+    # Two days later there is a clear one.
+    con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
+                " '$.looked_until', ?)", (f"{ago(2)}T12:00:00+00:00",))
+    archive.cloudy, archive.bare_from = lambda day: False, ago(1)
+    archive.asked.clear(), archive.opened.clear()
+    assert photographs.wanted(con, site["id"])
+    look(con, site)
+    p = shown(con, event)
+    assert p["before"]["id"] == first and p["after"]["taken"] == p["outlined"]["taken"] == ago(0)
+    assert [start for start, _ in archive.asked] == [ago(2)], "nothing is looked through twice"
+    assert len(stretches(con)) == 1
+    assert photographs.wanted(con, site["id"]) == []
+
+
+def test_a_photograph_from_after_it_was_gone_is_no_photograph_of_it(records, archive, found):
+    """Water comes and goes. Shown a dry field, everybody would call it a false alarm."""
+    site, event, _ = found
+    records.sighting(event, records.run(site, ago(18)), state="gone")
+    archive.cloudy = lambda day: ago(31) < day < ago(18)
+    look(records.con, site)
+    p = shown(records.con, event)
+    assert p["before"] and p["after"] is None
+    assert photographs.wanted(records.con, site["id"]) == [], "no later image will help"
+
+    # Asked again all the same, there is nothing to search. That is not an error.
+    archive.asked.clear()
+    records.con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
+                        " '$.looked_until', ?)", (f"{ago(1)}T00:00:00+00:00",))
+    photographs.find(records.con, None, {
+        "project_id": site["id"], "alert_id": records.con.execute(
+            "SELECT id FROM alert").fetchone()["id"]})
+    assert not archive.asked and not shown(records.con, event)["error"]
+
+
+def test_a_place_that_is_never_clear_is_given_up_on(records, archive, found):
+    site, event, _ = found
+    archive.cloudy = lambda day: True
+    look(records.con, site)
+    p = shown(records.con, event)
+    assert not p["before"] and not p["after"] and not p["outlined"] and p["looked_at"]
+    assert all(bands == ("SCL",) for _, bands in archive.opened), "one small file each"
+    assert len(archive.opened) <= 2 * photographs.TRIES
+
+
+@pytest.mark.parametrize("hide, seen", [
+    (lambda c, m: c.__setitem__(m, 9), True),               # taken for cloud: a new roof
+    (lambda c, m: c.__setitem__(np.s_[:22, :], 9), True),   # cloud in a corner of the picture
+    (lambda c, m: c.__setitem__(np.s_[40:, :], 9), False),  # cloud over the change
+    (lambda c, m: c.__setitem__(np.s_[:36, :], 3), False),  # shadow over half the picture
+    (lambda c, m: c.__setitem__(np.s_[:], 11), False),      # snow
+    (lambda c, m: c.__setitem__(np.s_[:], np.nan), False),  # the edge of the image
+])
+def test_the_ground_around_the_change_decides_whether_it_can_be_seen(hide, seen):
+    classes, mask = np.full((100, 100), 4.0), np.zeros((100, 100), bool)
+    mask[46:54, 46:54] = True
+    hide(classes, mask)
+    assert photographs._in_view(classes, mask) is seen
+
+
+# --- when --------------------------------------------------------------------
+
+def test_an_archive_that_does_not_answer_alarms_nobody_and_is_asked_again(records, archive,
+                                                                          found):
+    site, event, _ = found
+    con = records.con
+    records.alert(site, ago(8))
+    archive.down = True
+    photographs.queue(con, site["id"])
+    worker._load_handlers()
+    assert worker.run_one(con) and not worker.run_one(con)
+    assert con.execute("SELECT status FROM job").fetchone()["status"] == "done"
+    assert not con.execute("SELECT 1 FROM diagnostic").fetchone()
+    assert archive.visits == 1, "it will not answer for the next event either"
+    con.execute("UPDATE incident SET user_status='false' WHERE id!=?", (event,))
+    look(con, site)
+    assert shown(con, event)["error"] == "no answer" and not shown(con, event)["before"]
+    archive.down = False
+    assert photographs.wanted(con, site["id"])
+    look(con, site)
+    assert shown(con, event)["after"] and not shown(con, event)["error"]
+
+
+def test_nobody_looks_for_what_nobody_has_to_judge(records, archive, found):
+    site, event, alert = found
+    con = records.con
+    for change in ("UPDATE incident SET user_status='true'",
+                   "UPDATE incident SET state='superseded'",
+                   f"UPDATE alert SET sensed_at='{ago(200)}'"):
+        assert len(photographs.wanted(con, site["id"])) == 1
+        con.execute("SAVEPOINT s")
+        con.execute(change)
+        assert photographs.wanted(con, site["id"]) == [], change
+        con.execute("ROLLBACK TO s")
+        con.execute("RELEASE s")
+    optical = records.site(name="Optical")
+    records.alert(optical, ago(3))
+    assert photographs.wanted(con, optical["id"]) == []
+
+
+def test_an_event_nobody_looked_up_yet_goes_first(records, archive, found):
+    site, event, _ = found
+    con = records.con
+    archive.cloudy = lambda day: day > ago(31)
+    for d in (20, 10):
+        records.alert(site, ago(d))
+    newest_first = [r["id"] for r in con.execute(
+        "SELECT id FROM alert ORDER BY sensed_at DESC")]
+    assert photographs.wanted(con, site["id"]) == newest_first
+    photographs.find(con, None, {"project_id": site["id"], "alert_id": newest_first[0]})
+    con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
+                " '$.looked_until', ?) WHERE id=?", (f"{ago(1)}T00:00:00+00:00",
+                                                     newest_first[0]))
+    assert photographs.wanted(con, site["id"]) == [*newest_first[1:], newest_first[0]], \
+        "or places that never clear up would keep all others waiting"
+
+
+def test_news_of_the_same_site_does_not_wait_for_all_of_them(records, archive, found):
+    site, event, _ = found
+    con = records.con
+    records.alert(site, ago(10))
+    photographs.queue(con, site["id"])
+    job = db.lease(con)
+    db.enqueue(con, "notify", {}, site["id"])           # comes in meanwhile
+    photographs.find(con, job, json.loads(job["payload_json"]))
+    db.finish(con, job["id"])
+    done = "SELECT COUNT(*) FROM alert WHERE photographs_json NOT NULL"
+    assert con.execute(done).fetchone()[0] == 1
+    news = db.lease(con)
+    assert news["kind"] == "notify"
+    db.finish(con, news["id"])
+    job = db.lease(con)
+    assert job["kind"] == "photographs"
+    photographs.find(con, job, json.loads(job["payload_json"]))
+    assert con.execute(done).fetchone()[0] == 2
+    assert con.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 3
+
+
+def test_only_the_newest_news_of_an_event_needs_them(records, archive, found):
+    site, event, _ = found
+    records.alert(site, ago(12), event=event, reason="confirmed")
+    ids = photographs.wanted(records.con, site["id"])
+    assert len(ids) == 1
+    assert records.con.execute("SELECT sensed_at FROM alert WHERE id=?",
+                               ids).fetchone()[0].startswith(ago(12))
+
+
+# --- asking for them, keeping them, passing them on ----------------------------
+
+def test_an_older_event_gets_them_when_somebody_asks(records, archive, found, client):
+    site, event, alert = found
+    con = records.con
+    con.execute("UPDATE alert SET sensed_at=?", (f"{ago(200)}T17:00:00+00:00",))
+    assert client.get(f"/api/v1/alerts/{alert}").json()["event"]["photographs"] == {
+        "before": None, "after": None, "outlined": None, "looked_at": None, "error": None,
+        "looking": False}
+    for _ in range(2):
+        r = client.post(f"/api/v1/alerts/{alert}/photographs")
+        assert r.status_code == 202 and r.json()["event"]["photographs"]["looking"]
+    assert con.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 1
+    worker._load_handlers()
+    assert worker.run_one(con)
+    p = client.get(f"/api/v1/alerts/{alert}").json()["event"]["photographs"]
+    assert p["before"] and p["after"] and not p["looking"]
+
+
+def test_an_event_found_on_photographs_needs_no_others(records, client):
+    site = records.site()
+    alert = records.alert(site, ago(3))
+    assert client.get(f"/api/v1/alerts/{alert}").json()["event"]["photographs"] is None
+    assert client.post(f"/api/v1/alerts/{alert}/photographs").status_code == 409
+
+
+def test_photographs_are_kept_and_exported(records, archive, found, client):
+    site, event, alert = found
+    con = records.con
+    look(con, site)
+    con.execute("UPDATE artifact SET created_at='2020-01-01T00:00:00+00:00'")
+    artifacts.gc(con, dry_run=False)
+    p = shown(con, event)
+    assert all(artifacts.read(con, p[k]["id"]) for k in ("before", "after", "outlined"))
+    r = client.get(f"/api/v1/projects/{site['uuid']}/export")
+    assert r.status_code == 200, r.text[:300]
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert {f"photographs/{alert}_{k}.png" for k in ("before", "after", "overlay")} <= \
+        {n[n.index("photographs/"):] for n in names if "photographs/" in n}
+
+
+def test_they_wait_for_news_but_not_for_studies_of_the_past(records):
+    con, a, b = records.con, records.site(), records.site(name="Other")
+    for kind, site in (("backtest", a), ("photographs", b), ("run", a), ("notify", b)):
+        db.enqueue(con, kind, {}, site["id"])
+    order = []
+    while job := db.lease(con):
+        order.append(job["kind"])
+        db.finish(con, job["id"])
+    assert order == ["run", "notify", "photographs", "backtest"]

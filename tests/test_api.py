@@ -3,28 +3,12 @@ import json
 import numpy as np
 import pytest
 from affine import Affine
-from fastapi.testclient import TestClient
 
-AOI = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [0.02, 0.0], [0.02, 0.02],
-                                           [0.0, 0.02], [0.0, 0.0]]]}
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SNITCH_DATA_DIR", str(tmp_path))
-    from snitch import config, db
-    config.config.cache_clear()
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
-    from snitch import api, scheduler
-    monkeypatch.setattr(scheduler, "start", lambda: type("S", (), {
-        "add_job": lambda *a, **k: None, "remove_job": lambda *a, **k: None,
-        "get_job": lambda *a, **k: None})())
-    with TestClient(api.app) as c:
-        yield c
+from conftest import AOI
 
 
 def test_health_reports_credential_presence_never_values(client, monkeypatch):
-    monkeypatch.setenv("CDSE_CLIENT_SECRET", "hunter2")
+    monkeypatch.setenv("CDSE_S3_SECRET_KEY", "hunter2")
     r = client.get("/api/v1/health").json()
     assert r["ok"] and "queue" in r and "storage" in r
     assert "hunter2" not in json.dumps(r)
@@ -120,24 +104,25 @@ def test_mask_artifact_has_browser_renderable_overlay(client):
     assert image.content.startswith(b"\x89PNG")
 
 
-def test_acknowledged_diagnostic_leaves_dashboard_feed(client):
+def _wrong(client) -> list[str]:
+    return [g["message"] for g in client.get("/api/v1/diagnostics/summary").json()["items"]]
+
+
+def test_an_acknowledged_or_cleared_problem_is_no_longer_shown(client):
     from snitch import db
     con = db.connect()
-    db.diagnostic(con, "RUN_FAILED", "error", "fixture failure")
+    db.diagnostic(con, "RUN_FAILED", "warning", "fixture failure")
     diag_id = con.execute("SELECT id FROM diagnostic ORDER BY id DESC").fetchone()["id"]
-    con.close()
-    assert any(item.get("id") == diag_id for item in client.get("/api/v1/feed").json()["items"])
-    client.post(f"/api/v1/diagnostics/{diag_id}/acknowledge")
-    assert not any(item.get("id") == diag_id
-                   for item in client.get("/api/v1/feed").json()["items"])
+    assert _wrong(client) == ["fixture failure"]
+    assert client.post(f"/api/v1/diagnostics/{diag_id}/acknowledge").status_code == 200
+    assert _wrong(client) == []
 
-    con = db.connect()
-    db.diagnostic(con, "RUN_FAILED", "error", "resolved fixture")
-    resolved_id = con.execute("SELECT id FROM diagnostic ORDER BY id DESC").fetchone()["id"]
-    con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=?", (db.now(), resolved_id))
+    db.diagnostic(con, "RUN_FAILED", "warning", "resolved fixture")
+    con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=(SELECT MAX(id) FROM"
+                " diagnostic)", (db.now(),))
     con.close()
-    assert not any(item.get("id") == resolved_id
-                   for item in client.get("/api/v1/feed").json()["items"])
+    assert _wrong(client) == []
+    assert client.post("/api/v1/diagnostics/999/acknowledge").status_code == 404
 
 
 def test_gee_toggle_refuses_without_configuration_and_health_reports_quota(client):
@@ -172,26 +157,15 @@ def test_artifact_path_survives_a_moved_data_dir(client, tmp_path):
     assert r.status_code == 200 and r.content == b"\x89PNG-ish"
 
 
-def test_feed_hides_diagnostics_from_deleted_projects_but_keeps_global_ones(client):
+def test_problems_of_a_deleted_site_go_with_it_and_those_of_snitch_stay(client, records):
     from snitch import db
-    con = db.connect()
-    pid = con.execute(
-        "INSERT INTO project(uuid, name, aoi_geojson, aoi_area_km2, analysis_crs,"
-        " recipe_id, recipe_version, params_json, adapter_preference, schedule_cron,"
-        " status, created_at, updated_at) VALUES"
-        " ('gone-uuid','Gone','{}',1,'EPSG:4326','construction_optical','1.0','{}',"
-        " '[]','0 3 * * *','active',datetime('now'),datetime('now'))").lastrowid
-    db.diagnostic(con, "RUN_FAILED", "error", "belongs to a project", project_id=pid)
-    db.diagnostic(con, "RUN_FAILED", "error", "global, no project")
-    con.commit(); con.close()
-
-    codes = [i["message"] for i in client.get("/api/v1/feed").json()["items"]]
-    assert "belongs to a project" in codes and "global, no project" in codes
-
-    client.delete("/api/v1/projects/gone-uuid")
-    codes = [i["message"] for i in client.get("/api/v1/feed").json()["items"]]
-    assert "belongs to a project" not in codes, "deleted project still leaks into the feed"
-    assert "global, no project" in codes, "a project-less diagnostic must survive"
+    site = records.site()
+    db.condition(records.con, "RUN_FAILED", "error", "belongs to a site",
+                 project_id=site["id"])
+    db.condition(records.con, "RUN_FAILED", "error", "belongs to none")
+    assert sorted(_wrong(client)) == ["belongs to a site", "belongs to none"]
+    client.delete(f"/api/v1/projects/{site['uuid']}")
+    assert _wrong(client) == ["belongs to none"]
 
 
 def test_diagnostics_group_and_acknowledge_by_code(client):
@@ -241,6 +215,23 @@ def test_health_reports_a_queue_with_no_worker_draining_it(client):
     assert w["stalled_jobs"] == 1 and w["ok"] is False and "worker" in w["hint"]
 
 
+@pytest.mark.parametrize("fault, free, words", [
+    ("database or disk is full", 0, "disk space is left"),
+    ("database is locked", 10**12, "Try again in a moment"),
+    ("no such table: run", 10**12, "no such table: run")])
+def test_what_keeps_an_answer_from_being_saved_is_said(client, monkeypatch, fault, free, words):
+    """"Internal Server Error" helps nobody who could simply free some space."""
+    import sqlite3
+    from snitch import api, artifacts
+    monkeypatch.setattr(artifacts, "_free", lambda: free)
+
+    def fails(*a, **k):
+        raise sqlite3.OperationalError(fault)
+    monkeypatch.setattr(api.status, "overview", fails)
+    r = client.get("/api/v1/overview")
+    assert r.status_code == 503 and words in r.json()["detail"]
+
+
 def test_a_job_deferred_into_the_future_is_not_called_stalled(client):
     from snitch import db
     con = db.connect()
@@ -252,6 +243,17 @@ def test_a_job_deferred_into_the_future_is_not_called_stalled(client):
         " strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))")
     con.commit(); con.close()
     assert client.get("/api/v1/health").json()["worker"]["ok"] is True
+
+
+def test_a_fault_is_reported_as_one_and_not_as_silence(server, monkeypatch):
+    """The pages take whatever is not JSON for somebody else's answer."""
+    from fastapi.testclient import TestClient
+    from snitch import status
+    monkeypatch.setattr(status, "overview", lambda con: 1 / 0)
+    with TestClient(server, base_url="http://localhost:8000", client=("127.0.0.1", 5),
+                    raise_server_exceptions=False) as c:
+        r = c.get("/api/v1/overview")
+    assert r.status_code == 500 and "fault in Snitch (ZeroDivisionError)" in r.json()["detail"]
 
 
 def test_bulk_triage_marks_many_alerts_in_one_call(client):
@@ -296,7 +298,7 @@ def test_bulk_triage_marks_many_alerts_in_one_call(client):
 
 def test_config_ui_roundtrip(client, monkeypatch, tmp_path):
     """Settings edits go through the API: applied live, secrets never returned,
-    environment overrides refused, file rewritten with a backup."""
+    environment overrides refused, the hand-written file left alone."""
     import yaml
     from snitch import config as cfgmod
     yml = tmp_path / "config.yaml"
@@ -335,21 +337,18 @@ def test_config_ui_roundtrip(client, monkeypatch, tmp_path):
         # A normal edit applies live in this process and lands on disk.
         r = client.put("/api/v1/config", headers=auth,
                        json={"values": {"storage.max_artifact_gb": 20}})
-        assert r.json()["applied"]["storage.max_artifact_gb"] == "live"
+        assert r.json()["applied"] == ["storage.max_artifact_gb"]
         assert cfgmod.get("storage.max_artifact_gb") == 20
-        on_disk = yaml.safe_load(yml.read_text())
-        assert on_disk["storage"]["max_artifact_gb"] == 20
-        assert (tmp_path / "config.yaml.orig").exists(), "hand-edited original kept"
-
-        # A restart-only key is applied but labelled.
-        r = client.put("/api/v1/config", headers=auth,
-                       json={"values": {"storage.data_dir": "./data2"}})
-        assert r.json()["applied"]["storage.data_dir"] == "restart"
+        on_disk = yaml.safe_load((tmp_path / "settings.yaml").read_text())
+        assert on_disk == {"storage": {"max_artifact_gb": 20}}
+        assert yaml.safe_load(yml.read_text())["storage"]["max_artifact_gb"] == 50
 
         # The write-only password can be set; it still never comes back.
         r = client.put("/api/v1/config", headers=auth,
                        json={"values": {"ui.password": "nueva"}})
-        assert r.json()["applied"]["ui.password"] == "live"
+        assert r.json()["applied"] == ["ui.password"]
+        assert client.get("/api/v1/config").status_code == 200, "whoever set it stays in"
+        client.cookies.clear()
         # Even the middleware now enforces the new password.
         assert client.get("/api/v1/config",
                           headers=auth).status_code == 401
@@ -379,7 +378,7 @@ def test_password_gate_loopback_trust_and_session_cookie(client, monkeypatch):
     """No password + loopback trust: open to this machine only. With a password and
     trust_local off: header or cookie required — and the cookie alone must carry
     <img>-style requests that cannot send headers."""
-    from snitch import api as api_mod, config as cfg
+    from snitch import config as cfg
     monkeypatch.setenv("SNITCH_UI__PASSWORD", "sekret")
     monkeypatch.setenv("SNITCH_UI__TRUST_LOCAL", "false")
     cfg.config.cache_clear()
@@ -410,15 +409,3 @@ def test_password_gate_loopback_trust_and_session_cookie(client, monkeypatch):
         cfg.config.cache_clear()
 
 
-def test_project_creation_refuses_areas_past_the_pixel_cap(client, monkeypatch):
-    from snitch import config as cfg
-    monkeypatch.setenv("SNITCH_ADAPTERS__MAX_PIXELS", "1000")
-    cfg.config.cache_clear()
-    try:
-        # the fixture AOI is ~7.6 km² ≈ 76k px at 10 m — far past 1,000 px
-        r = client.post("/api/v1/projects", json={
-            "name": "too big", "aoi_geojson": AOI, "recipe_ids": ["general_change_optical"]})
-        assert r.status_code == 400 and "pixel" in r.json()["detail"].lower()
-    finally:
-        monkeypatch.delenv("SNITCH_ADAPTERS__MAX_PIXELS")
-        cfg.config.cache_clear()

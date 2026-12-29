@@ -1,13 +1,17 @@
 id: vegetation_loss_optical
-version: "1.0"
-display_name: "Vegetation loss or land clearing"
+version: "1.1"
+display_name: "Vegetation loss"
 plain_question: "Has vegetation been cleared or damaged here?"
+how: >-
+  For every 10 m square it learns how green the ground usually is on each day of the year, from
+  about two years of images. On a new image it marks the squares that are much less green than
+  that, compared with how much they normally vary.
 sensor: S2
 detector: harmonic_residual
 resolution_m: 10
-bands: [B03, B04, B08, B11, B12, SCL]
+bands: [B02, B03, B04, B08, B11, B12, SCL]
 indices: [NDVI, NBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: harmonic
@@ -34,6 +38,6 @@ reference:
   url: "https://doi.org/10.1016/j.rse.2014.01.011"
   note: "Threshold is expressed in robust standard deviations of the harmonic model residual, following the CCDC change criterion of repeated exceedance across consecutive observations."
 limitations:
-  - "Cannot distinguish harvest from illegal clearing."
-  - "Requires at least two years of history to model seasonality."
-  - "Under persistent cloud, detection may lag by weeks. Pair with a radar recipe."
+  - "It sees that the green is gone, not why. Harvest, drought, disease, fire and clearing can look alike."
+  - "It learns the seasons from about two years of images. Fields with a different crop every year are hard to judge."
+  - "Weeks of cloud are weeks without an answer. Watch forest with the radar method as well."

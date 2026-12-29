@@ -3,7 +3,7 @@
 Per-process files are deliberate: the api and worker containers share the same
 volume, and two processes rotating one file lose whatever the other still has
 open when the rename happens. Override the name with SNITCH_LOG_NAME."""
-import json, logging, logging.handlers, os, sys
+import getpass, json, logging, logging.handlers, os, sys
 
 from .config import data_dir
 
@@ -39,10 +39,15 @@ def setup(level: str = "INFO") -> logging.Logger:
         return root
     root.setLevel(level)
     d = os.path.join(data_dir(), "logs")
-    os.makedirs(d, exist_ok=True)
-    fh = logging.handlers.RotatingFileHandler(
-        os.path.join(d, f"snitch-{_process_name()}.jsonl"),
-        maxBytes=20_000_000, backupCount=5)
+    try:
+        os.makedirs(d, exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(
+            os.path.join(d, f"snitch-{_process_name()}.jsonl"),
+            maxBytes=20_000_000, backupCount=5)
+    except OSError as e:        # nothing works without it, and this is the first to notice
+        me = getattr(os, "getuid", getpass.getuser)()
+        raise SystemExit(f"Snitch keeps its data in {data_dir()} and cannot write there as "
+                         f"user {me}: {e.strerror}.") from None
     fh.setFormatter(JsonFormatter())
     sh = logging.StreamHandler()
     sh.setFormatter(JsonFormatter())

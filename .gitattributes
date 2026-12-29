@@ -1,0 +1,2 @@
+# Scripts that run inside a container must not get Windows line ends.
+*.sh text eol=lf

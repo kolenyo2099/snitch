@@ -1,200 +1,285 @@
-"""Evidence bundles (spec §15). Self-contained, hashable, third-party readable."""
+"""Evidence bundles (spec §15): everything needed to check a claim without Snitch."""
 from __future__ import annotations
-import hashlib, io, json, os, subprocess, zipfile
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+import time
+import zipfile
 
 from . import artifacts, config, db
-from .recipes import REGISTRY as RECIPES
-from .worker import handler
+from .detectors import REGISTRY as DETECTORS
+from .recipes import PARAMS, REGISTRY as RECIPES
 
-SCHEMA_VERSION = "1.0"
-MAX_SOURCE_COG_BYTES = 200 * 1024 * 1024
+SCHEMA_VERSION = "2.0"
+MAX_RASTER_BYTES = 200 * 1024 * 1024
+
+#: What decides which ground was looked at, when the method in the recipe does not.
+MASK_SOURCES = {
+    "clear_sky": "Clouds, haze and shadows are found by comparing each image with this "
+                 "site's own clear-weather appearance, after Zhu & Woodcock (2014), "
+                 "<https://doi.org/10.1016/j.rse.2014.06.012>, and Hagolle et al. (2010), "
+                 "<https://doi.org/10.1016/j.rse.2010.03.002>.",
+    "scl_shadow": "Sentinel-2's own scene classification (ESA Sen2Cor) marks clouds, "
+                  "shadows and snow.",
+    "cloudscore_plus": "Cloud Score+ (Google), where the image source provides it.",
+    "s2cloudless": "s2cloudless (Sentinel Hub), where the image source provides it.",
+    "snow": "Snow is left out.",
+    "slope": "Steep ground is left out, from the Copernicus elevation model.",
+    "hand": "Ground too high above the nearest stream to flood is left out, from the "
+            "Copernicus elevation model.",
+    "water_permanent": "Permanent water is left out.",
+}
+
+SOURCES = {"calibrated": "chosen by looking at what it would have reported on past images "
+                         "of this site",
+           "manual": "set by hand", "default": "the default of the method"}
 
 
-def _readme_md(scope: str) -> str:
+def _readme(scope: str) -> str:
     return f"""# Snitch evidence bundle
 
-This archive is a self-contained record of {scope}. Start with **method.md** for the
-plain-language claim, method, threshold choice, limitations, and citation.
+A self-contained record of {scope}. Start with **method.md**: what was claimed, how it was
+measured, how the threshold was chosen, and what the method cannot tell.
 
-## File guide
+- `method.md`: the claim and the method, in plain language, with citations.
+- `site.json`, `runs.json`, `alerts.json`, `events.json`: settings and results as recorded.
+  A run with `replaced_by` was scored again later; the newer result is the one that counts.
+- `observations.json`, `sources.json`: the satellite images, with catalogue entries and
+  addresses.
+- `recipes.json`: the full definition of each method.
+- `diagnostics.json`: problems that were noted on the way.
+- `rasters/`: score and visible-ground rasters (GeoTIFF).
+- `chips/`: before, after and outlined pictures of each change, all in the same colours.
+- `photographs/`: for changes that radar found, clear photographs of the place from before
+  and after. They are for the eye; nothing was measured on them. `alerts.json` names the
+  images they come from.
+- `pictures/`: the whole site as each image showed it, clouds included.
+- `manifest.json`: SHA-256 of every file here, to show that nothing was changed since.
 
-- `method.md` — what was measured and how to interpret it.
-- `manifest.json` — SHA-256 hashes for detecting any changed file.
-- `project.json`, `runs.json`, `alerts.json` — recorded settings and results.
-- `observations.json`, `sources.json` — exact source scenes and STAC provenance.
-- `diagnostics.json` — data-quality problems reported during processing.
-- `rasters/` — GeoTIFF score and valid-mask evidence.
-- `chips/` — identically stretched before, after, and overlay previews.
-
-The deterministic explanation is the claim Snitch made. Optional machine-generated
-vision prose is deliberately excluded. Scores retain the units stated in `method.md` and
-must not be interpreted as a universal confidence percentage.
-
-To verify integrity, compute SHA-256 for each file and compare it with `manifest.json`.
+Scores are in the units given in `method.md`. They are not percentages of certainty.
+Descriptions written by a language model, if any, are left out on purpose.
 """
 
 
-def _version() -> dict:
+def _commit() -> str | None:
+    """The code that made this. An image has no repository, so there it is built in."""
     try:
-        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
-                                text=True, cwd=os.path.dirname(
-                                    os.path.dirname(os.path.abspath(__file__)))
-                                ).stdout.strip() or None
-    except Exception:  # noqa: BLE001
-        commit = None
-    return {"snitch_version": "1.0", "git_commit": commit}
+        return os.environ.get("SNITCH_COMMIT") or subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=config.ROOT,
+            timeout=5).stdout.strip() or None
+    except Exception:  # noqa: BLE001 - no git, or no repository
+        return None
 
 
-def _method_md(project, recipe, run, alert=None) -> str:
-    params = json.loads(run["params_json"]) if run else json.loads(project["params_json"])
-    prov = params.get("threshold_provenance", {"source": "default"})
-    lines = [
-        f"# Method — {recipe['display_name']}",
-        "",
-        f"**Question asked:** {recipe['plain_question']}",
-        f"**Recipe:** `{recipe['id']}` version {recipe['version']}",
-        f"**Detector:** `{run['detector_id']}` version {run['detector_version']}"
-        if run else "",
-        f"**Sensor:** {recipe['sensor']} at {recipe.get('resolution_m', '?')} m",
-        f"**Bands used:** {', '.join(recipe['bands'])}",
-        f"**Mask chain:** {', '.join(recipe['mask_chain'])}",
-        "",
-        "## Citation",
-        "",
-        f"> {recipe['reference']['citation']}",
-        "",
-        f"<{recipe['reference']['url']}>",
-        "",
-        recipe["reference"].get("note", ""),
-        "",
-        "## Threshold and how it was chosen",
-        "",
-        f"- Value: **{params.get('threshold')}** ({run['detector_id'] if run else ''})",
-        f"- Source: **{prov.get('source', 'default')}**"
-        + (f" ({prov['default_kind']})" if prov.get("default_kind") else "")
-        + (f" on {prov['at']}" if prov.get("at") else ""),
-        f"- Calibration artifact: {prov.get('backtest_artifact_id') or 'none'}",
-        f"- Minimum mapping unit: {params.get('min_mapping_unit_m2')} m²",
-        f"- Consecutive confirmations required: "
-        f"{params.get('consecutive_confirmations', 1)}",
-        "",
-        "## Stated limitations of this method",
-        "",
-    ] + [f"- {l}" for l in recipe["limitations"]]
-    if alert:
-        lines += ["", "## What was claimed", "", alert["explanation_text"], "",
-                  f"Caveats recorded: {', '.join(json.loads(alert['caveats_json'])) or 'none'}"]
-    lines += ["", "## Reproducing this result", "",
-              "Every parameter above is recorded in `run.json`. The source scenes are "
-              "listed in `observations.json` with their STAC items and source URIs. "
-              "Re-running the named detector version with those parameters over those "
-              "scenes reproduces `score.tif` exactly.", ""]
-    return "\n".join(l for l in lines if l is not None)
+def _value(key: str, value) -> str:
+    unit = PARAMS[key].unit if key in PARAMS else ""
+    text = f"{value:,}" if isinstance(value, int) and not isinstance(value, bool) else str(value)
+    return f"{text} {unit}".strip()
+
+
+def _method(recipe: dict, params: dict, detector: str) -> list[str]:
+    spec = DETECTORS[recipe["detector"]].spec
+    prov = params.get("threshold_provenance") or {"source": "default"}
+    source = SOURCES.get(prov.get("source"), prov.get("source"))
+    kind = prov.get("default_kind") or (recipe.get("default_provenance", {}).get("threshold")
+                                        if prov.get("source") == "default" else None)
+    return [
+        f"## {recipe['display_name']}", "",
+        f"**Question asked:** {recipe['plain_question']}", "", recipe["how"], "",
+        f"- Recipe `{recipe['id']}`, version {recipe['version']}; detector {detector}",
+        f"- Sensor {recipe['sensor']} at {recipe.get('resolution_m', '?')} m, bands "
+        f"{', '.join(recipe['bands'])}",
+        f"- Scores are in: {spec.score_units}"
+        + (" (lower means more change)" if spec.score_polarity.startswith("lower") else ""),
+        "", "### Citation", "", f"> {recipe['reference']['citation']}", "",
+        f"<{recipe['reference']['url']}>", "", recipe["reference"].get("note", ""), "",
+        "### Ground that was left out", "",
+        *[f"- {MASK_SOURCES.get(m, m)}" for m in recipe["mask_chain"]], "",
+        "### Threshold and how it was chosen", "",
+        f"- Threshold: **{params.get('threshold')}**, {source}"
+        + (f" ({kind})" if kind else "") + (f", on {prov['at'][:10]}" if prov.get("at") else ""),
+        f"- {spec.threshold_semantics}", "",
+        "### All settings", "",
+        *[f"- {PARAMS[k].label} (`{k}`): {_value(k, params.get(k, v))}"
+          for k, v in recipe["defaults"].items() if k in PARAMS], "",
+        "### Stated limitations of this method", "",
+        *[f"- {x}" for x in recipe["limitations"]], ""]
+
+
+def _method_md(site, parts: list[tuple[dict, dict, str]], alert=None) -> str:
+    lines = [f"# {site['name']}: what was measured, and how", ""]
+    if alert is not None:
+        caveats = ", ".join(json.loads(alert["caveats_json"])) or "none"
+        lines += ["## What was claimed", "", alert["explanation_text"], "",
+                  f"- Image taken: {alert['sensed_at']}",
+                  f"- {alert['confidence'].capitalize()}, {alert['severity']} severity"
+                  + (f" ({alert['severity_basis']})" if alert["severity_basis"] else ""),
+                  f"- Caveats recorded: {caveats}", ""]
+    for recipe, params, detector in parts:
+        lines += _method(recipe, params, detector)
+    lines += ["## Reproducing this", "",
+              "`runs.json` holds the settings each date was scored with, and the ids of the "
+              "images that defined what is normal (`reference_observation_ids`). "
+              "`sources.json` holds the catalogue entry and address of every one of them. The "
+              "same version of the detector with the same settings on the same images gives "
+              "the same `rasters/<run>_score.tif`.", ""]
+    return "\n".join(lines)
+
+
+def _rows(con, sql: str, ids) -> list[dict]:
+    """Rows by id, however many ids there are."""
+    ids, out = sorted(ids), []
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        out += [dict(r) for r in con.execute(sql % ",".join("?" * len(part)), part)]
+    return out
+
+
+def _collect(con, project_uuid, run_uuid, alert_uuid) -> tuple:
+    alert = run = None
+    if alert_uuid:
+        alert = con.execute("SELECT * FROM alert WHERE uuid=?", (alert_uuid,)).fetchone()
+        run = alert and con.execute("SELECT * FROM run WHERE id=?",
+                                    (alert["run_id"],)).fetchone()
+    elif run_uuid:
+        run = con.execute("SELECT * FROM run WHERE uuid=?", (run_uuid,)).fetchone()
+    site = con.execute("SELECT * FROM project WHERE id=?" if run else
+                       "SELECT * FROM project WHERE uuid=?",
+                       (run["project_id"] if run else project_uuid,)).fetchone()
+    if site is None:
+        raise KeyError("nothing to export under that id")
+    pid = site["id"]
+    runs = [dict(run)] if run else [dict(r) for r in con.execute(
+        "SELECT * FROM run WHERE project_id=? ORDER BY COALESCE(sensed_at, started_at), id",
+        (pid,))]
+    for r in runs:
+        newer = con.execute("SELECT uuid FROM run WHERE methodology_id=? AND scene_id=? AND"
+                            " id>? AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
+                            (r["methodology_id"], r["scene_id"], r["id"])).fetchone()
+        r["replaced_by"] = newer["uuid"] if newer else None
+    alerts = [dict(a) for a in con.execute(
+        "SELECT * FROM alert WHERE " + ("id=?" if alert else "run_id=?" if run else
+                                        "project_id=?") + " ORDER BY sensed_at, id",
+        (alert["id"] if alert else run["id"] if run else pid,))]
+    return site, alert, run, runs, alerts
 
 
 def build(con, *, project_uuid: str | None = None, run_uuid: str | None = None,
           alert_uuid: str | None = None) -> str:
-    alert = run = None
-    if alert_uuid:
-        alert = con.execute("SELECT * FROM alert WHERE uuid=?", (alert_uuid,)).fetchone()
-        run = con.execute("SELECT * FROM run WHERE id=?", (alert["run_id"],)).fetchone()
-    elif run_uuid:
-        run = con.execute("SELECT * FROM run WHERE uuid=?", (run_uuid,)).fetchone()
-    pid = (alert or run)["project_id"] if (alert or run) else con.execute(
-        "SELECT id FROM project WHERE uuid=?", (project_uuid,)).fetchone()["id"]
-    project = con.execute("SELECT * FROM project WHERE id=?", (pid,)).fetchone()
-    # An export is always of one methodology's work: a specific alert or run names it,
-    # and a whole-project export takes the first unless one is asked for.
-    mid = (alert or run)["methodology_id"] if (alert or run) else None
-    meth = db.methodology(con, pid, mid)
-    recipe = RECIPES[meth["recipe_id"]]
-
-    runs = [run] if run else list(con.execute(
-        "SELECT * FROM run WHERE project_id=? ORDER BY started_at", (pid,)))
-    alerts = [alert] if alert else list(con.execute(
-        "SELECT * FROM alert WHERE project_id=? ORDER BY sensed_at", (pid,)))
-    obs_ids = {r["target_observation_id"] for r in runs if r["target_observation_id"]}
+    """Write a bundle and return its path. The caller owns the file."""
+    site, alert, run, runs, alerts = _collect(con, project_uuid, run_uuid, alert_uuid)
+    events = _rows(con, "SELECT * FROM incident WHERE id IN (%s)",
+                   {a["incident_id"] for a in alerts if a["incident_id"]})
+    for e in events:
+        e["sightings"] = [dict(s) for s in con.execute(
+            "SELECT run.uuid run, run.sensed_at, s.state, s.area_m2, s.score FROM sighting s"
+            " JOIN run ON run.id=s.run_id WHERE s.incident_id=? ORDER BY run.sensed_at",
+            (e["id"],))]
+    seen = {r["target_observation_id"] for r in runs if r["target_observation_id"]}
     for r in runs:
-        obs_ids |= set(json.loads(r["reference_observation_ids"] or "[]"))
-    observations = [dict(o) for o in con.execute(
-        "SELECT * FROM observation WHERE id IN (%s)"
-        % ",".join("?" * len(obs_ids or {0})), tuple(obs_ids or {0}))]
+        seen |= set(json.loads(r["reference_observation_ids"] or "[]"))
+    observations = _rows(con, "SELECT * FROM observation WHERE id IN (%s)", seen)
     diagnostics = [dict(d) for d in con.execute(
-        "SELECT * FROM diagnostic WHERE project_id=? ORDER BY occurred_at", (pid,))]
+        "SELECT * FROM diagnostic WHERE project_id=? ORDER BY occurred_at", (site["id"],))]
+    parts = []
+    for m in ([db.methodology(con, site["id"], run["methodology_id"])] if run else
+              [m for m in db.ensure_methodologies(con, site["id"])
+               if m["recipe_id"] in RECIPES]):
+        # A date is described with the settings it was scored with, the site with today's.
+        parts.append((RECIPES[m["recipe_id"]],
+                      json.loads(run["params_json"] if run else m["params_json"]),
+                      f"`{run['detector_id']}` version {run['detector_version']}" if run else
+                      "`{0.id}` version {0.version}".format(
+                          DETECTORS[RECIPES[m["recipe_id"]]["detector"]].spec)))
+    scope = (f"alert {alert_uuid}" if alert_uuid else f"the image scored in run {run_uuid}"
+             if run_uuid else f"the site \"{site['name']}\"")
 
-    # Small text entries are written straight into the archive; rasters and chips
-    # stream from the artifact store a megabyte at a time, so a project with a
-    # hundred score rasters never holds more than one chunk per file in memory.
-    out_dir = os.path.join(config.data_dir(), "projects", str(project["id"]), "exports")
-    os.makedirs(out_dir, exist_ok=True)
-    stem = alert_uuid or run_uuid or project["uuid"]
-    path = os.path.join(out_dir, f"snitch_{stem}.zip")
-    manifest_files: dict[str, dict] = {}
-    skipped: list[dict] = []
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-
-        def add(name: str, blob: bytes):
-            z.writestr(name, blob)
-            manifest_files[name] = {"sha256": hashlib.sha256(blob).hexdigest(),
-                                    "bytes": len(blob)}
-
-        add("project.json", json.dumps(dict(project), indent=2).encode())
-        add("runs.json", json.dumps([dict(r) for r in runs], indent=2).encode())
-        add("alerts.json", json.dumps([dict(a) for a in alerts], indent=2).encode())
-        add("observations.json", json.dumps(observations, indent=2).encode())
-        add("diagnostics.json", json.dumps(diagnostics, indent=2).encode())
-        add("recipe.yaml", json.dumps(recipe, indent=2).encode())
-        add("method.md", _method_md(project, recipe, runs[-1] if runs else None,
-                                    alert).encode())
-        add("README.md", _readme_md(
-            f"alert {alert_uuid}" if alert_uuid else
-            f"run {run_uuid}" if run_uuid else f"project {project['uuid']}").encode())
-        # source references: STAC items plus exact source URIs (§15)
-        add("sources.json", json.dumps(
-            [{"scene_id": o["scene_id"], "source_uri": o["source_uri"],
-              "adapter": o["adapter"], "stac_item": json.loads(o["stac_item_json"]),
-              "note": "Pixels are read as HTTP range requests from the asset hrefs in the "
-                      "STAC item; whole scenes are never downloaded."}
-             for o in observations], indent=2).encode())
-
-        def add_file(name: str, artifact_id: int):
-            src = artifacts.local_path(con, artifact_id)
-            if not src or not os.path.exists(src):
-                return
-            size = os.path.getsize(src)
-            if size > MAX_SOURCE_COG_BYTES:
-                skipped.append({"name": name, "artifact_id": artifact_id,
-                                "bytes": size})
-                return
-            h = hashlib.sha256()
-            with z.open(name, "w") as dst, open(src, "rb") as f:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
-                    h.update(chunk)
-                    dst.write(chunk)
-            manifest_files[name] = {"sha256": h.hexdigest(), "bytes": size}
-
-        for r in runs:
-            for col, name in [("score_raster_id", "score"), ("mask_raster_id", "mask")]:
-                if r[col]:
-                    add_file(f"rasters/{r['uuid']}_{name}.tif", r[col])
-        for a in alerts:
-            for col, name in [("before_chip_id", "before"), ("after_chip_id", "after"),
-                              ("overlay_chip_id", "overlay")]:
-                if a[col]:
-                    add_file(f"chips/{a['uuid']}_{name}.png", a[col])
-        # §12.2: the VLM explanation is not exported by default.
-
-        manifest = {"schema_version": SCHEMA_VERSION, "exported_at": db.now(),
-                    **_version(),
-                    "scope": {"project": project["uuid"], "run": run_uuid,
-                              "alert": alert_uuid},
-                    "files": {n: manifest_files[n] for n in sorted(manifest_files)},
-                    "skipped_oversize": skipped,
-                    "readme": "This bundle is self-contained. Start with method.md."}
-        add("manifest.json", json.dumps(manifest, indent=2).encode())
+    folder = os.path.join(config.data_dir(), "exports")
+    os.makedirs(folder, exist_ok=True)
+    for name in os.listdir(folder):     # left behind when the process was killed
+        old = os.path.join(folder, name)
+        if name.startswith(".bundle_") and time.time() - os.path.getmtime(old) > 86400:
+            os.remove(old)
+    # Under a name of its own: two people may ask at once, and one may give up halfway.
+    fd, path = tempfile.mkstemp(dir=folder, prefix=".bundle_", suffix=".zip")
+    os.close(fd)
+    try:
+        _write(con, path, scope, site, alert, runs, alerts, events, observations,
+               diagnostics, parts, whole_site=run is None)
+    except BaseException:
+        os.remove(path)
+        raise
     return path
 
 
-@handler("export")
-def _export_job(con, job, payload):
-    return {"path": build(con, **payload)}
+def _write(con, path, scope, site, alert, runs, alerts, events, observations, diagnostics,
+           parts, whole_site: bool) -> None:
+    files: dict[str, dict] = {}
+    left_out: list[dict] = []
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+
+        def add(name: str, content) -> None:
+            blob = (content if isinstance(content, str) else
+                    json.dumps(content, indent=2, ensure_ascii=False)).encode()
+            z.writestr(name, blob)
+            files[name] = {"sha256": hashlib.sha256(blob).hexdigest(), "bytes": len(blob)}
+
+        def add_file(name: str, artifact_id: int) -> None:
+            """A megabyte at a time: a site can have hundreds of rasters."""
+            src = artifacts.local_path(con, artifact_id)
+            size = os.path.getsize(src) if src and os.path.exists(src) else None
+            if size is None or size > MAX_RASTER_BYTES:
+                left_out.append({"name": name, "artifact_id": artifact_id, "bytes": size,
+                                 "why": "no longer stored" if size is None else "too large"})
+                return
+            h = hashlib.sha256()
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            with z.open(info, "w", force_zip64=True) as dst, open(src, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+                    dst.write(chunk)
+            files[name] = {"sha256": h.hexdigest(), "bytes": size}
+
+        add("README.md", _readme(scope))
+        add("method.md", _method_md(site, parts, alert))
+        add("site.json", dict(site))
+        add("runs.json", runs)
+        add("alerts.json", alerts)
+        add("events.json", events)
+        add("observations.json", observations)
+        add("diagnostics.json", diagnostics)
+        add("recipes.json", [r for r, _, _ in parts])
+        add("sources.json", [
+            {"scene_id": o["scene_id"], "source_uri": o["source_uri"],
+             "adapter": o["adapter"], "stac_item": json.loads(o["stac_item_json"]),
+             "note": "Pixels are read as HTTP range requests from the asset hrefs in the "
+                     "STAC item; whole scenes are never downloaded."} for o in observations])
+        raised = {a["run_id"] for a in alerts}
+        for r in runs:
+            if whole_site and r["id"] not in raised:
+                continue                # each date can be exported from its own page
+            for column, name in (("score_raster_id", "score"), ("mask_raster_id", "mask")):
+                if r[column]:
+                    add_file(f"rasters/{r['uuid']}_{name}.tif", r[column])
+        for o in observations:
+            if o["picture_json"]:
+                add_file(f"pictures/{o['sensed_at'][:10]}_{o['scene_id']}.webp",
+                         json.loads(o["picture_json"])["artifact_id"])
+        for a in alerts:
+            for column, name in (("before_chip_id", "before"), ("after_chip_id", "after"),
+                                 ("overlay_chip_id", "overlay")):
+                if a[column]:
+                    add_file(f"chips/{a['uuid']}_{name}.png", a[column])
+            found = json.loads(a["photographs_json"] or "{}")
+            for name in ("before", "after", "overlay"):
+                if found.get(name):
+                    add_file(f"photographs/{a['uuid']}_{name}.png",
+                             found[name]["artifact_id"])
+        add("manifest.json", {
+            "schema_version": SCHEMA_VERSION, "exported_at": db.now(),
+            "git_commit": _commit(), "scope": scope, "site": site["uuid"], "files": dict(sorted(files.items())),
+            "left_out": left_out,
+            "rasters": "Dates that raised an alert. Every other date can be exported on its "
+                       "own." if whole_site else "All of this date."})

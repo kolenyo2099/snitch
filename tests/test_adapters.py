@@ -1,11 +1,13 @@
 """P1 adapter contract: windowed mixed-resolution COGs become one xarray grid."""
-from datetime import datetime, timezone
 
+import httpx
 import numpy as np
+import pytest
 import rasterio
 import xarray as xr
 from affine import Affine
 
+from snitch import adapters
 from snitch.adapters import SceneRef, StacAdapter, as_array_dict
 
 
@@ -73,3 +75,22 @@ def test_buffer_expands_the_window_and_multiple_scenes_stack_in_time(tmp_path):
                            target_crs="EPSG:32631")
     assert stacked.sizes["time"] == 2
     assert str(stacked.time.values[0])[:10] == "2025-06-01"
+
+
+@pytest.mark.parametrize("answer, said", [
+    (httpx.ConnectError("[Errno 111] Connection refused"), "no connection"),
+    (httpx.ReadTimeout("timed out"), "no answer in time"),
+    (503, "answered 503 Service Unavailable")])
+def test_a_source_that_fails_is_named_with_what_became_of_the_request(monkeypatch, answer, said):
+    """This sentence ends up in front of whoever has to find out why nothing comes in."""
+    def handle(request):
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer)
+    real = httpx.Client
+    monkeypatch.setattr(adapters.httpx, "Client", lambda **kw: real(
+        transport=httpx.MockTransport(handle), **kw))
+    monkeypatch.setattr(adapters.cdse, "configured", lambda: False)
+    with pytest.raises(RuntimeError) as failed:
+        adapters.first_healthy(["earthsearch"], "S2")
+    assert str(failed.value) == f"Earth Search: {said}"

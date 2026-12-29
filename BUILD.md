@@ -1,1542 +1,808 @@
-# Snitch — Build Specification & Progress Tracker
+# Snitch: specification
 
-**Spec version 1.0** · This document is the single source of truth. It preserves the
-complete original build specification and adds phased delivery plus per-item progress
-tracking. Nothing from the original brief has been removed.
+What Snitch does, how it does it, and why it is done that way. If this document and the code
+disagree, one of them has a bug.
 
-## How to read this document
+Section numbers are referred to from the code (`spec §10`), so they stay as they are. The
+original brief, with its delivery plan and the list of what was built when, is in the git
+history: `git show 042e1f0:BUILD.md`.
 
-- **Part I** — Progress dashboard and phase roadmap. Check here for "what's done".
-- **Part II** — The complete specification, sections 1–19, with a `[ ]` checkbox on
-  every independently verifiable requirement and a `→ Pn` tag naming its phase.
-
-### Status legend
-
-| Mark | Meaning |
+| | |
 |---|---|
-| `[x]` | Built and exercised by a test or a manual end-to-end run |
-| `[~]` | Partially built — a `ponytail:` comment or a note names the remaining gap |
-| `[ ]` | Not started |
-| `→ Pn` | Delivered in phase *n* |
-| `OPEN` | Deliberately unresolved; needs a decision from the user before building |
+| 1 [Purpose and principles](#1-purpose-and-principles) | 11 [Compute backends](#11-compute-backends) |
+| 2 [What it is not](#2-what-it-is-not) | 12 [Explanations](#12-explanations) |
+| 3 [Architecture](#3-architecture) | 13 [Screens and messages](#13-screens-and-messages) |
+| 4 [Image sources](#4-image-sources) | 14 [API](#14-api) |
+| 5 [Domain model](#5-domain-model) | 15 [Evidence bundles](#15-evidence-bundles) |
+| 6 [From a new image to a message](#6-from-a-new-image-to-a-message) | 16 [Configuration](#16-configuration) |
+| 7 [The detector contract](#7-the-detector-contract) | 17 [Who watches the monitor](#17-who-watches-the-monitor) |
+| 8 [The methods](#8-the-methods) | 18 [Tests](#18-tests) |
+| 9 [Knowing whether anything could be seen](#9-knowing-whether-anything-could-be-seen) | 19 [Rules for changing it](#19-rules-for-changing-it) |
+| 10 [Alerting](#10-alerting) | 20 [Open](#20-open) |
 
 ---
 
-# PART I — DELIVERY PLAN
+## 1. Purpose and principles
 
-## Progress dashboard
+Somebody draws an area on a map and says what kind of change they care about. From then on
+Snitch looks at every new Sentinel-1 or Sentinel-2 image of that area. It tells them **once, at
+the right moment,** that the ground has changed, and it tells them when a change **could have
+gone unnoticed**. Everything else serves these two.
 
-Last updated: 2026-08-27 · 91 tests passing, 4 network-gated skips (`.venv/bin/python -m pytest tests -q`)
+When a decision is not obvious, settle it with this list.
 
-| Phase | Name | Status | Demo criterion |
-|---|---|---|---|
-| P0 | Foundations: schema, job queue, config, logging | 🟢 complete | A job is enqueued, leased, executed, completed; `/health` responds |
-| P1 | Ingest: STAC adapters, windowed loading, artifact store | 🟡 in progress | Pull a clipped, reprojected S2 stack for a drawn AOI |
-| P2 | Masks, gates, diagnostics, three-state timeline | 🟢 complete | The app is loud about a cloudy month |
-| P3 | First detector end to end (R1) | 🟢 complete | A rendered alert with a deterministic explanation |
-| P4 | Frontend core: dashboard, project detail, map, timeline | 🟢 complete | Click through an alert from the feed to its run |
-| P5 | Wizard and calibration | 🟢 complete | Drag a threshold, see real historical alerts update live |
-| P6 | Alerting rules: hysteresis, confirmation, incidents, notifications | 🟢 complete | A flapping score produces one incident, not forty alerts |
-| P7 | Radar path: S1 loading, orbit constraints, preprocessing, R4 + R7 | 🟢 complete | A flood map and a Wishart change map from the same AOI |
-| P8 | Remaining recipes: R2, R3, R5, R6, R8 | 🟡 in progress | All eight recipes selectable in the wizard |
-| P9 | Export and provenance | 🟢 complete | A stranger understands an exported bundle |
-| P10 | GEE backend | 🟢 complete | Baseline fitting on GEE, quota-tracked, results stored locally |
+1. **Honest before helpful.** A wrong alert is worse than none, and a silent failure is worse
+   than a loud one. "Nothing changed", "we could not see" and "we could not run" are three
+   different answers and never look the same.
+2. **Every number is traceable.** An alert names the images, dates, method version, settings and
+   masks behind it, and can be exported as a bundle that stands on its own.
+3. **History is append-only.** Results are never overwritten or deleted. Scoring an image again
+   writes a new result that points to the one it replaces.
+4. **Methods are citable.** Every method carries a reference that resolves, shown in the
+   interface. Defaults that Snitch made up say so.
+5. **The expert knobs exist and are closed by default.** Someone who knows nothing about remote
+   sensing gets a working monitor in two minutes; someone who does can reach every setting.
+6. **Local first.** Everything runs on one computer against public archives. Google Earth Engine
+   is an optional helper, and what it computes is stored locally.
+7. **A change is a place.** People care that something happened *there*, not that a raster crossed
+   a threshold on a Tuesday. One change is one event, however many images show it.
+8. **Silence has to mean something.** A monitor that has gone blind looks like a quiet site. So
+   Snitch says when it cannot see, and says regularly that it still can.
 
-Legend: ⚪ not started · 🟡 in progress · 🟢 complete
+## 2. What it is not
 
-## Phase detail
-
-Each phase is independently demonstrable. Do not proceed until the previous one works
-end to end (spec §17).
-
-### P0 — Foundations
-Schema and migrations, the SQLite job queue with atomic leasing, the worker loop, the
-scheduler, `config.yaml` loading, structured JSON logging, the health endpoint, Docker
-Compose. **Proves:** a job can be enqueued, leased, executed, and completed.
-
-### P1 — Ingest
-The `cdse` and `earthsearch` adapters behind one `SourceAdapter` protocol, windowed COG
-reads, adapter fallback with provenance recording, the content-addressed artifact store.
-**Proves:** a clipped, reprojected Sentinel-2 stack for a drawn AOI.
-
-### P2 — Masks and gates
-The mask chain, `valid_fraction`, the full diagnostic taxonomy, the three-state timeline.
-**Proves:** the app is loud about a cloudy month rather than silently producing nothing.
-
-Cloud Score+ and s2cloudless now run when their published STAC assets are present, with
-Cloud Score+ preferred, probability and solar-geometry shadow projection as fallback,
-and SCL as the final local fallback. Missing declared masks remain explicit diagnostics.
-Every stored diagnostic carries stable severity/recovery metadata and the UI renders the
-suggested remedy. The local P2 path is complete, and the GEE quota diagnostics
-are raised by the optional P10 backend's pre-flight budget check.
-
-### P3 — First detector end to end
-R1 `harmonic_residual`, baseline fitting and persistence, scoring, thresholding,
-morphology, run persistence, the deterministic explanation, chip rendering, one alert.
-**Proves:** the whole spine.
-
-### P4 — Frontend core
-Dashboard with health strip and unified feed, project list, project detail with the four
-tabs, MapLibre map, TiTiler overlays, timeline, alert cards, run detail.
-
-### P5 — Wizard and calibration
-Four-step creation wizard, the backtest job, score histogram, draggable threshold with
-live historical alerts and the alert-frequency counter. **Highest-value UI work.**
-
-### P6 — Alerting rules
-MMU filtering, hysteresis, provisional/confirmed confirmation, incident grouping and
-closure, cooldowns, severity from the project's own distribution, notification channels.
-
-### P7 — Radar path — 🟢 complete
-Sentinel-1 RTC loading via Planetary Computer, the relative-orbit constraint enforced on
-every admission path, GLO-30 slope masking, then R4 `s1_ratio_flood` and R7
-`wishart_omnibus`. The GRD preprocessing chain was made unnecessary by using an RTC
-collection, which is what §4.3 rule 1 asks for; the §4.3 checkboxes record why each GRD
-step is deliberately absent rather than pending. Verified live against orbit 10
-descending over the Rio Negro: 17 scenes on a single orbit, both detectors producing
-maps from the same AOI.
-
-### P8 — Remaining recipes
-R2 `radd_probabilistic`, R3 `dnbr`, R5 `mndwi_extent`, R6 `builtup_dual`,
-R8 `irmad_cva`.
-
-All five local detector IDs and recipe files exist, are registered, and are covered by
-synthetic detection/non-detection tests, so all eight recipes are selectable in the
-wizard. R2 now carries its posterior forward through immutable score artifacts, R3 and
-R8 use monthly reference planes with loud fallbacks/overrides, and R6 pairs each optical
-run with the nearest same-orbit RTC scene on the optical grid. R6 reuses the tested R7
-Wishart statistic, gates it to Loewner-order increases, and expresses its significance as
-the configured radar z-evidence. All five P8 recipes now have complete local paths; the
-phase stays open only for the cached real-event golden fixtures assigned to P8 in §18.
-
-### P9 — Export and provenance
-Evidence bundles for alerts, runs, and projects; auto-generated `method.md`; manifest
-hashing.
-
-### P10 — GEE backend — 🟢 complete
-Optional adapter, service-account config, EECU quota tracking and pre-flight estimation,
-batch exports, the `xee` bridge, local persistence of everything computed remotely.
-
-The backend presents the same `search`/`load` surface as the STAC adapters and returns
-the same xarray objects, so no detector, mask, or pipeline stage branches on it. It is
-reachable only from the baseline and backtest handlers; forward monitoring is always
-local. `ee` and `xee` are imported lazily and are not in `requirements.txt`, so an
-install without them — or with the credentials deleted — is fully functional.
-
-## Open questions
-
-All three were decided with the user on 2026-08-22. Kept here with their answers so
-the reasoning is not lost.
-
-- [x] **Should backtests be capped by AOI size?** → **Soft cap, never a refusal.**
-  `POST /projects/{uuid}/backtest` warns above 500 km² with a runtime estimate, records
-  a `SLOW_BACKTEST` diagnostic, and runs anyway. A large AOI is slow, not wrong, and
-  refusing it would be the app deciding what the user may look at.
-- [x] **Should the S1 orbit choice allow multi-orbit projects with per-orbit baselines?**
-  → **No. One relative orbit per project.** The wizard forces the choice and explains
-  why; two orbits means two projects. Per-orbit baselines would double the baseline
-  bookkeeping and make incident grouping ambiguous for a case that splitting solves.
-- [x] **Should incidents support manual merge and split?** → **Not in v1.** Automatic
-  grouping only. Hand-edited incidents need an editor, endpoints, and an audit record
-  so exports stay honest about who merged what.
-
-### Decided during P7
-
-- [x] **Where does Sentinel-1 come from?** → **Planetary Computer `sentinel-1-rtc`.**
-  Earth Search's `sentinel-1-grd` was the first choice, but its assets are raw SAFE
-  measurement TIFFs on a **requester-pays** bucket (`storage:requester_pays: true`),
-  which needs AWS credentials and is not terrain-corrected. Planetary Computer serves
-  terrain-corrected gamma0 COGs in UTM, signed with an anonymously issued SAS token —
-  no account, no credential in `config.yaml`. This is spec §4.3 rule 1, and taking it
-  removes the entire in-app GRD calibration chain rather than approximating it.
-
-## Repository map
-
-```
-BUILD.md                  this document
-config.yaml               single config file, env-overridable
-docker-compose.yml        api + worker + tiler
-recipes/*.yaml            the recipe catalogue, one file per recipe
-snitch/
-  db.py                   schema, connection, job queue, diagnostics
-  config.py               config.yaml loader with SNITCH_SECTION__KEY env overrides
-  log.py                  structured JSON logging with rotation
-  geo.py                  AOI helpers: cleaning, area, analysis CRS, cron suggestion
-  adapters.py             STAC source adapters
-  gee.py                  optional Google Earth Engine backend (P10)
-  masks.py                mask chain
-  dem.py                  GLO-30 elevation and slope on the analysis grid
-  baseline.py             baseline serialisation: multi-band COG + JSON sidecar
-  detectors.py            detector contract + implementations
-  recipes.py              recipe registry loader
-  pipeline.py             the 12-stage run pipeline
-  alerting.py             alerting rules, incidents, severity
-  explain.py              deterministic explanation templates
-  chips.py                before/after/overlay rendering
-  artifacts.py            content-addressed store
-  export.py               evidence bundles
-  api.py                  FastAPI app
-  worker.py               job runner
-  scheduler.py            APScheduler wiring
-  notify.py               notification channels
-  vlm.py                  optional vision-language explanation layer
-  constellation.py        constellation-events lookup
-  constellation_events.json
-frontend/                 React 18 + TypeScript + Vite
-tests/                    unit, golden fixture, and property tests
-```
+- No user accounts or roles. One optional shared password.
+- No commercial or very-high-resolution imagery, and no InSAR coherence.
+- No app for phones. The web page works on them.
+- It never says who did something, or why. It reports what changed.
 
 ---
 
-# PART II — THE SPECIFICATION
-
-A self-hosted satellite change monitoring application. The user draws an area on a map,
-chooses what kind of change they care about, and Snitch watches that area for as
-long as they want it watched, raising explained alerts on a dashboard whenever new
-Sentinel-1 or Sentinel-2 imagery shows a change that crosses their threshold.
-
-This document is the complete build brief. Anything it does not specify is a deliberate
-implementation choice left to the builder, except where marked OPEN.
-
-## 1. Design principles
-
-These are load-bearing. When a design decision is ambiguous, resolve it against this
-list.
-
-1. **Honest before helpful.** A wrong alert is worse than no alert, and a silent failure
-   is worse than a loud one. The app must always be able to distinguish "nothing
-   changed" from "we could not see" from "we could not run." These three states are
-   visually and semantically distinct everywhere in the UI.
-2. **Every number is traceable.** Every alert carries the exact scenes, dates, detector
-   version, parameter values, and masks that produced it. Any alert can be exported as a
-   self-contained evidence bundle.
-3. **Append-only history.** Runs and alerts are never overwritten or deleted by the
-   system. Re-analysis creates new records that reference the old ones. History is
-   retrievable without ever recomputing.
-4. **Methods are citable.** Every detector and every recipe carries a literature
-   reference with a resolvable link, surfaced in the UI. A user must be able to answer
-   "why this threshold" with a source.
-5. **The expert knobs exist but are closed by default.** A user who knows nothing about
-   remote sensing must be able to create a working monitor in under two minutes. A user
-   who knows a lot must be able to reach every parameter.
-6. **Local-first, cloud-optional.** The default deployment runs entirely on the user's
-   machine against public STAC endpoints. Google Earth Engine is an optional
-   accelerator, never a requirement, and everything it computes is pulled down and
-   stored locally.
-
-## 2. Non-goals for v1
-
-- Multi-user accounts, roles, or authentication beyond a single optional shared password.
-- Commercial or very-high-resolution imagery (Planet, Maxar, Airbus).
-- InSAR coherence as a detector. SLC pair processing does not belong inside a monitoring
-  loop.
-- Mobile-native clients. The web UI should be responsive but is designed for desktop.
-- Automated attribution of cause. Snitch reports what changed, never who did it or
-  why.
-
----
-
-## 3. System architecture
+## 3. Architecture
 
 ### 3.1 Processes
 
-A single Docker Compose stack with three services:
-
-| Service | Contents | Notes |
+| Process | What it does | How many |
 |---|---|---|
-| `api` | FastAPI app, serves REST API and the built frontend as static files | Also hosts the embedded scheduler |
-| `worker` | Job runner, 1 to N replicas, default 1 | Polls the SQLite job table |
-| `tiler` | TiTiler instance serving COGs from the artifact store | Read-only mount of the artifact directory |
+| `api` (`uvicorn snitch.api:app`) | REST API and the web page | exactly one |
+| `worker` (`python -m snitch.worker`) | reads images, scores them, sends messages | one or more |
 
-- [x] `api` service — FastAPI, REST API, static frontend → P0/P4
-- [x] `worker` service — job runner, N replicas → P0
-- [x] `tiler` service — TiTiler over the artifact directory → P4
-- [x] Docker Compose stack wiring all three → P0
+Both queue the checks that are due and keep an eye on each other (§17). The worker watches the
+sites and sends alerts even while the server is down.
 
-Do not introduce Celery, Redis, RabbitMQ, or Postgres in v1. The job queue is a table in
-SQLite with `SELECT ... FOR UPDATE`-equivalent semantics implemented via an atomic
-`UPDATE ... WHERE status='queued' AND id=(SELECT id ...) RETURNING`. SQLite runs in WAL
-mode with `busy_timeout=10000`.
+There is no broker and no database server. The queue is a table in SQLite:
 
-- [x] Atomic `UPDATE ... RETURNING` job leasing → P0 · `snitch/db.py:lease`
-- [x] WAL mode + `busy_timeout=10000` → P0 · `snitch/db.py:connect`
-- [x] No Celery/Redis/RabbitMQ/Postgres (verify at review time) → P0
+- A job is claimed in one atomic statement, holds a lease of five minutes and renews it while it
+  works. If the worker dies, the lease runs out and somebody else takes the job.
+- **One job per site at a time, in order.** A date is judged by what the date before it showed.
+- Checks, new images and messages go first, then photographs for what radar found (§13.3), then
+  looks at the past. A long look at the past lets the others through between two images.
+- A job that fails is tried again after 30 seconds, 1, 15 and 40 minutes (`db.PAUSES`), and then
+  given up and reported. A look at the past is given up after three tries, because somebody is
+  waiting for the answer. A check is never given up: it is made again every four hours until it
+  works, as the next one on the schedule may be a week away.
+- One that takes its worker down with it each time is given up and reported.
+- A worker that is told to stop puts its job back in the queue.
 
-The scheduler is APScheduler running in the `api` process, with jobs persisted to the
-database so restarts do not lose schedules. The scheduler only enqueues; it never
-computes.
+A check is due when the schedule has come round since the last one (`scheduler.queue_due`). Once a
+minute both processes compare the two and queue what is due. Nothing else is remembered, so a check
+that was missed because the computer was off is simply still due. Schedules are cron expressions in
+UTC, by default every night. The default does not follow the
+satellites, because asking the catalogue is one small request, while a check that waits for the
+next expected pass finds a late image a week later.
 
-- [x] APScheduler in the `api` process, jobs persisted to the DB → P0
-- [x] Scheduler only enqueues, never computes → P0
-
-### 3.2 Storage layout
+### 3.2 Storage
 
 ```
-/data
-  snitch.db            SQLite, WAL mode
-  /artifacts               content-addressed, sha256 of contents
-    /ab/cd/abcd1234....tif
-  /projects/<project_id>
-    /chips                 rendered PNG/JPEG previews for the UI
-    /exports               generated evidence bundles
-  /logs
-    snitch.jsonl       structured JSON logs, rotated
+data/
+  snitch.db              SQLite in WAL mode
+  settings.yaml          what was entered on the Settings page (§16); readable by its owner only
+  session.key            the secret behind the sign-in cookies; the same
+  artifacts/ab/cd/…      files named after their SHA-256: rasters, baselines, pictures
+  projects/<id>/chips/   the same pictures by site, as hard links; also pictures/, photographs/
+  logs/snitch-<process>.jsonl
 ```
 
-- [x] Content-addressed artifact store, sha256 fan-out directories → P1
-- [x] Per-project chip and export directories → P3/P9 · chips are immutable hard-linked
-  views of content-addressed artifacts; exports use the specified project directory
-- [x] Structured JSONL logs with rotation → P0
+Rasters never go into the database. An artifact never changes once it is written. Cleaning up
+runs only when somebody asks for it, and deletes only what no record refers to.
 
-Rasters never go in the database. The database stores artifact hashes, paths, and
-metadata. Artifacts are immutable once written. A garbage collector runs only when
-explicitly invoked by the user and only deletes artifacts referenced by zero non-deleted
-records.
+This folder is the only thing Snitch writes to. A container starts as root, hands the folder to
+the ordinary user `snitch` (1000) if that one cannot write there, and becomes that user. Docker
+creates a missing folder as root, so without this a first start on Linux would fail.
 
-- [x] Artifacts immutable once written → P1
-- [x] User-invoked GC, deletes only zero-referenced artifacts → P9
+### 3.3 Libraries
 
-### 3.3 Language and libraries
+Python 3.12: FastAPI, APScheduler, httpx, numpy, scipy, scikit-image, rasterio, xarray, shapely,
+pyproj, Pillow. SQLite is used directly, without an ORM. `requirements-frozen.txt` pins every
+version for the Docker image.
 
-Backend: Python 3.11+. Core dependencies: `fastapi`, `uvicorn`, `pydantic` v2,
-`sqlalchemy` (Core, not necessarily ORM), `apscheduler`, `pystac-client`, `odc-stac` or
-`stackstac`, `rasterio`, `rioxarray`, `xarray`, `numpy`, `scipy`, `scikit-image`,
-`shapely`, `pyproj`, `numba` (optional, for the SAR statistics), `httpx`.
-
-Frontend: React 18 + TypeScript + Vite. Map stack: **MapLibre GL JS** with `terra-draw`
-for AOI geometry and `deck.gl` for heavy overlays. Charting: `observable-plot` or
-`recharts`. Do not use Leaflet.
-
-- [x] Backend dependency set pinned → P0
-- [x] Frontend: React 18 + TS + Vite + MapLibre + terra-draw + deck.gl → P4
-- [x] No Leaflet → P4
+Frontend: React 18, TypeScript, Vite, MapLibre GL, terra-draw. Charts are plain SVG. No other
+runtime dependency.
 
 ---
 
-## 4. Data sources
+## 4. Image sources
 
-### 4.1 Source adapter interface
+### 4.1 Adapters
 
-All imagery access goes through an adapter. Adapters are registered by name and are
-selectable per project.
+A source answers `search` (catalogue entries, no pixels), `load` (the needed bands of one image,
+cut to the site and put on its grid, never whole scenes) and `health`. Each site keeps an ordered
+list of sources; the next one is asked when the first does not answer. Every image records who
+served it. If learning used another source than the image at hand, the result carries a caveat.
 
-```python
-class SourceAdapter(Protocol):
-    name: str
-    supported_collections: list[str]
+A server that is busy, or a connection that breaks, is no reason to lose an image (`snitch/fetch.py`).
+A catalogue request gets four attempts, a file two, and the job three. An image that fails all the
+same is tried again at the next checks, less and less often, for as long as they reach back to it.
+GDAL by itself keeps what it got for the life of the process, half a file or "not found"
+included, so that no second attempt would ever ask again; `CPL_VSIL_CURL_NON_CACHED` stops that.
 
-    def search(self, aoi: Polygon, start: datetime, end: datetime,
-               collection: str, **filters) -> list[SceneRef]:
-        """Return scene references. Must not download pixels."""
+### 4.2 The sources
 
-    def load(self, scenes: list[SceneRef], aoi: Polygon,
-             bands: list[str], resolution: float) -> xr.Dataset:
-        """Return an xarray Dataset clipped to the AOI, in a projected CRS,
-        with dims (time, y, x) and one variable per band. Must use windowed
-        reads. Must never download whole scenes."""
+| Name | What | Account |
+|---|---|---|
+| `cdse` | Copernicus Data Space, Sentinel-2 L2A. The original archive. Four connections at a time | free; S3 keys, which end some day |
+| `earthsearch` | Earth Search on AWS, Sentinel-2 L2A | none |
+| `planetary` | Planetary Computer, Sentinel-1 RTC | none |
+| `gee` | Google Earth Engine, off by default (§11.2) | Cloud project |
 
-    def health(self) -> AdapterHealth:
-        """Reachability, latency, quota state if applicable."""
-```
+A source that nobody has set up is skipped. That is not a failure and is not reported as one.
 
-`SceneRef` carries at minimum: scene id, platform (S1A/S1C/S1D/S2A/S2B/S2C), datetime,
-collection, relative orbit number, orbit direction (for S1), a stable source URI, and
-the raw STAC item JSON.
+What the archives do, and Snitch has to undo: the tiles of one overpass are joined; an overpass
+published again under a new name counts once; since January 2022 Sentinel-2 reflectance has an
+offset of 1000, which is taken off; if the tile with the rest of the site is missing, Snitch
+waits up to twelve hours for it.
 
-- [x] `SceneRef` with all required fields → P1 · `snitch/adapters.py`
-- [x] Adapter protocol: `search` / `load` / `health` → P1 · production `load` returns an
-  `xr.Dataset` with `(time, y, x)` dimensions; the pipeline compatibility shim keeps
-  synthetic test adapters lightweight
-- [x] `search` never downloads pixels → P1
-- [x] `load` uses windowed reads → P1
+### 4.3 Sentinel-1
 
-### 4.2 Adapters to implement in v1
+1. Only terrain-corrected gamma0 (RTC) is used. Raw GRD would need a calibration chain in the
+   app, and an approximate one next to a correct product would be a worse second path. If no
+   such image can be had, the site says so.
+2. **Radar images are only compared with images from the same relative orbit and pass direction.**
+   Backscatter depends on the viewing angle, and mixing orbits is the commonest source of radar
+   changes that never happened. One predicate (`pipeline._orbit_reason`) guards every path. The
+   orbit is chosen when the site is set up; when the satellites stop using it, that is reported.
+3. No speckle filter is applied on loading. The activity test (R7) is only valid without one. The
+   flood method (R4) averages over 50 m itself, as published.
+4. Steep ground is left out (§8.1).
 
-**`cdse`** (default, required). Copernicus Data Space Ecosystem STAC. Collections
-`SENTINEL-2` L2A and `SENTINEL-1` GRD/RTC as available. This is the authoritative source
-and has the lowest ingestion latency.
+### 4.4 When the satellites change
 
-**`earthsearch`** (required fallback). Element84 Earth Search on AWS, `sentinel-2-l2a`
-and `sentinel-1-grd`. Anonymous access, well-behaved, used automatically when `cdse`
-fails health checks.
-
-**`planetarycomputer`** (optional). Primarily valuable for its Sentinel-1 RTC
-collection, which is already radiometrically terrain-corrected.
-
-**`gee`** (optional, off by default). See section 11.
-
-- [~] `cdse` adapter → P1 · current public STAC endpoint and `sentinel-2-l2a` discovery
-  are wired; authenticated `s3://eodata` asset access is outstanding. S1 processing uses
-  Planetary Computer RTC rather than mixing uncorrected GRD into the reference path
-- [x] `earthsearch` adapter → P1
-- [x] `planetarycomputer` adapter → P7 · Sentinel-1 RTC COGs with anonymous SAS signing
-- [x] `gee` adapter → P10 · `snitch/gee.py`, lazily imported
-
-The project record stores an ordered preference list of adapters. On failure, the worker
-falls through the list and records which adapter served each observation. If a run is
-served by a different adapter than the baseline was, it must be flagged as a
-**provenance discontinuity** on the run (see 9.3).
-
-- [x] Ordered adapter preference with fallthrough → P1 · `adapters.first_healthy`
-- [x] Record the serving adapter per observation → P1
-- [x] Flag provenance discontinuity when run and baseline adapters differ → P2
-
-### 4.3 Sentinel-1 preprocessing
-
-Do not attempt SNAP-equivalent processing in v1. Rules in order of preference:
-
-1. If a terrain-corrected RTC collection is available for the AOI, use it.
-2. Otherwise use GRD with the following minimum processing applied in-app: convert DN to
-   dB via the provided calibration, apply the border-noise mask if available in the
-   product, apply a multitemporal or Refined Lee speckle filter, and mask
-   layover/shadow using a slope mask derived from the Copernicus GLO-30 DEM.
-3. If neither is possible, refuse to run the project and raise a data-quality event
-   explaining exactly which preprocessing step is unavailable.
-
-- [x] RTC preferred where available → P7 · `planetary` / `sentinel-1-rtc`, the only S1
-  source wired; rule 1 applies everywhere the app can currently run
-- [x] GRD path: DN→dB calibration → P7 · **not needed and deliberately not built.**
-  RTC is delivered as calibrated gamma0, so rule 2 never fires. An approximate in-app
-  calibration alongside a correctly calibrated product would be a worse second path,
-  not a fallback
-- [x] GRD path: border-noise mask → P7 · same: RTC border noise is already removed and
-  arrives as nodata
-- [x] GRD path: Refined Lee or multitemporal speckle filter → P7 · **deliberately
-  absent.** R7 is invalid on filtered data (the Wishart model describes unfiltered
-  multilook statistics) and R4 gains little once the MMU is applied. Filtering would
-  quietly break the recipe whose whole value is a defensible p-value
-- [x] GRD path: GLO-30 slope-derived layover/shadow mask → P7 · `snitch/dem.py`
-  fetches GLO-30 and the `slope` mask excludes steep ground; RTC additionally delivers
-  layover and shadow as nodata, which the `nodata` mask already removes
-- [x] Refuse to run and raise a diagnostic when neither is possible → P7 ·
-  `first_healthy` raises `SOURCE_UNREACHABLE`, and `MASK_UNAVAILABLE` is raised for any
-  mask a recipe declares but a run could not apply
-
-Comparison rule: **Sentinel-1 observations may only be compared against observations
-from the same relative orbit and same pass direction.** This is not optional. Backscatter
-is geometry-dependent and mixing orbits is the most common source of spurious SAR
-change. The project stores the chosen relative orbit; if the AOI is covered by multiple
-orbits, the user picks one during setup and the app explains why.
-
-- [x] Hard same-orbit / same-pass constraint on S1 comparison → P7 · one predicate,
-  `pipeline._orbit_reason`, used by forward polling *and* baseline fitting, because a
-  scene admitted on any path is a scene compared
-- [x] Orbit picker in the wizard with an explanation → P5/P7
-
-### 4.4 Constellation status awareness
-
-The app ships a small static `constellation_events.json` recording known platform and
-orbit changes, and warns when a project's time series spans one. Seed it with:
-
-- `2026-04-17`: Sentinel-1D open data access begins, three-satellite interim phase.
-- `2026-06-09` to `2026-06-23`: Sentinel-1C manoeuvre, S1C acquisitions suspended.
-- `2026-06-29`: Sentinel-1A operations terminated.
-- `2026-07` onward: final S1C/S1D configuration, six-day revisit pattern shifted by one
-  day relative to the previous S1A/S1B timeline.
-
-Source: <https://dataspace.copernicus.eu/news/2026-5-28-sentinel-1-orbital-reconfiguration-dates>
-
-When a baseline spans one of these events, every alert derived from it carries a caveat
-chip reading "baseline spans a constellation change" linked to the event description.
-The file is user-editable so new events can be added without a code change.
-
-- [x] `constellation_events.json` seeded with the four events → P2
-- [x] Warn when a project's series spans an event → P2
-- [x] `BASELINE_SPANS_CONSTELLATION_EVENT` caveat chip on derived alerts → P3
-- [x] File is user-editable without a code change → P2
+`snitch/constellation_events.json` lists known changes of platforms and orbits, and can be
+edited. A monitor that learned from images on both sides of such an event says so, and its alerts
+carry a caveat.
 
 ---
 
 ## 5. Domain model
 
-### 5.1 Concepts
+### 5.1 Terms
 
-- **Project** — a persistent monitoring configuration. Owns an AOI, a recipe, a
-  schedule, and its full history. Independent from every other project.
-- **AOI** — a polygon or multipolygon, stored as GeoJSON in EPSG:4326 plus a derived UTM
-  zone used as the analysis CRS.
-- **Recipe** — a named, literature-grounded bundle of sensor, bands, detector, masking,
-  baseline strategy, and default parameters. See section 8.
-- **Detector** — a plugin implementing the contract in section 7. A recipe references
-  exactly one detector.
-- **Run** — one execution of a project's detector against one new observation date (or
-  one bitemporal pair). Immutable.
-- **Observation** — the per-scene record of what was fetched and how usable it was,
-  whether or not it produced a run.
-- **Alert** — a threshold crossing that survived the alerting rules in section 10.
-  Immutable.
-- **Incident** — a group of consecutive related alerts, so a slow-moving change is one
-  thing in the UI rather than forty.
-- **Diagnostic** — a data-quality or system event. First-class, not a log line.
+| On screen | In the code | |
+|---|---|---|
+| Site | `project` | An area, a schedule, and one or more methods |
+| Method, "what to watch for" | `project_methodology` | A recipe with this site's settings and its own baseline |
+| | recipe | A YAML file: sensor, detector, masks, defaults, reference, limitations (§8) |
+| | detector | The code that turns an image into a score per pixel (§7) |
+| Image | `observation` | One overpass of a site, with how much of it could be seen |
+| Result | `run` | What one method made of one image. Never changed once finished |
+| Event | `incident` | A place where the ground changed |
+| | `sighting` | What one image showed at the place of an open event |
+| Alert | `alert` | A moment at which there was news about an event |
+| Problem | `diagnostic` | Something that keeps a site from being watched, or makes a result less sure |
 
-### 5.2 SQLite schema
+A site may run several methods over the same ground. They share the images and nothing else: a
+threshold or a baseline for one means nothing to another. The same clearing seen by two methods
+is two events.
 
-Written as DDL. All timestamps are UTC ISO-8601 strings. All geometry is GeoJSON text.
-Use `INTEGER PRIMARY KEY` rowids plus a public `uuid` column on user-visible entities.
+`kind` of a run: `forward` (a new image), `backtest` (a rehearsal on past images, never alerts),
+`reanalysis` (past images scored again; verdicts carry over and nobody is told).
 
-- [x] `project` table → P0 · `snitch/db.py`
-- [x] `artifact` table → P0
-- [x] `observation` table → P0
-- [x] `run` table → P0
-- [x] `alert` table → P0
-- [x] `incident` table → P0
-- [x] `diagnostic` table → P0
-- [x] `job` table → P0
-- [x] Indexes on `observation(project_id, sensed_at)`, `run(project_id, started_at)`,
-      `alert(project_id, sensed_at)`, `diagnostic(project_id, occurred_at)`,
-      `job(status, available_at)` → P0
+### 5.2 Tables
 
-The full DDL is implemented verbatim in [`snitch/db.py`](snitch/db.py) and is
-the authoritative copy; the original brief's DDL is reproduced there without change.
+The schema is at the top of `snitch/db.py`. Times are UTC in ISO 8601, shapes are GeoJSON in
+EPSG:4326, and everything people can link to has a `uuid`. A database from an older version is
+brought up to date when it is opened.
+
+Which result counts, when an image was scored more than once, is decided in one place:
+`db.live_run` and `db.live_alert`.
 
 ---
 
-## 6. Processing pipeline
+## 6. From a new image to a message
 
-Each forward run proceeds in strictly ordered stages. Every stage can emit diagnostics.
-A stage failure aborts the run with `status='failed'` and a populated `error_json`; it
-never produces a partial alert.
+| | Stage | What can come of it |
+|---|---|---|
+| 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90). Images are published days late | No image lately, or source not reachable |
+| 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered | Turned away with a reason |
+| 3 | **Load** the needed bands on the site's grid | Tried again, also at the next checks (§4.1) |
+| 4 | **Mask** what could not be seen (§8.1). A picture of the whole site is kept either way | |
+| 5 | **Gate**: is enough of the site visible? | "Could not see". A normal result, on record |
+| 6 | **Align** with the baseline, if moving the image really improves the match | A shift, noted |
+| 7 | **Score** every pixel | |
+| 8 | **Judge** the scores against the open events (§10) | Nothing, or news about an event |
+| 9 | **Illustrate** it: before, after, outline (§13.3), explanation (§12) | |
+| 10 | **Store** result, event and alert in one transaction | All of it or none of it |
+| 11 | **Tell** whoever should know (§13.4) | |
+| 12 | **Look for photographs** of what radar found (§13.3) | None yet. Asked again at the next check |
 
-1. **Discover.** Query the adapter for new scenes since the last observation.
-   Deduplicate against the `observation` table.
-2. **Admit.** Apply hard filters: correct collection, correct relative orbit and pass
-   direction for S1, AOI intersection above 99%, scene not already observed. Rejected
-   scenes are still written to `observation` with a `rejection_reason`.
-3. **Load.** Windowed read of only the required bands over the AOI buffered by the
-   detector's declared kernel radius, reprojected to the project's analysis CRS at the
-   recipe's resolution.
-4. **Mask.** Apply the recipe's mask chain (section 9.1). Compute `valid_fraction`.
-5. **Gate.** If `valid_fraction` is below `min_valid_fraction`, stop. Write the
-   observation with `status='partial'` or `'rejected'`, emit a `LOW_VALID_FRACTION`
-   diagnostic, and create no run. This is a normal outcome, not an error.
-6. **Align.** Verify geometric consistency against the baseline using phase correlation
-   on a stable subset. If the estimated shift exceeds `max_misregistration_px`
-   (default 0.5), emit `MISREGISTRATION` and either abort or, if `auto_coregister` is
-   on, shift and record the correction in the run.
-7. **Score.** Invoke the detector. Receives the masked target array, the baseline object,
-   and resolved parameters. Returns a `DetectorResult`.
-8. **Threshold and morphology.** Binarise the score raster, remove connected components
-   smaller than the minimum mapping unit, optionally apply a single opening operation.
-9. **Persist.** Write the score raster and mask as COGs to the artifact store, write the
-   run record with the summary.
-10. **Decide.** Apply the alerting rules (section 10). Create or update an alert and
-    incident, or record explicitly that no alert was raised and why.
-11. **Render and explain.** Generate before/after/overlay chips and the deterministic
-    explanation. Optionally call the VLM.
-12. **Notify.** Emit to configured channels (section 13.4).
+If a stage fails, the image is tried again. If it fails for good, a failed result says so: a gap in
+the history would read as a quiet day.
 
-- [x] Stage 1 Discover → P3
-- [x] Stage 2 Admit, with rejected scenes still written → P3
-- [x] Stage 3 Load, buffered by detector kernel radius → P3
-- [x] Stage 4 Mask → P2
-- [x] Stage 5 Gate → P2
-- [x] Stage 6 Align (phase correlation, `auto_coregister`) → P3 · sub-pixel correction
-  is applied to all bands, newly exposed edges are invalidated, and the shift is stored
-  in the run summary
-- [x] Stage 7 Score → P3
-- [x] Stage 8 Threshold and morphology → P3
-- [x] Stage 9 Persist COGs + run record → P3
-- [x] Stage 10 Decide → P6
-- [x] Stage 11 Render and explain → P3
-- [x] Stage 12 Notify → P6
-- [x] A stage failure never produces a partial alert → P3
+**Learning what is normal** comes first. A method that needs a baseline reads the one to two years
+that end a month before the start (that month is left out, so that whatever is going on right now
+is compared with normal instead of becoming part of it). If too few images were clear it goes up to
+two more years back. If that is still too few, the site says so and Snitch tries again every week.
+
+**Settings.** `threshold`, `min_mapping_unit_m2`, `consecutive_confirmations` and `exit_ratio`
+decide what is reported from the scores; the interface can play other values over the stored
+scores at once. All other settings change the scores, so past images have to be scored again. A few
+shape what is learned: until Snitch has learned again with them, new images are still scored with the
+old ones, and each result says which it was.
 
 ---
 
 ## 7. The detector contract
 
-This is the central abstraction. Every method, from a two-line band difference to the
-Wishart omnibus test, implements the same interface. Nothing downstream knows which
-detector ran.
-
 ### 7.1 Interface
 
 ```python
-@dataclass(frozen=True)
-class DetectorSpec:
-    id: str
-    version: str
-    display_name: str
-    sensor: Literal["S2", "S1"]
-    required_bands: list[str]
-    needs_baseline: bool
-    min_baseline_observations: int      # 0 if bitemporal
-    score_units: str                    # e.g. "z", "index_delta", "p_value", "probability"
-    score_polarity: Literal["higher_is_more_change", "lower_is_more_change"]
-    default_threshold: float
-    threshold_semantics: str            # plain-language, shown in UI
-    reference: Reference                # citation + resolvable URL
-    param_schema: dict                  # JSON Schema for tunable params
-
-@dataclass
-class DetectorResult:
-    score: np.ndarray                   # float32, 2D, NaN where invalid
-    valid: np.ndarray                   # bool, 2D
-    direction: dict | None              # e.g. {"ndvi": -0.31, "nbr": -0.44}
-    aux: dict                           # detector-specific, stored in summary_json
-    notes: list[str]                    # human-readable caveats from the method itself
-
-class Detector(Protocol):
-    spec: DetectorSpec
-    def fit_baseline(self, stack: xr.Dataset, params: dict) -> Baseline: ...
-    def score(self, target: xr.Dataset, baseline: Baseline | None,
-              params: dict) -> DetectorResult: ...
+class Detector:
+    spec: DetectorSpec          # id, version, bands, units, polarity, reference, settings
+    def fit_baseline(self, stack, params) -> dict: ...
+    def score(self, target, baseline, params) -> DetectorResult: ...
+        # score (float, NaN where nothing can be said), valid, direction, aux, notes,
+        # assumptions
 ```
 
-`Baseline` is a serialisable object persisted as a multi-band COG plus a JSON sidecar. It
-must record the observation ids it was fitted from and the fitting date range.
+A baseline is stored as a GeoTIFF with one band per quantity, next to a JSON file that names the
+images it was learned from. Fitting works strip by strip, so that a large site does not need more
+memory than a small one.
 
-- [x] `DetectorSpec` dataclass → P3 · `snitch/detectors.py`
-- [x] `DetectorResult` dataclass → P3
-- [x] `Detector` protocol: `fit_baseline` + `score` → P3
-- [x] `Baseline` persisted as multi-band COG + JSON sidecar → P3
-- [x] Baseline records source observation ids and fitting date range → P3
+### 7.2 Rules
 
-### 7.2 Rules for detector authors
+- Pure functions: no network, no database, no files.
+- Return a quantity per pixel in the declared units, not a mask.
+- NaN in, NaN out. Never fill gaps.
+- `score_polarity` says which way means more change. For a probability of "no change", lower does.
+- What weakens *this* result goes into `assumptions` and becomes a caveat of the alert. What holds
+  on every date goes into `notes`: a caveat printed on every alert is a caveat nobody reads.
+- Results change, so the `version` changes. Existing monitors then learn again by themselves.
 
-- The score raster must be a per-pixel quantity in the declared units. Do not return
-  already-thresholded masks.
-- `score_units` of `p_value` means the threshold is a false-alarm rate and must be
-  presented to the user as such. This is the preferred form where the statistics allow
-  it.
-- Detectors must be pure functions of their inputs. No network access, no database
-  access, no writes.
-- Detectors must handle NaN input gracefully and propagate invalidity rather than
-  filling.
-- Any detector-internal assumption that could invalidate results (too few observations,
-  suspected seasonality mismatch, saturated values) goes into `notes` and surfaces on the
-  alert.
+### 7.3 Summary
 
-- [x] Detectors are pure functions, no I/O → P3
-- [x] NaN propagation rather than filling → P3
-- [x] Assumption violations emitted as `notes` → P3
-- [x] `p_value` units presented as a false-alarm rate in the UI → P4/P7 · the run
-  summary carries `polarity` and a polarity-correct `score_headline`, and the
-  calibration histogram, shading, slider and would-have-alerted list all invert for a
-  lower-is-more-change detector
-
-### 7.3 Run summary
-
-Every run writes a `summary_json` with at minimum: score percentiles (p50, p90, p95,
-p99, max), valid pixel count and fraction, changed pixel count at threshold, changed area
-in m², number of connected components above MMU, largest component area, mean direction
-vector, and the detector's `aux` and `notes`.
-
-- [x] Full `summary_json` with every listed field → P3
+Every result keeps in `summary_json` what a list or a chart needs without opening the raster:
+percentiles of the score, the score and size of the strongest patch, what was new on this date,
+how much was visible and what hid the rest, the direction of change, and the notes.
 
 ---
 
-## 8. The recipe catalogue
+## 8. The methods
 
-A recipe is what the user actually picks. Each is defined in a YAML file under
-`recipes/` and loaded into a registry at startup. Recipes are versioned; a project pins a
-recipe version so history stays interpretable when recipes are updated.
+A method is a YAML file in `recipes/`. It holds the sensor, detector, bands, masks, baseline
+strategy, defaults, where each default comes from (`literature`, `statistical` or `heuristic`), a
+reference, and in plain words how the method works and what it cannot tell. A file with a setting that has no explanation in
+`recipes.PARAMS`, or no provenance, is refused at start.
 
-- [x] YAML recipe files loaded into a registry at startup → P3 · `snitch/recipes.py`
-- [x] Recipes are versioned; projects pin a version → P3
-- [x] Reference URLs verified at build time (§19) → P3
+**Versions.** When the version of a recipe goes up, existing monitors follow. Settings that
+somebody chose stay, except those listed under `upgrade: reset`, whose numbers mean something else
+now. The site says once what has changed.
 
-Recipe file schema (example, R1):
+All optical methods and most radar ones share one idea: **compare a pixel with what this very
+pixel normally looks like at this time of year, in units of how much it normally varies.**
+Comparing two dates mostly finds the season. The seasonal curve is in `snitch/seasons.py`.
 
-```yaml
-id: vegetation_loss_optical
-version: "1.0"
-display_name: "Vegetation loss or land clearing"
-plain_question: "Has vegetation been cleared or damaged here?"
-sensor: S2
-detector: harmonic_residual
-resolution_m: 10
-bands: [B4, B8, B11, B12]
-indices: [NDVI, NBR]
-mask_chain: [cloudscore_plus, scl_shadow, snow]
-baseline:
-  strategy: harmonic
-  min_years: 2
-  min_observations: 30
-defaults:
-  threshold: 3.0
-  min_mapping_unit_m2: 2000
-  consecutive_confirmations: 2
-reference:
-  citation: "Zhu, Z. & Woodcock, C.E. (2014). Continuous change detection and classification of land cover using all available Landsat data. Remote Sensing of Environment 144, 152-171."
-  url: "https://doi.org/10.1016/j.rse.2014.01.011"
-  note: "Threshold is expressed in robust standard deviations of the harmonic model residual, following the CCDC change criterion of repeated exceedance across consecutive observations."
-limitations:
-  - "Cannot distinguish harvest from illegal clearing."
-  - "Requires at least two years of history to model seasonality."
-  - "Under persistent cloud, detection may lag by weeks. Pair with a radar recipe."
-```
+| | Recipe | Question | Images to confirm |
+|---|---|---|---|
+| R1 | `vegetation_loss_optical` | Has vegetation been cleared or damaged here? | 2 |
+| R2 | `forest_disturbance_radar` | Has forest been cut or disturbed, even under cloud? | 2, by probability |
+| R3 | `burn_severity_optical` | Has this area burned, and how badly? | 1 |
+| R4 | `flood_radar` | Is this area flooded? | 1 |
+| R5 | `water_extent_optical` | Is this lake, reservoir, river or pond changing size? | 1 |
+| R6 | `construction_optical` | Is something being built here? | 3, or 1 if radar agrees |
+| R7 | `site_activity_radar` | Has anything changed at this facility, whatever it is? | 2 |
+| R8 | `general_change_optical` | Has anything at all changed here? | 2 |
+| R9 | `battle_damage_radar` | Which buildings have been destroyed since the fighting started? | 1 |
 
-The eight v1 recipes follow. Each specifies the method, the default parameters, the
-grounding reference, and the failure modes that must be shown in the UI.
+**R1. Vegetation loss** (`harmonic_residual`). A seasonal curve with trend per pixel for NDVI and
+NBR over two years. The score is the distance below it in robust standard deviations, 3 by
+default. Repeated exceedance on consecutive dates is the criterion of CCDC (Zhu & Woodcock 2014,
+[doi](https://doi.org/10.1016/j.rse.2014.01.011)).
 
-### R1. Vegetation loss or land clearing (optical) — 🟡 P3
+**R2. Forest disturbance** (`radd_probabilistic`). Two backscatter components per pixel, forest and
+not forest, give each image a probability; dates add up by Bayes' rule. Flagged at 0.75, confirmed
+at 0.975. The median of stable forest is matched first, to take out dry spells. Ground hidden on
+one date picks up from the date before. After Reiche et al. 2021
+([doi](https://doi.org/10.1088/1748-9326/abd0a8)). Tuned for tropical forest.
 
-**Question:** Has vegetation been cleared or damaged here?
-**Sensor:** Sentinel-2 L2A, 10 m. **Bands:** B4, B8, B11, B12. **Indices:** NDVI, NBR.
+**R3. Fire** (`dnbr`). The drop of the Normalized Burn Ratio below its seasonal curve, times 1000;
+100 is the lower limit of "low severity" (Key & Benson 2006). The ratio alone cannot tell fire from
+a vineyard drying out in August or a lake filling up, so burnt ground must also have lost a fifth
+of its near-infrared. The seven severity classes can be edited.
 
-**Detector:** `harmonic_residual`. Fit a harmonic regression per pixel per index over the
-baseline (intercept, slope, and one to three annual harmonic pairs), then score each new
-observation as the residual divided by a robust estimate of residual scale (MAD-based).
-Flag a pixel when the standardised residual exceeds the threshold in the
-change-consistent direction for `consecutive_confirmations` observations in a row.
+**R4. Flooding** (`s1_ratio_flood`). Backscatter after and before, both in decibels and averaged
+over 50 m; 1.25 as recommended by UN-SPIDER. The ground must also lie two of its own normal
+spreads below its history (DeVries et al. 2020,
+[doi](https://doi.org/10.1016/j.rse.2020.111664)). What darkens the whole scene by up to 4 dB is
+taken for frost or drought. Ground steeper than 5° or more than 15 m above the nearest stream is
+left out. `otsu` derives the threshold from each image instead (Otsu 1979).
 
-**Default threshold:** 3.0 robust sigma, 2 consecutive confirmations, MMU 2000 m².
+**R5. Water extent** (`mndwi_extent`). Water is where MNDWI is positive (Xu 2006,
+[doi](https://doi.org/10.1080/01431160600589179)). The score is water gained minus water lost, as a
+share of what is normal on that day of the year; 10% by default. Shores that always move do not
+count.
 
-**Grounding:** The residual-exceedance-across-consecutive-observations criterion is the
-core of CCDC. Zhu & Woodcock 2014, <https://doi.org/10.1016/j.rse.2014.01.011>. The
-breakpoint framing is shared with BFAST: Verbesselt et al. 2010, *Remote Sensing of
-Environment* 114(1), 106-115, <https://doi.org/10.1016/j.rse.2009.08.014>.
+**R6. Construction** (`builtup_dual`). Built-up index together with visible brightness (Zha et al.
+2003, [doi](https://doi.org/10.1080/01431160304987)), and same-orbit radar within six days, scored
+apart. If both agree, one image is enough. At 10 m this finds building sites, not buildings.
 
-**Limitations to display:** requires two years of history; cannot separate harvest from
-clearing; lags under cloud.
+**R7. Site activity** (`wishart_omnibus`). The omnibus likelihood-ratio test for equal covariance
+on unfiltered dual-pol radar (Conradsen et al. 2016,
+[doi](https://doi.org/10.1109/TGRS.2015.2510160)). The threshold is a false-alarm rate per pixel,
+0.01 by default, and every result states how many pixels should cross it by chance. Two corrections
+make this hold on real ground: the shift of the scene as a whole (frost, wet soil) is taken out
+first, and the statistic is divided by how much more than speckle a pixel varied during the
+baseline.
 
-- [x] Harmonic regression per pixel per index, 1–3 annual harmonic pairs → P3
-- [x] MAD-based robust residual scale → P3
-- [x] Change-consistent direction only → P3
-- [x] `consecutive_confirmations` enforcement → P6 · overlapping provisional alerts
-  confirm at the recipe count; R2 uses its accumulated posterior threshold
-- [x] Recipe YAML with grounding and limitations → P3
+**R8. General change** (`seasonal_distance`). The distance from the seasonal curve in six bands
+together, each in units of its own spread, as in COLD (Zhu et al. 2020,
+[doi](https://doi.org/10.1016/j.rse.2019.03.009)). One band alone cannot raise an alert, and
+neither can a shadow, which darkens all bands alike. This replaced IR-MAD between two dates, which
+marked most of a site as changed on every image.
 
-### R2. Forest disturbance, all-weather (radar) — 🟢 P8
+**R9. Battle damage** (`pwtt_damage`). The published Pixel-Wise T-Test (Ballinger 2025) is called
+unchanged in Google Earth Engine, so the numbers are those of the reference. Needs a Cloud project
+and the `pwtt` package. It compares two periods, so damage adds up since the start of the
+fighting. `POST /pwtt/assess` runs it once, without monitoring.
 
-**Question:** Has forest been cut or disturbed, even under cloud?
-**Sensor:** Sentinel-1 GRD or RTC, VV and VH, 10 m pixel spacing.
+### 8.1 Masks
 
-**Detector:** `radd_probabilistic`. Fit per-pixel forest and non-forest backscatter
-distributions from the baseline using a two-component Gaussian mixture on the dB values.
-Convert each new observation to a non-forest probability, and where that probability
-exceeds the flagging threshold, begin Bayesian updating of a disturbance probability with
-each subsequent observation. Raise a provisional alert on first flag and a confirmed
-alert when the accumulated probability crosses the confirmation threshold.
+Two questions are kept apart. *Could this date be seen?* (cloud, shadow, snow, missing data)
+decides whether a date is scored. *Can this ground ever be scored?* (slope, height above the
+river, permanent water) is the same on every date; it makes the watched area smaller, and never
+makes a clear day look cloudy.
 
-**Defaults:** flag at non-forest probability > 0.75; confirm at disturbance probability
-> 0.975; MMU 1000 m². Normalise each incoming image by matching the median backscatter of
-stable forest to the baseline median, to suppress dry-season drift.
-
-**Grounding:** Reiche et al. 2021, *Environmental Research Letters* 16, 024005,
-<https://doi.org/10.1088/1748-9326/abd0a8>. Preprocessing follows Mullissa et al. 2021,
-*Remote Sensing* 13(10), 1954, <https://doi.org/10.3390/rs13101954>.
-
-**Limitations:** tuned for tropical forest in the source literature and needs
-recalibration elsewhere; detects edges better than interiors, so large uniform clearings
-can be slow to confirm; does not distinguish human from natural disturbance.
-
-- [x] Two-component Gaussian mixture on baseline dB values → P8
-- [x] Bayesian disturbance-probability updating → P8 · VV and VH update the prior; each
-  forward/backtest/reanalysis sequence loads the previous immutable probability raster
-- [x] Provisional on flag, confirmed at 0.975 → P8 · the first flag is always provisional;
-  a subsequent accumulated posterior must cross 0.975 inside the MMU-retained footprint
-- [x] Stable-forest median normalisation → P8 · capped at ±1.5 dB so a scene-wide real
-  disturbance cannot be normalised away
-
-### R3. Burn scar and fire severity — 🟢 P8
-
-**Question:** Has this area burned, and how badly?
-**Sensor:** Sentinel-2 L2A. **Bands:** B8A (NIR), B12 (SWIR2).
-
-**Detector:** `dnbr`. NBR = (B8A - B12) / (B8A + B12). dNBR = NBR_pre - NBR_post, scaled
-by 1000. Pre-fire NBR is the baseline median from the same phenological window where
-available, falling back to the most recent clear observation.
-
-**Default severity classes** (scaled dNBR, editable in the UI):
-
-| Class | Range |
+| Mask | |
 |---|---|
-| Enhanced regrowth, high | < -250 |
-| Enhanced regrowth, low | -250 to -100 |
-| Unburned | -100 to +99 |
-| Low severity | 100 to 269 |
-| Moderate-low severity | 270 to 439 |
-| Moderate-high severity | 440 to 659 |
-| High severity | ≥ 660 |
+| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud brightens blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud |
+| `scl_shadow` | Cloud, cirrus and shadow from the classification that comes with Sentinel-2 |
+| `cloudscore_plus`, `s2cloudless` | Where the source provides them, which today means Earth Engine. The site notes it when they are missing |
+| `snow` | The snow class, or a snow index above 0.4 on ground that is bright |
+| `slope`, `hand` | Steep ground, and ground high above the nearest stream |
+| `water_permanent` | An optional layer |
 
-Alert threshold defaults to the low-severity boundary (100) with MMU 5000 m².
+Terrain comes from the Copernicus elevation model (`snitch/dem.py`): public files on AWS of 30 m, of
+90 m for the countries that are left out of those, and sea where there is neither. The model includes
+trees and houses. Close up every edge of a wood is therefore a cliff, and a tenth of the flattest
+flood plains would be "steep"; seen from afar, at the 90 m the published rule was made with, the
+walls of a narrow valley reach down onto its floor. Only a hillside is steep in both views, so the
+gentler of the two counts. If the elevation cannot be read, the site says so and asks again ten
+minutes later; until then nothing is left out.
 
-**Grounding:** Key, C.H. & Benson, N.C. (2006), Landscape Assessment, in *FIREMON: Fire
-Effects Monitoring and Inventory System*, USDA Forest Service RMRS-GTR-164-CD,
-<https://www.fs.usda.gov/research/treesearch/24066>. Operational use of these class
-breaks: Copernicus EFFIS fire severity methodology,
-<https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-severity>.
-
-**Limitations:** dNBR is sensitive to pre-fire condition, so relative variants (RdNBR,
-Miller & Thode 2007) may be preferable in heterogeneous vegetation; class breaks are
-ecosystem-dependent and were derived for North American systems; a 30-day post-fire delay
-is standard practice for severity assessment, so immediate alerts describe extent more
-reliably than severity.
-
-- [x] dNBR computation with phenological-window pre-fire median → P8 · twelve monthly
-  planes are persisted; a missing month loudly falls back to the latest clear baseline
-- [x] Seven severity classes, editable in the UI → P8 · six validated boundaries define
-  the seven classes and saving them queues append-only historical reanalysis
-
-### R4. Flooding and surface water (radar) — 🟢 P7
-
-**Question:** Is this area flooded?
-**Sensor:** Sentinel-1 GRD, VH preferred (more sensitive to surface change), VV available
-as an option.
-
-**Detector:** `s1_ratio_flood`. Compute the ratio of the pre-event reference backscatter
-to the post-event backscatter on speckle-filtered images. Threshold the ratio. Apply a
-terrain exclusion mask removing slopes above 5 degrees and a HAND (height above nearest
-drainage) exclusion where a DEM is available.
-
-**Defaults:** ratio threshold 1.25 (UN-SPIDER recommended value), MMU 10000 m². Provide
-an alternative `otsu` mode that derives the threshold from the image histogram per run and
-records the derived value.
-
-**Grounding:** UN-SPIDER Recommended Practice, Flood Mapping and Damage Assessment Using
-Sentinel-1 SAR Data in Google Earth Engine,
-<https://un-spider.org/advisory-support/recommended-practices/recommended-practice-google-earth-engine-flood-mapping>.
-Otsu, N. (1979), *IEEE Transactions on Systems, Man, and Cybernetics* 9(1), 62-66,
-<https://doi.org/10.1109/TSMC.1979.4310076>.
-
-**Limitations to display prominently:** SAR misclassifies smooth dry surfaces, tarmac,
-and sand as water; it substantially under-detects flooding under vegetation canopy and in
-dense urban areas because of double-bounce; wind roughening suppresses the water signal on
-open water. The UI must show the terrain and urban exclusion mask as a layer, not hide it.
-
-- [x] Pre/post backscatter ratio → P7 · the reference is the per-pixel temporal
-  **median** of the baseline, so one flooded date in the reference window cannot move
-  it. Deliberately **not** speckle-filtered: see §4.3 above
-- [x] Slope > 5° exclusion + HAND exclusion → P7 · both derive from GLO-30; HAND uses
-  D8 flow accumulation and records its heuristic drainage-area and height defaults
-- [x] `otsu` mode recording the derived threshold → P7 · the split is found in dB, where
-  the water and land modes are closer to Gaussian, then converted back to a linear
-  ratio. The run is judged against the derived value, which is stored on the run and
-  shown next to the recipe default
-- [x] Exclusion mask visible as a UI layer → P7 · the composite and every named mask,
-  including slope and HAND, are persisted separately and selectable on the map
-
-### R5. Water body extent change (optical) — 🟢 P8
-
-**Question:** Is this lake, reservoir, river, or pond changing size?
-**Sensor:** Sentinel-2 L2A. **Bands:** B3 (green), B8 (NIR), B11 (SWIR1).
-
-**Detector:** `mndwi_extent`. MNDWI = (B3 - B11) / (B3 + B11). Threshold via Otsu on the
-AOI histogram, falling back to a fixed 0.0 threshold when the histogram is unimodal
-(which itself is reported). Score is the signed change in water extent relative to the
-baseline seasonal median extent for the same day-of-year window.
-
-**Defaults:** alert on a 10% change in water area relative to the seasonal baseline,
-MMU 2500 m².
-
-**Grounding:** Xu, H. (2006), Modification of normalised difference water index (NDWI) to
-enhance open water features, *International Journal of Remote Sensing* 27(14), 3025-3033,
-<https://doi.org/10.1080/01431160600589179>. Original NDWI: McFeeters, S.K. (1996),
-*IJRS* 17(7), 1425-1432, <https://doi.org/10.1080/01431169608948714>. Thresholding: Otsu
-1979 as above.
-
-**Limitations:** MNDWI confuses shadow and some dark built surfaces with water; turbidity
-and aquatic vegetation shift index values; seasonal comparison requires at least two years
-of baseline.
-
-- [x] MNDWI + Otsu with unimodal fallback, fallback reported → P8
-- [x] Seasonal day-of-year baseline extent comparison → P8 · twelve monthly extent
-  planes are persisted in the baseline artifact; missing months use the all-season median
-
-### R6. New construction and built-up expansion — 🟢 P8
-
-**Question:** Is something being built here?
-**Sensor:** Dual. Sentinel-2 (B8, B11, B12 for NDBI and brightness) and Sentinel-1 (VV
-backscatter).
-
-**Detector:** `builtup_dual`. Two evidence streams scored independently and fused:
-(a) optical, a persistent increase in NDBI and in visible brightness against the seasonal
-baseline; (b) radar, a persistent increase in VV backscatter consistent with new hard
-surfaces and vertical structures. Require agreement between streams or persistence across
-three or more observations in one stream before confirming.
-
-**Defaults:** optical z-threshold 2.5, radar z-threshold 2.5, MMU 1000 m² (roughly ten
-Sentinel-2 pixels), 3 confirmations.
-
-**Grounding:** NDBI, Zha, Y., Gao, J. & Ni, S. (2003), Use of normalized difference
-built-up index in automatically mapping urban areas from TM imagery, *International
-Journal of Remote Sensing* 24(3), 583-594, <https://doi.org/10.1080/01431160304987>. The
-radar stream uses the omnibus statistics of R7.
-
-**Limitations, stated bluntly in the UI:** at 10 m, Sentinel data cannot reliably detect
-individual buildings. This recipe detects site-scale activity such as ground clearing,
-foundation work, hardstanding, and large structures. Bare soil exposure produces NDBI
-increases indistinguishable from early construction, which is why persistence is required.
-
-- [x] Optical stream: NDBI + brightness z-scores vs seasonal baseline → P8 · both must
-  rise because the score is their pixelwise minimum; monthly planes suppress phenology
-- [x] Radar stream: VV increase via R7 omnibus statistics → P8 · nearest same-orbit RTC
-  scenes are reprojected to the optical grid; the R7 p-value is gated to Loewner-order
-  increases and converted to a one-sided significance z-score for fusion
-- [x] Fusion rule: cross-stream agreement or 3-observation persistence → P8 · agreement
-  over 60% of the retained footprint confirms immediately; one stream stays provisional
-  until the existing three-overlap confirmation rule is satisfied
-
-### R7. Site activity, statistical radar monitoring — 🟢 P7
-
-**Question:** Has anything changed at this facility, whatever it is?
-**Sensor:** Sentinel-1 GRD, dual-pol VV+VH, same relative orbit only.
-
-**Detector:** `wishart_omnibus`. Treat each pixel as a diagonal 2x2 complex covariance
-matrix over the dual-pol intensities. Apply the sequential omnibus likelihood-ratio test
-for equality of covariance matrices across the time series, which identifies both whether
-and when change occurred, at a user-chosen significance level. Report the Loewner order
-direction (increase, decrease, or indefinite) alongside the change map.
-
-**Defaults:** significance level alpha = 0.01, effective number of looks 4.4 for GEE-style
-IW data (make this a parameter, since it depends on preprocessing), MMU 500 m².
-
-**Why this recipe matters:** the threshold is an actual false-alarm probability rather
-than an arbitrary number, which makes it the most defensible detector in the catalogue.
-
-**Grounding:** Conradsen, K., Nielsen, A.A. & Skriver, H. (2016), Determining the points
-of change in time series of polarimetric SAR data, *IEEE TGRS* 54(5), 3007-3024,
-<https://doi.org/10.1109/TGRS.2015.2510160>. Sentinel-1 implementation: Canty, M.J.,
-Nielsen, A.A., Conradsen, K. & Skriver, H. (2020), *Remote Sensing* 12(1), 46,
-<https://doi.org/10.3390/rs12010046>. Reference implementation and tutorial:
-<https://developers.google.com/earth-engine/tutorials/community/detecting-changes-in-sentinel-1-imagery-pt-1>.
-
-**Limitations:** assumes the pixel statistics follow the complex Wishart model, which
-speckle filtering violates, so this detector must run on unfiltered multilook data; alpha
-controls per-pixel false alarms, so over a large AOI the expected number of false
-positives is alpha times the pixel count, and the UI must state that number explicitly
-next to the threshold.
-
-- [x] Omnibus likelihood-ratio test → P7 · `−2lnQ = 2[n·ln|Σ̂| − n₁ln|Σ̂₁| − n₂ln|Σ̂₂|]`
-  for the diagonal dual-pol case, `f = (k−1)·p = 2`, against the χ² tail. Verified by
-  simulation rather than by assertion: `test_wishart_false_alarm_rate` generates
-  Gamma(ENL) speckle with no change and checks that the realised false-alarm rate lands
-  near alpha and the p-values come out roughly uniform
-- [x] Change-point identification (when, not just whether) → P7 · the test runs as
-  **baseline period vs each new observation**, so the change point is the observation
-  that first crosses — which is what the alert carries and what the timeline shows.
-  The *sequential* multi-change-point variant, which re-partitions a whole series at
-  once, is not built: it does not fit the one-scene-at-a-time pipeline and would need
-  its own job kind. Add if backfilling historical change points becomes a real ask
-- [x] Loewner order direction reporting → P7 · increase / decrease / **indefinite**,
-  reduced over the changed area only. Indefinite is a real answer and is reported as
-  one rather than forced to a direction
-- [x] ENL as a parameter, default 4.4 → P7 · matches `sar:looks_equivalent_number` on
-  the IW products, and is a parameter because it depends on preprocessing
-- [x] UI states expected false-positive count = alpha × pixel count → P7 · on the run
-  detail, next to the observed crossing count, with the note that only the MMU
-  separates the two
-- [x] Runs on unfiltered multilook data only → P7 · no speckle filter exists anywhere in
-  the radar path, so this cannot be violated by configuration
-
-### R8. General bitemporal change (optical, unsupervised) — 🟢 P8
-
-**Question:** Has anything at all changed between these two dates?
-**Sensor:** Sentinel-2 L2A, all 10 m and 20 m bands resampled to 10 m.
-
-**Detector:** `irmad_cva`. Run IR-MAD between the two dates to obtain change variates
-that are invariant to linear radiometric differences, then compute the chi-squared change
-magnitude from the standardised MAD variates and derive a per-pixel no-change
-probability. Separately compute a change vector direction in index space for the
-explanation layer.
-
-**Defaults:** threshold on no-change probability at 0.05, iterate IR-MAD to convergence or
-50 iterations, MMU 1000 m².
-
-**Grounding:** Nielsen, A.A. (2007), The regularized iteratively reweighted MAD method for
-change detection in multi- and hyperspectral data, *IEEE Transactions on Image
-Processing* 16(2), 463-478, <https://doi.org/10.1109/TIP.2006.888195>. Change vector
-direction framing: Bovolo, F. & Bruzzone, L. (2007), A theoretical framework for
-unsupervised change detection based on change vector analysis in the polar domain, *IEEE
-TGRS* 45(1), 218-236, <https://doi.org/10.1109/TGRS.2006.885408>.
-
-**Use when:** the user does not know what they are looking for. This is the catch-all and
-should be described that way.
-
-**Limitations:** bitemporal only, so it has no notion of seasonality and will flag
-phenology as change unless the two dates are phenologically matched; the app must enforce
-a same-season-window constraint by default and warn loudly if the user overrides it.
-
-- [x] IR-MAD iterated to convergence or 50 iterations → P8
-- [x] Chi-squared no-change probability → P8
-- [x] CVA polar-domain direction for the explanation layer → P8 · NDVI and NBR
-  direction are reported over the changed area
-- [x] Same-season-window constraint enforced by default, loud override warning → P8 ·
-  monthly reference planes enforce a window narrower than the 45-day default; missing
-  seasonal data and the expert all-season override both emit stored detector notes, and
-  the UI warns before queueing override reanalysis
-
-### 8.1 Mask chain components
-
-Referenced by recipes by name.
-
-- `cloudscore_plus` — Cloud Score+ `cs` band, threshold 0.60 by default (values 0.50 to
-  0.65 are the documented working range). Available through GEE or the published product.
-  Pasquarella, V.J. et al. (2023), Comprehensive Quality Assessment of Optical Satellite
-  Imagery Using Weakly Supervised Video Learning, CVPR Workshops,
-  <https://doi.org/10.1109/CVPRW59228.2023.00206>.
-- `s2cloudless` — fallback when Cloud Score+ is unavailable, threshold 0.4 probability,
-  with a shadow projection buffer derived from solar geometry.
-- `scl_shadow` — Sentinel-2 SCL classes 3 (cloud shadow), 8, 9, 10 (clouds and cirrus),
-  dilated by 2 pixels.
-- `snow` — SCL class 11 plus an NDSI > 0.4 test.
-- `s1_terrain` — layover and shadow mask from GLO-30, plus a slope exclusion.
-- `s1_border_noise` — GRD border noise removal where the product provides the annotation.
-- `water_permanent` — optional exclusion of permanent water using a static layer, for
-  recipes where water flicker is noise.
-
-Every mask contributes named pixel counts to `mask_summary_json`, and the UI shows the
-breakdown. The user must always be able to see how much of their AOI each mask removed on
-a given date.
-
-- [x] `cloudscore_plus` → P2 · preferred whenever a `cs` asset is published
-- [x] `s2cloudless` → P2 · probability fallback with solar-geometry shadow projection
-- [x] `scl_shadow` → P2 · `snitch/masks.py`
-- [x] `snow` → P2
-- [x] `s1_terrain` → P7 · GLO-30 slope and D8 HAND layers over RTC imagery
-- [x] `s1_border_noise` → P7 · not applicable to the selected RTC collection; GRD
-  border annotations never enter the local reference path
-- [x] `water_permanent` → P8 · optional aligned static layer with named pixel counts
-- [x] Named per-mask pixel counts in `mask_summary_json` → P2
-- [x] Per-mask breakdown visible in the UI → P4
+Every image keeps how much of the site each mask took away, and the interface shows it.
 
 ---
 
-## 9. Data quality and vocality
-
-This section is a feature, not error handling.
+## 9. Knowing whether anything could be seen
 
 ### 9.1 The gate
 
-Each recipe declares `min_valid_fraction`, default 0.70. A run that cannot meet it does
-not produce a weak alert; it produces a diagnostic and a visible gap in the timeline. The
-project timeline widget renders three distinct states per date: green (observed and
-scored), amber (observed but insufficient valid pixels), grey (no acquisition). Never
-render amber and grey the same way.
+A date on which less than `min_valid_fraction` of the site (70%) was visible is not scored. It
+does not become a weak alert, it becomes a visible gap. What could be seen is always rounded down:
+69.7% must not read as the 70% it falls short of.
 
-- [x] `min_valid_fraction` declared per recipe, default 0.70 → P2
-- [x] Gate produces a diagnostic and no run → P2
-- [x] Three-state timeline: green / amber / grey, visually distinct → P4
+Whether a site can still be seen is judged when the last of the waiting images has been looked at,
+not after each of them. Otherwise every site would begin, and return from every outage, with
+the news that nobody has seen it for weeks.
 
-### 9.2 Diagnostic taxonomy
+### 9.2 Problems
 
-Codes are stable strings. Each has a template message, a severity, and a suggested remedy
-shown in the UI.
+A problem is kept as one open record that says since when, not as one warning per cloudy day, and
+is closed when it is no longer true, or when no method that is on is affected by it any more. An
+`error` means that something is not being watched. A message goes out about it, and nobody can dismiss
+it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`.
 
-| Code | Severity | Meaning | Status |
-|---|---|---|---|
-| `NO_ACQUISITION` | info | No scene covering the AOI in the expected window | [x] P2 |
-| `ACQUISITION_OVERDUE` | warning | No usable observation for more than N expected revisit cycles | [x] P2 |
-| `LOW_VALID_FRACTION` | warning | Valid pixels below the recipe gate | [x] P2 |
-| `PERSISTENT_OCCLUSION` | error | Three or more consecutive gated runs | [x] P2 |
-| `MISREGISTRATION` | warning | Geometric shift above tolerance | [x] P3 |
-| `ORBIT_MISMATCH` | error | Only off-orbit S1 scenes available | [x] P7 |
-| `BASELINE_TOO_SHORT` | error | Fewer observations than the detector requires | [x] P3 |
-| `BASELINE_SPANS_CONSTELLATION_EVENT` | warning | See 4.4 | [x] P2 |
-| `ADAPTER_FALLBACK` | warning | Primary source failed, a fallback served the data | [x] P1 |
-| `PROVENANCE_DISCONTINUITY` | warning | Run and baseline came from different adapters or processing levels | [x] P2 |
-| `SATURATION` | warning | A large fraction of pixels at the index's extreme value | [x] P3 |
-| `DETECTOR_ASSUMPTION` | warning | Detector emitted a note about a violated assumption | [x] P3 |
-| `QUOTA_LOW` / `QUOTA_EXHAUSTED` | warning / error | GEE compute quota state | [x] P10 |
-| `SOURCE_UNREACHABLE` | error | All adapters failed | [x] P1 |
-| `RUN_FAILED` | error | Unhandled exception, with traceback in `detail_json` | [x] P3 |
+| Code | |
+|---|---|
+| `NO_ACQUISITION` | The catalogue has no new image of this site |
+| `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days) |
+| `LOW_VALID_FRACTION`, `PERSISTENT_OCCLUSION` | The last image, or three and more in a row, were too cloudy. An image that ends inside the site is not counted |
+| `ORBIT_MISMATCH` | No radar image from the chosen orbit |
+| `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |
+| `RADAR_MISSING` | "Construction" has no radar images to check its finds against |
+| `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
+| `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
+| `NOTIFICATION_FAILED` | A channel does not deliver |
+| `WORKER_DOWN`, `WORKER_STUCK`, `DISK_LOW` | Nothing is watched any more (§17) |
+| `SERVER_DOWN` | The pages cannot be opened; the sites are still watched (§17) |
+| `SCHEDULE_INVALID` | The schedule cannot be read |
+| `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
+| `QUOTA_LOW`, `QUOTA_EXHAUSTED` | Earth Engine budget. An error if new images have to wait for the next one |
+| `METHOD_UPDATED`, `CLOUD_MASK_SUBSTITUTED`, `MASK_UNAVAILABLE` | Good to know |
+| `MISREGISTRATION`, `SATURATION`, `DETECTOR_ASSUMPTION`, `PROVENANCE_DISCONTINUITY`, `BASELINE_SPANS_CONSTELLATION_EVENT` | A result is less sure |
 
-- [x] Diagnostic write helper → P0 · `snitch/db.py:diagnostic`
-- [x] Every local code has a template message, severity, and suggested remedy → P2 ·
-  stable severity/remedy metadata is stored in `detail_json` and rendered on cards;
-  the GEE quota codes are raised by the pre-flight budget check in `gee.check_budget`
+### 9.3 Caveats
 
-### 9.3 Caveats on alerts
+What makes one alert less sure stands on that alert, in a list too and never behind a click. In
+addition to the last row above: cloud within 200 m of the change on that date, a site that was
+hidden before, a source that stepped in.
 
-Caveats are the subset of diagnostics that attach to a specific alert and must render as
-visible chips on the alert card, never buried in a details pane. An alert with caveats is
-still an alert, but the UI must make the caveat impossible to miss.
+### 9.4 The state of a site
 
-- [x] Caveat codes stored on the alert → P3
-- [x] Caveat chips always visible on the alert card → P4
-
-### 9.4 Health surface
-
-The dashboard has a persistent health strip showing, per project: last usable
-observation, days since, current diagnostic count by severity, and next scheduled poll. A
-project that has silently stopped seeing data must be as visually loud as a project
-raising alerts.
-
-- [x] Persistent health strip with all four fields per project → P4
+Each site has one state, worked out and not assumed: being watched, learning, blind, not being
+watched, not started, paused. In the list of sites those that are not being watched or cannot see
+come first, whatever has changed at the others.
 
 ---
 
-## 10. Alerting logic
+## 10. Alerting
 
-Raw threshold crossings are not alerts. Apply in order:
+A threshold crossing is not an alert. The unit is the event: a place where the ground changed.
+Each scored date is compared with every open event, and that event was, on that date,
 
-1. **Minimum mapping unit.** Discard connected components below the recipe's MMU. If
-   nothing survives, no alert.
-2. **Hysteresis.** A project enters the alerting state when the score crosses
-   `threshold`, and leaves it only when the score falls below `threshold * exit_ratio`
-   (default 0.7). This prevents flapping at the boundary.
-3. **Confirmation.** Recipes declaring `consecutive_confirmations > 1` raise a
-   `provisional` alert on the first crossing and upgrade it to `confirmed` on the Nth.
-   Provisional alerts are visually distinct and are automatically retracted (status set,
-   never deleted) if the next observations do not confirm.
-4. **Incident grouping.** A new alert within `incident_window` days (default 30) of an
-   open incident, with spatially overlapping geometry (IoU > 0.2), joins that incident
-   instead of opening a new one. An incident closes after `cooldown` days (default 45)
-   with no new alerts.
-5. **Cooldown.** No more than one notification per incident per `notification_cooldown`
-   (default 24 hours), regardless of how many alerts arrive.
-6. **Severity.** Derived from where the score and the changed area sit in the project's
-   own historical distribution, not from absolute values. Low is above threshold, medium
-   is above the 90th percentile of historical scores, high is above the 99th.
+- **seen**: a patch above the threshold stands on its ground,
+- **faint**: below the threshold, but above the lower bar for calling it over,
+- **hidden**: too much of its ground was masked to say anything,
+- **gone**: its ground was visible and looked normal.
 
-The reason no alert was raised must be recorded on the run. "Below threshold", "below
-MMU", "awaiting confirmation", and "gated" are all distinct and all shown in the run
-history.
+1. **Size.** Connected patches smaller than `min_mapping_unit_m2` do not count. A date is judged by
+   the highest level at which a patch of that size still stands, not by its most extreme pixel.
+2. **Hysteresis.** An event opens at `threshold` and goes on down to `threshold × exit_ratio`
+   (upside down for probabilities), so that it does not flicker.
+3. **Confirmation.** An event is confirmed when *the same ground* stands on
+   `consecutive_confirmations` clear dates in a row. Two different specks of noise do not confirm
+   each other, and a cloudy date neither confirms nor breaks the row. Each piece of ground looks
+   back for itself, over up to 40 images where clouds were in the way, whatever else goes on at the
+   site. R2 and R6 have their own published rules.
+4. **Places.** A patch belongs to the event it overlaps, or to one less than 250 m away; otherwise
+   it opens a new one. More than eight new places on one date are one widespread event. An event
+   ends when its ground has looked normal for `alerts.cooldown_days` (45). One that was never
+   confirmed ends after as many normal dates as it would have taken to confirm it, two at least.
+5. **News.** An alert is raised when an event opens, is confirmed, grows, or rises to high severity
+   or past a bar that somebody has set for messages. Growth is new ground that has been seen often
+   enough and is at least a tenth of what was known, or new ground seen once that is at least as
+   large as all of it. Everything else is recorded and stays quiet. Whether anybody gets a message
+   is decided in §13.4.
+6. **Severity** is how unusual this is *for this site*, by strength or by size: above 90% of the
+   dates before the event began is medium, above 99% high. With fewer than ten such dates, size
+   alone decides. An event keeps the worst it has been, and one that stays as it is stays as severe
+   as it is. New ground counts for it once it is confirmed.
 
-- [x] Rule 1 — MMU component filtering → P6
-- [x] Rule 2 — hysteresis with `exit_ratio` → P6
-- [x] Rule 3 — provisional → confirmed, with retraction (never deletion) → P6
-- [x] Rule 4 — incident grouping by time window + IoU > 0.2, closure after cooldown → P6
-- [x] Rule 5 — notification cooldown per incident → P6
-- [x] Rule 6 — severity from the project's own historical distribution → P6
-- [x] No-alert reason recorded on the run, four distinct values → P6
+The newest alert stands for the event, on screen and in messages. Growth that one image showed and
+the next one did not is the exception: a cloud's shadow must not double a clearing for good
+(`alerting.speaks_first`).
+
+A verdict (real change, false alarm, not sure) is about the event and silences it. If the event
+grows, there is new ground to look at, and it comes back for review. "Not sure" also comes back
+when the event is confirmed. Every verdict can be undone.
+
+A verdict is given for an alert, and counts for what that alert showed. If one of those two things
+has happened since, it is refused, and the page shows the event as it is now. Otherwise a list that
+was opened in the evening could silence what grew over night (`alerting.decide`).
+
+A date that raised nothing says why: below the threshold, too small, waiting for confirmation, a
+known event going on, or not visible.
+
+Late images are judged by what was known, and past images can be scored again as a whole. One pass
+uses one set of settings, those saved when it begins; what is saved while it runs is for the images
+to come, or for the next pass. The events are then rebuilt. Verdicts, notes and what people were told
+carry over by place and time, also a verdict given while the pass runs, or afterwards on a page that
+still shows the old event. Growth that was there when somebody gave their verdict does not ask for
+another one.
 
 ---
 
 ## 11. Compute backends
 
-### 11.1 Local (default)
+### 11.1 Local
 
-Windowed COG reads over HTTP via `odc-stac` / `rasterio`, numpy and scipy for scoring.
-All detectors must have a working local implementation. This is the reference path and
-the one used for reproducibility.
+The default, and the reference. The network is most of the waiting, so long jobs read three images
+at a time.
 
-- [x] Windowed COG reads over HTTP → P1 · buffered AOI windows are reprojected onto one
-  common analysis grid without downloading whole scenes
-- [x] Every detector has a working local implementation → P3–P8 · R6 pairs optical data
-  with the nearest same-orbit RTC scene and fuses its Wishart increase significance
+### 11.2 Google Earth Engine
 
-### 11.2 Google Earth Engine (optional)
+Off unless it is set up (`adapters.gee.*`) *and* switched on for a site. It helps with learning
+and with looks at past images. New images are always scored locally, because the Earth Engine
+catalogue runs behind. R9 is the exception and runs there altogether.
 
-Enabled per-project, off by default, and only usable when the user has configured a
-service account and a registered Cloud project.
-
-Use GEE for the operations where the local path is slowest and GEE is strongest:
-
-- Baseline fitting over multi-year archives.
-- The historical backtest at project creation.
-- Retrieval of Cloud Score+ masking data.
-
-Do not use GEE for forward monitoring by default, because its catalogue ingestion trails
-the Copernicus Data Space and forward runs are cheap locally.
-
-Hard requirements:
-
-- Everything GEE computes is exported and stored locally as COGs plus a JSON sidecar
-  recording the exact script, the asset ids, the dates, and the algorithm version. Use
-  `xee` to bridge results into the same xarray objects the local path produces so
-  downstream code does not branch.
-- Track EECU consumption. Read the project's tier and remaining quota where the API
-  allows, estimate cost before submitting large tasks, and refuse to submit if the
-  estimate exceeds the remaining budget, raising `QUOTA_LOW` or `QUOTA_EXHAUSTED`.
-- Use batch `Export` tasks rather than synchronous `getDownloadURL` for anything
-  substantial. Synchronous requests have request-size and timeout limits that fail
-  unpredictably in automated loops.
-- Note in the settings UI that noncommercial projects have a monthly EECU-hour quota that
-  resets on the first of each month, that exceeding it degrades to restricted mode rather
-  than cutting off, that a daily EECU cap can be set in the Cloud console, and that
-  noncommercial status requires annual reverification. Link to
-  <https://developers.google.com/earth-engine/guides/noncommercial_tiers>.
-
-Any run using GEE records `compute_backend='gee'`, and the UI marks it, because it is a
-reproducibility-relevant fact.
-
-- [x] Per-project GEE toggle, off by default, service-account config → P10 ·
-  `POST /projects/{uuid}/gee`; needs both the global config and the project opt-in
-- [x] GEE used for baseline fitting, backtests, Cloud Score+ only → P10 ·
-  `gee.adapter_for` returns None for `forward`, so monitoring stays local
-- [x] Everything GEE computes exported locally as COG + JSON sidecar → P10 ·
-  `gee.persist` / `gee.sidecar` record the script, asset ids, dates, and version
-- [x] `xee` bridge so downstream code does not branch → P10 · `GeeAdapter.load`
-  returns the same `time, y, x` Dataset `as_array_dict` already normalises
-- [x] EECU tracking, pre-flight estimation, refusal above budget → P10 · the
-  `gee_usage` ledger, `estimate_eecu`, and a monthly/daily `check_budget` refusal
-- [x] Batch `Export` tasks, never `getDownloadURL` for substantial work → P10 ·
-  above `adapters.gee.batch_export_eecu` the load submits an Export task, and refuses
-  when no export bucket is configured rather than falling back to a synchronous download
-- [x] Settings UI explains the noncommercial tier and links the guide → P10
-- [x] `compute_backend` column on `run` → P0
-- [x] UI marks GEE-backed runs → P10
+- The cost is estimated before anything is submitted, and refused above the monthly or daily
+  budget.
+- Large results go through an export to a bucket, never through a direct download.
+- What was computed there is stored here, with a file that names script, images and version.
+- A result from Earth Engine is marked as one.
+- The packages are optional, and Snitch runs without them.
 
 ---
 
-## 12. Explanation generation
+## 12. Explanations
 
-### 12.1 Deterministic layer (always present, never optional)
+### 12.1 The sentence that is always there
 
-Generated from the run summary by a template engine keyed on the recipe. It must state,
-in plain language:
+Put together from the numbers, without a model. It says what is new, how much changed and in how
+many patches, what that looks like and by which numbers, what was compared with what, how unusual
+it is for this site, how much could be seen, and what makes it less sure. For example:
 
-- What was compared: the target date and the reference or baseline period, named
-  explicitly.
-- How much changed: area in hectares and as a percentage of the AOI, plus number of
-  distinct patches and the size of the largest.
-- In which direction: the index deltas and their plain-language reading, for example
-  "vegetation index fell sharply while shortwave infrared rose, a pattern consistent with
-  vegetation removal or burning".
-- How unusual it is: where this score sits in the project's own history, for example "the
-  highest score in 47 observations".
-- What the caveats are: every caveat code rendered as a sentence.
+> Seen on 2 clear dates in a row, so this change is now confirmed. 182 hectares (45.7% of the site)
+> changed, in a single patch. It looks like vegetation that was cleared or burnt: NDVI fell by 0.51,
+> NBR fell by 0.66. Compared: the image of 22 Dec 2026 with what was normal here from 30 Oct 2024 to
+> 14 Nov 2026. This is the strongest change on 59 dates at this site. 100% of the site could be seen
+> that day.
 
-Example output:
+### 12.2 A vision model, optional
 
-> Between 2026-03-14 and 2026-08-19, 4.2 hectares changed across 3 patches, the largest
-> being 2.9 hectares. NDVI fell by 0.31 and NBR by 0.44 across the changed area, a
-> pattern consistent with vegetation removal. This is the highest change score in 47
-> observations of this site. 82% of the area was cloud-free on the target date.
-
-- [x] Template engine keyed on the recipe → P3
-- [x] States what was compared, explicitly named → P3
-- [x] States how much changed (ha, % of AOI, patches, largest) → P3
-- [x] States direction with a plain-language reading → P3
-- [x] States how unusual against the project's own history → P3
-- [x] Renders every caveat code as a sentence → P3
-
-### 12.2 Optional VLM layer
-
-If configured, send the before chip, the after chip, and the overlay chip to a vision
-model along with the deterministic summary as context, and store the response in
-`explanation_llm`.
-
-Rules: it is rendered in a visually distinct block labelled as machine-generated and
-unverified; it may never modify severity, confidence, or whether an alert fires; it is
-never included in an evidence export by default; and if the model is unavailable the
-alert is produced normally without it. State in the UI that vision models are unreliable
-on 10 m multispectral imagery.
-
-- [x] VLM call with the three chips + deterministic summary → P9
-- [x] Rendered in a distinct block, labelled machine-generated and unverified → P9
-- [x] Never modifies severity, confidence, or whether an alert fires → P9
-- [x] Excluded from evidence exports by default → P9
-- [x] Alert produced normally when the model is unavailable → P9
-- [x] UI states VLMs are unreliable on 10 m multispectral imagery → P9
+If it is set up, a model gets the pictures and the sentence above and may add a description. It is
+shown apart, labelled as unverified, left out of exports, and cannot change severity, confidence
+or whether an alert is raised. Without it, or when it fails, nothing is missing.
 
 ---
 
-## 13. Frontend
+## 13. Screens and messages
 
 ### 13.1 Screens
 
-**Dashboard.** Health strip across the top. Below it, a unified reverse-chronological
-feed of alerts and error-severity diagnostics across all projects, filterable by project,
-severity, status, and date. Each alert card: thumbnail overlay chip, project name, date,
-severity, one-line explanation, caveat chips, and triage buttons (true / false / unclear /
-acknowledge).
+| Path | |
+|---|---|
+| `/` | Which sites are watched and which are not, and the events that need a decision, worst first |
+| `/events` | All events with filters; verdicts for one or several, with undo |
+| `/alerts/<uuid>` | One event: is it real? Before and after, where, since when, every image of that ground, who was told |
+| `/projects/<uuid>` | One site: map with the picture of any date, a chart per method, `…/images`, `…/settings` |
+| `/runs/<uuid>` | What one method made of one image |
+| `/new` | A new site |
+| `/settings` | Messages, access, sources, storage |
 
-**Project list.** Table with sparkline of recent scores, last observation date, open
-incident count, diagnostic count, and status.
+"To review" is what is worth a person's time, by the same rule that decides about messages (§13.4).
+What only one image shows so far, and is small, is listed apart as "early".
 
-**Project detail.** Four tabs.
+Every screen says within half a minute when the server does not answer. A page that was left open
+must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
+faults, so anything else comes from a proxy or a page about maintenance and counts as no answer.
 
-- *Map*: MapLibre with the AOI, the latest change overlay served by TiTiler, a
-  before/after swipe comparator, and toggleable mask layers.
-- *Timeline*: every observation as a coloured tick (green/amber/grey per 9.1) on a
-  horizontal axis with the score plotted above it and the threshold as a horizontal line.
-  Clicking a tick opens that run.
-- *Alerts*: the project's alerts and incidents.
-- *Health*: diagnostics, adapter status, baseline info, quota state.
+Lists refresh by themselves, except while somebody has selected something or opened further pages.
+What was decided on a page keeps its place there. If the session ends, the page waits behind the
+sign-in with everything that was typed.
 
-**Project creation wizard.** Four steps, described in 13.2.
+### 13.2 A new site
 
-**Run detail.** Everything about one run: input scenes with links to source, mask
-breakdown table, score histogram, parameters, detector version, timing, and a "download
-run bundle" action.
+Three steps on one page: *where* (draw, load a GeoJSON or KML file, or look up a place), *what to
+watch for* (the questions of §8), *name*. Snitch shows how often the satellites really saw this
+area and, for radar, from which orbits. Watching starts right away, with the published defaults.
 
-**Settings.** Adapters and credentials, GEE configuration, notification channels, storage
-usage, recipe registry browser.
+All the ground that an outline encloses counts, on both sides of a point where its lines cross. One
+with more than 10,000 corners is thinned out, by ten metres at most, which is one pixel.
 
-- [x] Dashboard: health strip + unified filterable feed + alert cards with triage → P4
-- [x] Project list with sparklines and counts → P4
-- [x] Project detail — Map tab (AOI, TiTiler overlay, swipe comparator, mask toggles) → P4
-- [x] Project detail — Timeline tab (three-state ticks, score plot, threshold line) → P4
-- [x] Project detail — Alerts tab → P4
-- [x] Project detail — Health tab → P4
-- [x] Run detail with scene links, mask table, histogram, params, bundle download → P4/P9
-- [x] Settings screen → P4
+Trying a method on past images and choosing another threshold comes later, in the settings of the
+site. There the real alert rules are played over the stored scores: how many events there would
+have been, how many confirmed, and on which dates somebody would have been told.
 
-### 13.2 The creation wizard
+### 13.3 Pictures
 
-This is where the simple-user-experience requirement is won or lost.
+- Before and after always have the same colours, from one range of values per site. Two pictures
+  stretched one by one make change up.
+- "Before" is the clearest recent image from before the change began, not simply the last one. Only
+  images that this method has scored, or learned from, are known to be from before. One that another
+  method could read and this one could not yet may show the change already, and two pictures that
+  look the same make a real change look like a false alarm.
+- The change is outlined, not covered.
+- Every picture says which day it was taken.
+- What radar found is shown on photographs as well (`photographs.py`): the last clear one from
+  before the change and the first clear one from after it, but none from after the change was over.
+  Radar pictures take training to read, and the question on the page is whether the change is
+  real. No alert waits for these photographs, and nothing is measured on them. While there is none
+  from after, the one from before shows what kind of place it is.
+- The whole site is kept as every image showed it, clouds included. "Nothing changed" and "too
+  cloudy" are claims, and this is what they were made from.
 
-**Step 1, Where.** Draw a polygon, upload a GeoJSON/KML, or paste coordinates. Show the
-area and warn above 500 km² that runs will be slow. Immediately show which Sentinel-1
-relative orbits cover the AOI and how many usable Sentinel-2 observations exist in the
-last two years, so the user learns before committing whether this site is even
-monitorable.
+### 13.4 Messages
 
-**Step 2, What.** A card grid of the eight recipes, each phrased as its `plain_question`,
-with an icon, the sensor it uses, its revisit cadence, and a "why this method" link
-opening the reference. No jargon on the card face.
+Channels: email, Slack, Matrix, webhook, desktop. Each can be tried with a test message.
 
-**Step 3, Calibrate.** This is the core interaction and must be built carefully.
+**What is sent** (`alerting.worth_telling`), decided for each channel when the message goes out
+and not when the alert was raised:
 
-On entering this step, enqueue a backtest job covering the last three years (or the
-maximum the recipe's baseline allows). Show progress honestly. When it completes, render:
+- An event is announced when it is confirmed, or at first sight if it is at least medium
+  (`alerts.notify_first_sighting`). About half of the small changes seen once are gone on the next
+  image.
+- Again when it is confirmed, grows, or becomes severe; at most once in 24 hours.
+- Not below `alerts.notify_min_severity`, and never after somebody has given a verdict.
+- One message per site and check, with pictures, whatever happened there that night. Who hears of an
+  event for the first time is told how large it is, and not that it has grown.
 
-- A histogram of every historical score computed for this AOI.
-- A draggable vertical threshold line, initialised at the recipe default.
-- A live-updating list of the historical dates that *would have* alerted at the current
-  threshold, each with a before/after thumbnail pair.
-- A live counter: "at this threshold you would have received N alerts in 3 years, roughly
-  one every M weeks."
+**An alert is never given up.** A channel that fails is tried again after 1, 5, 30 and 120
+minutes, and from then on every 12 hours. After three failures that is a problem of its own,
+reported through the channels that work. While no channel is switched on, alerts wait for one. When
+a channel works again, whatever has been waiting goes out at once, as one message per site about how
+things are now. The event says who was told, when, and what is still on its way.
 
-The user tunes by dragging and looking at real past events at their own site. They never
-have to understand what a robust z-score is. Store the chosen threshold and the backtest
-artifact id on the project, so the calibration itself is part of the audit trail.
+A mail server may take the message and refuse one of its readers. That one gets it again alone, five
+times at most; an address that does not exist is reported at once. What has been reviewed in the
+meantime is not sent.
 
-Provide an "I don't know, use the published default" button that keeps the recipe default
-and records that choice.
+Scoring past images again tells nobody anything twice, and does not forget what was still to be
+told: the new event takes the place of the old one in the queue.
 
-**Step 4, Watch.** Name the project, choose the schedule (the app suggests one derived
-from the actual revisit cadence at that latitude rather than offering an arbitrary cron
-box), choose notification channels, and activate.
+**About Snitch itself** (`alerts.notify_problems`): a message when a problem that stops the
+watching has lasted an hour, again when it has lasted another week, and at once if it comes back
+after a day without it. What comes and goes is said once a week.
 
-- [x] Step 1 — draw / paste GeoJSON / import polygon KML → P5
-- [x] Step 1 — area readout with a >500 km² slowness warning → P5
-- [x] Step 1 — S1 orbit coverage and S2 usable-observation count, shown before committing → P5
-- [x] Step 2 — recipe card grid, plain questions, no jargon, "why this method" link → P5
-- [x] Step 3 — backtest job with honest progress → P5
-- [x] Step 3 — score histogram → P5
-- [x] Step 3 — draggable threshold line → P5
-- [x] Step 3 — live list of would-have-alerted dates with matched-stretch thumbnail pairs → P5
-- [x] Step 3 — live "N alerts in 3 years, one every M weeks" counter → P5
-- [x] Step 3 — chosen threshold stored on the project with its provenance → P5
-- [x] Step 3 — "use the published default" button, choice recorded → P5
-- [x] Step 4 — name, suggested schedule from real revisit cadence, activate → P5
+**Sign of life** (`alerts.sign_of_life_days`, 7): that the watch goes on, which sites it leaves out
+and how much waits for review. Snitch cannot report that its own computer is off. A message that
+stays away can.
 
-### 13.3 Presentation rules
+A webhook receives JSON with `id`, `type`, `title` and `url`, where `type` is one of
 
-- Never show a change overlay without the mask layer available as a toggle.
-- Never show an alert without its caveat chips.
-- Before/after chips are always rendered with identical stretch parameters, computed once
-  from the baseline, and the stretch values are printed on the image. Independently
-  stretched pairs manufacture apparent change and must not be produced.
-- Every score displayed carries its units and a tooltip with `threshold_semantics` from
-  the detector spec.
-- Every recipe name in the UI links to its reference.
+| `type` | Besides |
+|---|---|
+| `alert` | `project`, `project_uuid`, and `alerts`, each with `event_uuid`, `method`, `reason`, `sensed_at`, `first_seen_at`, `severity`, `confidence`, `score`, `threshold`, `changed_area_ha`, `new_area_ha`, `location`, `explanation`, `caveats`, `url` |
+| `problem` | `problems` |
+| `sign_of_life` | `to_review` and `sites`, each with its `state` |
+| `test` | |
 
-- [x] Mask layer toggle always available alongside any overlay → P4
-- [x] Caveat chips always rendered with an alert → P4
-- [x] Identical stretch across before/after, values printed on the image → P3
-- [x] Every score carries units + `threshold_semantics` tooltip → P4
-- [x] Every recipe name links to its reference → P4
-
-### 13.4 Notifications
-
-Pluggable channels, all optional: webhook (POST JSON), email (SMTP), Slack, Matrix, and a
-local desktop notification. Payload contains the alert summary, the deterministic
-explanation, a link to the alert in the UI, and the caveat list. Notifications respect the
-cooldown in section 10.
-
-- [x] Webhook channel → P6
-- [x] Email (SMTP) channel → P6
-- [x] Slack channel → P6
-- [x] Matrix channel → P6
-- [x] Local desktop notification → P6
-- [x] Payload carries summary, explanation, UI link, caveats → P6
-- [x] Cooldown respected → P6
+The same `id` means the same news, if it should arrive twice. An email carries it as its
+`Message-ID`.
 
 ---
 
-## 14. API surface
+## 14. API
 
-REST, JSON, prefix `/api/v1`. All list endpoints paginate with `limit`/`cursor`.
+REST and JSON under `/api/v1`. Lists give `items`, `total` and `next_cursor`. Interactive
+documentation is at `/docs`.
 
 ```
-GET    /projects
-POST   /projects
-GET    /projects/{uuid}
-PATCH  /projects/{uuid}
-POST   /projects/{uuid}/pause
-POST   /projects/{uuid}/activate
-DELETE /projects/{uuid}                  soft delete only
-POST   /projects/{uuid}/backtest         start or restart calibration
-GET    /projects/{uuid}/backtest         status + score distribution
-POST   /projects/{uuid}/threshold        set threshold, records provenance
-POST   /projects/{uuid}/run-now          force a poll + run cycle
-POST   /projects/{uuid}/reanalyse        re-run history with new params
-                                         (creates new runs, supersedes old)
-GET    /projects/{uuid}/observations
-GET    /projects/{uuid}/runs
+GET    /overview                                 everything the first screen shows
+GET    /events                                   one entry per event; site, method, review, state,
+                                                 severity, confidence, since, until, sort
+GET    /alerts/{uuid}                            the whole story of its event
+PATCH  /alerts/{uuid}                            verdict and note, for the event; 409 if there is
+                                                 news since this alert
+POST   /alerts/{uuid}/photographs                look for photographs of what radar found
+POST   /alerts/triage                            one verdict for several events; `outdated` names
+                                                 those with news
+
+POST   /aoi/preview                              the area as Snitch reads it
+POST   /aoi/supply                               how often satellites see it, from which orbits
+
+GET    /projects            POST /projects
+GET    /projects/{uuid}     PATCH …     DELETE …         delete keeps the data
+POST   /projects/{uuid}/activate | pause | run-now | gee
+GET    /projects/{uuid}/history | images | alerts | runs | observations | jobs | health
+GET    /projects/{uuid}/methodologies            POST adds one
+PATCH  /projects/{uuid}/methodologies/{id}       settings, on or off, rescore
+DELETE /projects/{uuid}/methodologies/{id}
+POST   /projects/{uuid}/methodologies/{id}/rehearse    what other settings would have reported
+POST   /projects/{uuid}/methodologies/{id}/relearn     learn afresh what is normal
+POST   /projects/{uuid}/backtest                 look back; GET says how far it is
+POST   /projects/{uuid}/reanalyse                score past images again
+POST   /projects/{uuid}/threshold
+
 GET    /runs/{uuid}
-GET    /projects/{uuid}/alerts
-GET    /alerts/{uuid}
-PATCH  /alerts/{uuid}                    triage status and note
-GET    /projects/{uuid}/incidents
-GET    /diagnostics                      global, filterable
-POST   /diagnostics/{id}/acknowledge
-GET    /recipes                          registry with references
-GET    /detectors                        specs incl. param schemas
-GET    /health                           adapters, worker, queue depth, storage
-GET    /projects/{uuid}/export           evidence bundle, see 15
+GET    /artifacts/{id}/raw | overlay | overlay.png
+GET    /projects/{uuid}/export | /runs/{uuid}/export | /alerts/{uuid}/export
+
+GET    /diagnostics | /diagnostics/summary       POST …/acknowledge
+GET    /recipes | /detectors
+GET    /notifications                            POST /notifications/{channel}/test
+GET    /config              PUT /config
+GET    /health                                   sources, worker, queue, storage
+POST   /maintenance/gc                           what could be deleted; deletes with dry_run=false
+POST   /pwtt/assess
+POST   /auth/login | /auth/logout                GET /auth/status
 ```
 
-Tiles are served by the `tiler` service at `/tiles/{artifact_sha}/{z}/{x}/{y}.png` with a
-signed short-lived token issued by the API.
-
-- [x] Project CRUD + pause/activate/soft-delete → P0/P4
-- [x] Backtest start/status endpoints → P5
-- [x] Threshold endpoint recording provenance → P5
-- [x] `run-now` and `reanalyse` (new runs supersede old) → P3
-- [x] Observations / runs / run detail endpoints → P3
-- [x] Alerts / alert detail / triage PATCH / incidents → P6
-- [x] Diagnostics list + acknowledge → P2
-- [x] Recipes and detectors registries → P3
-- [x] `/health`: adapters, worker, queue depth, storage → P0
-- [x] Export endpoint → P9
-- [x] Cursor pagination on every list endpoint → P4
-- [~] Signed short-lived tile tokens → P4 · the token endpoint and the unused TiTiler
-  service were removed in the 2026-08 audit fixes: tokens were issued but nothing ever
-  verified or consumed them. Overlays today are deck.gl vector geometry plus renderable
-  mask PNGs from the API; restore COG tiling (with verification on the tiler side)
-  when a use case needs it
+Without credentials `/health` still answers `{"ok": true}`, for uptime probes. Who may use the
+rest is described in [SECURITY.md](SECURITY.md).
 
 ---
 
-## 15. Provenance and export
+## 15. Evidence bundles
 
-Any alert, run, or whole project can be exported as a zip bundle containing:
-
-- `manifest.json` with schema version, export timestamp, Snitch version and git
-  commit, and a sha256 for every file.
-- The source COGs used, or if too large, the STAC item JSON plus the exact source URIs
-  and byte ranges read.
-- The score raster, the mask raster, and the chips.
-- The full run record including detector id, version, and every resolved parameter.
-- `method.md`, auto-generated: the recipe definition, the citation, the reference URL, the
-  threshold and how it was chosen (default or calibrated, with the calibration artifact),
-  and the stated limitations.
-- `diagnostics.json`, every diagnostic touching the exported records.
-
-The bundle must be sufficient for a third party with no access to the running system to
-understand what was claimed and on what basis. This is what makes findings defensible.
-
-- [x] `manifest.json` with version, commit, timestamp, per-file sha256 → P9
-- [x] Source COGs or STAC items + URIs + byte ranges → P9
-- [x] Score raster, mask raster, chips → P9
-- [x] Full run record with every resolved parameter → P9
-- [x] Auto-generated `method.md` → P9
-- [x] `diagnostics.json` → P9
-- [x] Exportable at alert, run, and project granularity → P9
+An alert, a result or a whole site can be downloaded as a ZIP that somebody without Snitch can
+check: `README.md`, `method.md` (the claim, the method, where the threshold came from, what the
+method cannot tell), the records as JSON, catalogue entries and addresses of all images including
+those that defined "normal", the rasters, the pictures (with the photographs of what radar found),
+and `manifest.json` with a SHA-256 of every file. Text by a vision model is left out.
 
 ---
 
 ## 16. Configuration
 
-Single `config.yaml` plus environment overrides. Keys:
+`config.SETTINGS` is the one definition of every setting: default, type, limits, explanation. The
+Settings page is generated from it. The later one of these wins:
 
-```yaml
-storage: {data_dir, max_artifact_gb, gc_enabled: false}
-adapters:
-  cdse: {enabled: true, credentials_env: [...], timeout_s: 60}
-  earthsearch: {enabled: true}
-  planetarycomputer: {enabled: false}
-  gee: {enabled: false, service_account_json: null, project_id: null,
-        monthly_eecu_budget: 100, daily_eecu_cap: 10}
-scheduler: {max_concurrent_runs: 2, poll_jitter_minutes: 30}
-alerts: {default_exit_ratio: 0.7, incident_window_days: 30,
-         cooldown_days: 45, notification_cooldown_hours: 24}
-explanations: {vlm_enabled: false, vlm_endpoint: null, vlm_model: null}
-notifications: {...}
-ui: {password: null}
-```
+1. the default,
+2. `config.yaml`, which comes with the program and is only read,
+3. `settings.yaml` in the data folder: what was entered on the Settings page, and nothing else,
+4. the environment, or `.env`: `SNITCH_UI__BASE_URL` is `ui: base_url`.
 
-Credentials never appear in logs, exports, or the API. The `/health` endpoint reports
-credential presence and validity, never values.
+Files are read again when they change, so a click reaches the worker without a restart. One with a
+mistake in it is reported in the log and the last good version stays in force. At the start there is
+none, and Snitch says what is wrong and stops. The page does not
+write to `config.yaml`, because that is under version control: an update would collide with it, and
+a commit would publish passwords. The data folder itself cannot be changed on the page. Nor can a
+channel be switched on there that has nowhere to send to.
 
-- [x] `config.yaml` with every key above → P0
-- [x] Environment variable overrides → P0
-- [x] Credentials never in logs, exports, or the API → P0
-- [x] `/health` reports credential presence and validity, never values → P0
+Credentials for other services come from the environment or `.env` only (`.env.example` lists
+them). They do not appear in logs, exports or answers of the API, which says whether one is present
+and no more.
 
 ---
 
-## 17. Build order
+## 17. Who watches the monitor
 
-Each milestone is independently demonstrable. Do not proceed until the previous one works
-end to end. (Mapped to phases P0–P10 in Part I.)
+A dead worker and a quiet site look the same from outside. So `api` and `worker` watch each other.
+Both do the rounds once a minute (`watchdog.tick`):
 
-1. **Skeleton.** Schema, migrations, job queue, worker loop, health endpoint, Docker
-   Compose. Prove a job can be enqueued, leased, executed, and completed. → **P0**
-2. **Ingest.** The `cdse` and `earthsearch` adapters, windowed loading, the artifact
-   store. Prove you can pull a clipped, reprojected Sentinel-2 stack for a drawn AOI.
-   → **P1**
-3. **Masks and gates.** Mask chain, valid fraction, the diagnostic taxonomy, and the
-   three-state timeline. Prove the app is loud about a cloudy month. → **P2**
-4. **First detector end to end.** R1 (`harmonic_residual`) plus baseline fitting,
-   scoring, thresholding, morphology, run persistence, deterministic explanation, and a
-   rendered alert. This exercises the whole spine. → **P3**
-5. **Frontend core.** Dashboard, project detail, MapLibre map, timeline, alert cards.
-   → **P4**
-6. **Wizard and calibration.** Backtest job, score histogram, draggable threshold with
-   live historical alerts. This is the highest-value UI work in the project. → **P5**
-7. **Alerting rules.** Hysteresis, confirmation, incidents, cooldowns, notifications.
-   → **P6**
-8. **Radar path.** S1 loading, orbit constraints, preprocessing, then R4 and R7. → **P7**
-9. **Remaining recipes.** R2, R3, R5, R6, R8. → **P8**
-10. **Export and provenance.** Evidence bundles, `method.md` generation. → **P9**
-11. **GEE backend.** Optional adapter, quota tracking, xee bridge for baseline fitting and
-    backtests. → **P10**
+- Each leaves a heartbeat, and reports the other after ten minutes of silence.
+- A job without progress for three hours, or less than 1 GB of free disk space, is reported. On a
+  disk that is completely full nothing can be recorded. The page looks for itself, and the worker
+  sends the message without a record.
+- Messages about this are sent directly and not through the queue, because they may have to say
+  that nobody works on the queue.
+- Neither can report that the whole computer is off. That is what the sign of life is for.
+
+After a laptop wakes up both have been silent for hours and neither is broken. Silence is
+therefore measured up to the last time the process that asks was itself awake, not up to now.
 
 ---
 
-## 18. Testing and acceptance
+## 18. Tests
 
-**Unit.** Every detector against synthetic arrays with known injected change, verifying
-both detection and the absence of detection in unchanged regions. Every mask against
-fixtures with known pixel counts.
+`python -m pytest tests -q`. They need no network, and run in about two minutes.
 
-**Golden fixtures.** Ship a small set of cached STAC responses and clipped COGs for three
-sites with known events (a documented burn, a documented flood, a documented clearing)
-and assert that the corresponding recipe detects them within a stated date tolerance and
-does not fire elsewhere in the series. These fixtures are the regression suite.
+- **Methods**: synthetic scenes with known change, and the same scenes without it. The false-alarm
+  rate of R7 is checked by simulation. R9 is compared with the reference package.
+- **Rules**: §10 is played out date by date; the rehearsal is compared with live monitoring on
+  random histories.
+- **Pipeline**: whole nights against an archive made of paper: late, cloudy, half and broken
+  images, dead sources, killed workers.
+- **Messages**: every way a channel can fail, against a clock that can be moved.
 
-**Property tests.** Score rasters never contain values where the mask is invalid. Runs are
-never mutated after `finished_at`. Every alert resolves to a run, an observation, and at
-least one artifact.
+`SNITCH_LIVE=1` adds three tests against the real Earth Search catalogue. Those that compare R9 with
+the reference package run where that package and an Earth Engine account are.
 
-- [x] Per-detector synthetic-change unit tests, both detection and non-detection → per phase
-- [x] Per-mask fixture tests with known pixel counts → P2
-- [ ] Golden fixtures: burn, flood, clearing, with date tolerance → P8
-- [x] Property: no score values where the mask is invalid → P3
-- [x] Property: runs never mutated after `finished_at` → P3
-- [x] Property: every alert resolves to run + observation + artifact → P3
+When a rule is added, break it on purpose and see a test fail. A rule that can be removed without
+any test noticing is not tested.
 
-**Acceptance criteria for v1:**
-
-- [ ] A user with no remote sensing knowledge can create a working monitor in under two
-      minutes.
-- [x] A month of total cloud cover produces zero alerts and a clearly visible amber gap
-      plus a `PERSISTENT_OCCLUSION` diagnostic.
-- [x] Killing the process mid-run leaves no partial alert and the job retries cleanly.
-- [x] Every alert in the UI links to its method reference in two clicks or fewer.
-- [ ] An exported evidence bundle can be understood by someone who has never seen the
-      application.
-- [x] Deleting the GEE credentials leaves every project functional on the local path ·
-      the optional backend is off by default and no local adapter imports or requires it.
+CI also installs Snitch with Docker the way the README says, on a machine that has never seen it,
+and reads a real satellite image in the worker. No other test notices when a library is missing
+from the image or when the data folder cannot be written to.
 
 ---
 
-## 19. Notes for the implementing agent
+## 19. Rules for changing it
 
-- Verify every DOI and URL in section 8 at build time and fail the recipe registry load if
-  a reference is unresolvable. A citation that does not resolve is worse than no citation.
-- Where this spec gives a numeric default drawn from the literature, keep it and cite it.
-  Where you must invent a default, mark it clearly in the recipe YAML as
-  `provenance: heuristic` so the UI can distinguish published thresholds from ones the app
-  made up.
-- Resist adding a "confidence score" that blends heterogeneous evidence into one number.
-  The confidence model here is deliberately coarse (provisional / confirmed) because a
-  fabricated continuous confidence is exactly the kind of false precision this application
-  exists to avoid.
-- OPEN questions (all now answered — see Part I): whether backtests should be capped by AOI
-  size, whether the S1 orbit choice should allow multi-orbit projects with per-orbit
-  baselines, and whether incidents should support manual merge and split.
+- Every reference must resolve: `python -m snitch.recipes` checks that, and CI runs it. Building
+  the image does not: an installation must not fail because a publisher's web server does.
+- Keep defaults from the literature and cite them. Mark the others `heuristic`.
+- No blended "confidence score". Provisional or confirmed is as precise as this can honestly be.
+- A new setting needs an entry in `recipes.PARAMS` or `config.SETTINGS`, or it is not accepted.
+- A new problem needs a title and a remedy in `explain.DIAGNOSTICS`.
+- Links in messages that were already sent (`/alerts/…`, `/projects/…`) keep working.
+- Say things in the words of §5.1 on screen, and leave the code's words in the code.
 
-- [x] Reference resolution verified at build time (`python -m snitch.recipes`) → P3
-- [x] Invented defaults marked `provenance: heuristic` → per phase · registry loading
-  fails if any default lacks `literature`, `statistical`, or `heuristic` provenance
-- [x] No blended continuous confidence score anywhere → all phases · confidence is only
-  provisional or confirmed; detector scores retain their stated physical/statistical units
+**Settled questions**
+
+- *Large areas* are slow, not wrong: a warning above 500 km², no refusal, up to the size that fits
+  into memory (`adapters.max_pixels`, about 5,000 km²). What counts is the rectangle around the
+  site, because that is read of every image. For battle damage Earth Engine sets the limit, 400 km².
+- *Sites across the 180° line*: no. Two sites, one on each side.
+- *Several radar orbits for one site*: no. Two orbits are two sites.
+- *Merging or splitting events by hand*: no. It would need an editor and an audit trail for a rare
+  need.
+- *Accounts*: no. Put Snitch behind something that has them.
+
+---
+
+## 20. Open
+
+- **No real scenes in the repository.** The methods were tried on real images of places with a
+  known history: clearings in Bolivia and Paraguay, the 2019 flood on the Platte River, the 2020
+  fires in Napa Valley, and the building of a factory in Texas. These are too large to ship, so the
+  tests use synthetic scenes. The terrain rules were tried on the elevation of 13 places, from the
+  Dutch lowland to the Matterhorn.
+- **`cdse` was never tried with an account.** That it reads images with S3 keys is known from the
+  documentation of Copernicus only.
+- **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
+  steeper than 5°, and floods are not looked for there.
+- **R2 was not tried on radar images of real forest clearing.** Its tests are synthetic.
+- **Looking back with a radar method** still shows radar pictures only. Photographs (§13.3) are
+  looked for when there is an event, and looking back opens none.
+- **Sentinel-2 L1C and Sentinel-1 GRD** are not read.

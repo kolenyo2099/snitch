@@ -1,9 +1,14 @@
 name: CI
 
+# On every branch, so that a mistake shows before it is merged.
 on:
   push:
-    branches: [main]
   pull_request:
+
+# A newer push makes the check of the one before pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
@@ -16,7 +21,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - name: Tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -rs
 
   frontend:
     runs-on: ubuntu-latest
@@ -32,3 +37,37 @@ jobs:
       - name: Typecheck + build
         run: npm run build
         working-directory: frontend
+
+  # What the README tells people to do, on a machine that has never seen Snitch.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        run: |
+          sed 's/^SNITCH_UI__PASSWORD=.*/SNITCH_UI__PASSWORD=ci/' .env.example > .env
+          docker compose up -d --build --wait
+      - name: The page answers, and the worker can read a satellite image
+        run: |
+          curl -fsS -H 'x-snitch-password: ci' http://127.0.0.1:8000/api/v1/overview
+          docker compose exec -T worker python -c "
+          import rasterio
+          bucket = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs'
+          with rasterio.open(bucket + '/10/S/EH/2018/9/S2A_10SEH_20180902_0_L2A/SCL.tif') as f:
+              print(f.read(1, window=((0, 4), (0, 4))))"
+      - name: What happened
+        if: failure()
+        run: docker compose logs
+
+  # On its own, because the web servers of publishers have bad days too.
+  citations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Do all references resolve?
+        run: python -m snitch.recipes

@@ -8,3 +8,4 @@ __pycache__/
 .impeccable/
 .env
 .env.local
+*.tsbuildinfo

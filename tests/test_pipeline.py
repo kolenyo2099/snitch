@@ -4,6 +4,7 @@ Runs entirely against a synthetic adapter, so it is a regression suite that need
 no network. Real cached-scene golden fixtures land in P8.
 """
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -34,14 +35,19 @@ class FakeAdapter:
     def health(self):
         return {"adapter": self.name, "ok": True}
 
+    def passes(self):
+        """When the satellite came by."""
+        first = datetime(2023, 1, 5, tzinfo=timezone.utc)
+        n = (datetime.now(timezone.utc) - first).days // 10
+        return [first + timedelta(days=10 * k) for k in range(n + 1)]
+
     def search(self, aoi, start, end, collection=None, limit=500, max_cloud=90.0):
-        out = []
-        d = datetime(2023, 1, 5, tzinfo=timezone.utc)
-        while d < datetime.now(timezone.utc):
-            if start <= d <= end:
-                out.append(self._scene(d))
-            d += timedelta(days=10)
-        return out[:limit]
+        return [self._scene(d) for d in self.passes() if start <= d <= end][:limit]
+
+    def day(self, scene) -> int:
+        """What the season and the noise of an image follow from."""
+        return (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
+                - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
 
     def _scene(self, d):
         iso = d.isoformat().replace("+00:00", "Z")
@@ -59,19 +65,21 @@ class FakeAdapter:
                               "assets": {}})
 
     def load(self, scene, aoi, bands):
-        day = (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
-               - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
+        day = self.day(scene)
         rng = np.random.default_rng(day)
         ndvi = np.full(SHAPE, 0.7 + 0.15 * np.sin(2 * np.pi * day / 365.25)) \
             + rng.normal(0, 0.01, SHAPE)
         scl = np.zeros(SHAPE, "float32")
         if self.event_date and scene.datetime[:10] >= self.event_date:
             ndvi[CLEAR, CLEAR] -= 0.5
-        if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
-            scl[:] = 9
         b08 = np.full(SHAPE, 0.3, "float32")
         b04 = (b08 * (1 - ndvi) / (1 + ndvi)).astype("float32")
-        data = {"B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
+        b02 = np.full(SHAPE, 0.05, "float32")
+        if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
+            scl[:] = 9
+            b02[:], b04[:], b08[:] = 0.6, 0.6, 0.65
+        data = {"B02": b02,
+                "B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
                 "B11": np.full(SHAPE, 0.25, "float32"), "B12": b04.copy(),
                 "SCL": scl}
         data["_crs"], data["_transform"] = CRS, TRANSFORM
@@ -174,7 +182,7 @@ def test_clearing_raises_one_explained_alert(env):
     assert a["changed_area_m2"] > 20_000
     assert a["n_components"] == 1
     assert "hectares" in a["explanation_text"]
-    assert "consistent with vegetation" in a["explanation_text"]
+    assert "It looks like vegetation that was cleared" in a["explanation_text"]
     assert json.loads(a["geometry_geojson"])["type"] == "MultiPolygon"
     # Real rendered chips, not stubs: the overlay must be an actual PNG artifact.
     for col in ("before_chip_id", "after_chip_id", "overlay_chip_id"):
@@ -186,6 +194,40 @@ def test_clearing_raises_one_explained_alert(env):
     s = json.loads(run["summary_json"])
     assert {"score_p50", "score_p99", "changed_area_m2", "n_components",
             "largest_component_m2", "direction", "notes", "valid_fraction"} <= s.keys()
+
+
+def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
+    """Counting threshold crossings is not enough: a clearing is one event, however many
+    images show it, and the answer has to be the one the alerts would have given."""
+    con, fake, _ = env
+    fake.event_date = (datetime.now(timezone.utc) - timedelta(days=25)).strftime("%Y-%m-%d")
+    p = _project(con)
+    db.enqueue(con, "baseline", {"project_id": p["id"], "then_poll": True}, p["id"])
+    _drain(con)
+    m = db.methodology(con, p["id"])
+    url = f"/api/v1/projects/{p['uuid']}/methodologies/{m['id']}/rehearse"
+    counts = [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+              for t in ("run", "alert", "incident", "sighting", "job")]
+
+    got = client.post(url, json={"params": {"threshold": 9000}}).json()
+    assert got["images"] == con.execute(
+        "SELECT COUNT(*) FROM run WHERE status='ok'").fetchone()[0] >= 2
+    told = [r[0] for r in con.execute("SELECT DISTINCT sensed_at FROM alert")]
+    assert got["now"] == {"events": 1, "confirmed": 1, "told": told}
+    assert got["then"] == {"events": 0, "confirmed": 0, "told": []}
+    assert got["not_shown"] == []
+
+    got = client.post(url, json={"params": {"harmonics": 3}}).json()
+    assert got["then"] == got["now"] and len(got["not_shown"]) == 1
+    assert client.post(url, json={"params": {"threshold": -1}}).status_code == 400
+
+    for (raster,) in con.execute("SELECT DISTINCT score_raster_id FROM run"
+                                 " WHERE score_raster_id IS NOT NULL").fetchall():
+        os.unlink(artifacts.local_path(con, raster))
+    gone = client.post(url, json={"params": {}}).json()
+    assert (gone["images"], gone["from"], gone["now"]["events"]) == (0, None, 0)
+    assert counts == [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                      for t in ("run", "alert", "incident", "sighting", "job")]
 
 
 def test_quiet_scene_records_why_no_alert(env):
@@ -249,7 +291,7 @@ def test_evidence_bundle_is_self_contained(env):
             assert hashlib.sha256(z.read(name)).hexdigest() == meta["sha256"]
         method = z.read("method.md").decode()
         assert "doi.org/10.1016/j.rse.2014.01.011" in method
-        assert "Cannot distinguish harvest from illegal clearing." in method
+        assert all(limit in method for limit in RECIPES["vegetation_loss_optical"]["limitations"])
         assert "Threshold and how it was chosen" in method
 
 

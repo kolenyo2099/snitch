@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from . import db
 from .adapters import SceneRef
 from .config import get
-from .log import log
+from .fetch import GDAL_OPTIONS, twice
 
 S2 = "COPERNICUS/S2_SR_HARMONIZED"
 CS_PLUS = "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"
@@ -28,6 +28,10 @@ BANDS = {"B02": "B2", "B03": "B3", "B04": "B4", "B08": "B8", "B8A": "B8A",
          "cloud_probability": "MSK_CLDPRB"}
 SCALED = {"B2", "B3", "B4", "B8", "B8A", "B11", "B12"}   # 1e-4 reflectance
 ALGORITHM_VERSION = "gee-1.0"
+
+
+#: What learning or looking back asks for, roughly: this many images of so many bands.
+MANY_SCENES, MANY_BANDS = 100, 8
 
 
 class QuotaExceeded(RuntimeError):
@@ -102,22 +106,22 @@ def quota(con) -> dict:
 
 
 def check_budget(con, estimate: float, project_id: int | None = None) -> dict:
-    """Refuse before submitting anything that would overrun (spec §11.2)."""
+    """Refuse before submitting anything that would overrun (spec §11.2). What that means
+    for the site, only the caller knows."""
     q = quota(con)
     for scope, remaining, budget in (("monthly", q["monthly_remaining"], q["monthly_budget"]),
                                      ("daily", q["daily_remaining"], q["daily_cap"])):
         if estimate > remaining:
-            db.diagnostic(con, "QUOTA_EXHAUSTED", "error",
-                          f"The estimated {estimate} EECU-hours for this task exceed the "
-                          f"{remaining} remaining in the {scope} budget of {budget}; it was "
-                          "not submitted and the local backend will serve this project.",
-                          project_id=project_id, detail={"estimate": estimate, **q})
-            raise QuotaExceeded(f"{scope} budget: {estimate} > {remaining}")
+            raise QuotaExceeded(
+                f"The {scope} Earth Engine budget of {budget:g} EECU-hours has {remaining:g} "
+                f"left, and this needs about {estimate:g}.")
     if q["monthly_remaining"] - estimate < 0.2 * q["monthly_budget"]:
-        db.diagnostic(con, "QUOTA_LOW", "warning",
-                      f"This task leaves {round(q['monthly_remaining'] - estimate, 4)} of "
-                      f"{q['monthly_budget']} monthly EECU-hours.",
-                      project_id=project_id, detail={"estimate": estimate, **q})
+        db.condition(con, "QUOTA_LOW", "warning",
+                     f"{q['monthly_remaining'] - estimate:.3g} of the "
+                     f"{q['monthly_budget']:g} EECU-hours of this month are left.",
+                     project_id=project_id, detail={"estimate": estimate, **q})
+    else:
+        db.resolve(con, project_id, "QUOTA_LOW")
     return q
 
 
@@ -271,9 +275,9 @@ def _batch_export(ee, coll, geom, crs: str, res: float, estimate: float):
     bucket = get("adapters.gee.export_bucket")
     if not bucket:
         raise QuotaExceeded(
-            f"this task is estimated at {estimate} EECU-hours, above the batch-export "
-            "threshold, and adapters.gee.export_bucket is not configured; synchronous "
-            "downloads are not used for work this size")
+            f"this needs about {estimate:g} EECU-hours. Work of that size goes through a "
+            "bucket in Cloud Storage, and none is entered under Settings "
+            "(adapters.gee.export_bucket)")
     prefix = f"snitch/{int(time.time())}"
     task = ee.batch.Export.image.toCloudStorage(
         image=coll.toBands(), description="snitch-export", bucket=bucket,
@@ -300,9 +304,10 @@ def _batch_export(ee, coll, geom, crs: str, res: float, estimate: float):
     # credentials are active.
     sa = os.environ.get("GEE_SERVICE_ACCOUNT_JSON") or get("adapters.gee.service_account_json")
     info = sa if sa.lstrip().startswith("{") else open(sa).read()
-    with rasterio.Env(CPL_GS_CREDENTIALS=info):
-        return xr.open_dataset(f"/vsigs/{bucket}/{prefix}.tif",
-                               engine="rasterio").load()
+    with rasterio.Env(CPL_GS_CREDENTIALS=info, **GDAL_OPTIONS):
+        return twice(lambda: xr.open_dataset(f"/vsigs/{bucket}/{prefix}.tif",
+                                             engine="rasterio").load(),
+                     f"The Earth Engine export {prefix}")
 
 
 # --- persistence -----------------------------------------------------------
@@ -346,14 +351,16 @@ def adapter_for(con, project, purpose: str):
     health = a.health()
     if not health["ok"]:
         db.diagnostic(con, "ADAPTER_FALLBACK", "warning",
-                      f"The GEE backend is enabled for this project but unavailable "
-                      f"({health.get('error')}); the local path served this {purpose}.",
+                      f"Google Earth Engine did not answer ({health.get('error')}). The "
+                      "images were read from the other sources instead.",
                       project_id=project["id"], detail={"used": "local"})
         return None
     try:
-        check_budget(con, estimate_eecu(project["aoi_area_km2"], 1, 1), project["id"])
+        check_budget(con, estimate_eecu(project["aoi_area_km2"], MANY_SCENES, MANY_BANDS),
+                     project["id"])
     except QuotaExceeded as e:
-        log.warning("gee refused on quota", extra={"extra": {"project": project["id"],
-                                                             "error": str(e)}})
+        db.diagnostic(con, "QUOTA_EXHAUSTED", "warning",
+                      f"{e} The images were read from the other sources instead.",
+                      project_id=project["id"], detail={"used": "local"})
         return None
     return a

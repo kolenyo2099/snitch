@@ -1,7 +1,11 @@
 id: construction_optical
-version: "1.0"
-display_name: "Construction and built-up expansion"
+version: "2.0"
+display_name: "Construction"
 plain_question: "Is something being built here?"
+how: >-
+  A building site is brighter and less green than the ground was before. It looks for places that
+  have changed in this way compared with their usual look at that time of year, and asks radar
+  whether something solid has appeared there. If both agree, one image is enough.
 sensor: S2
 secondary_sensor: S1
 detector: builtup_dual
@@ -9,30 +13,31 @@ resolution_m: 10
 bands: [B02, B03, B04, B08, B11, B12, SCL]
 radar_bands: [VV, VH]
 indices: [NDBI, brightness]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
-  strategy: robust_median
+  strategy: seasonal_curve
   min_years: 1
   min_observations: 12
 defaults:
   cloudscore_threshold: 0.60
   s2cloudless_threshold: 0.40
-  threshold: 2.5
-  optical_z_threshold: 2.5
-  radar_z_threshold: 2.5
-  radar_alpha: 0.01
+  threshold: 3.0
+  optical_z_threshold: 3.0
+  radar_z_threshold: 3.0
   enl: 4.4
-  min_mapping_unit_m2: 1000
+  min_mapping_unit_m2: 2500
   consecutive_confirmations: 3
   exit_ratio: 0.7
+upgrade:
+  note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
+  reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
 default_provenance:
   cloudscore_threshold: literature
   s2cloudless_threshold: literature
   threshold: heuristic
   optical_z_threshold: heuristic
   radar_z_threshold: heuristic
-  radar_alpha: statistical
   enl: literature
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic
@@ -40,9 +45,8 @@ default_provenance:
 reference:
   citation: "Zha, Y., Gao, J. & Ni, S. (2003). Use of normalized difference built-up index in automatically mapping urban areas. International Journal of Remote Sensing 24(3), 583-594."
   url: "https://doi.org/10.1080/01431160304987"
-  note: "Optical NDBI/brightness and same-orbit VV evidence are scored independently. Agreement confirms immediately; one stream requires three observations."
+  note: "The built-up index with visible brightness, and same-orbit radar, are scored independently. Agreement confirms immediately; one stream requires three observations."
 limitations:
-  - "At 10 m, Sentinel data cannot reliably detect individual buildings."
-  - "This detects site-scale activity such as clearing, foundation work, hardstanding, and large structures."
-  - "Bare soil can look identical to early construction, which is why three confirmations are required."
-  - "Radar is paired to the nearest same-orbit observation within six days, so the two signals are not necessarily sensed on the same date."
+  - "Single houses are too small for it. It sees building sites: cleared ground, foundations, large halls, car parks."
+  - "Bare soil looks like the start of a building site. That is why it has to show on three images, or on radar at the same time."
+  - "On photographs it looks for ground that turns brighter. Asphalt and dark roofs can only be found by radar."

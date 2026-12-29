@@ -1,16 +1,21 @@
 id: burn_severity_optical
-version: "1.0"
-display_name: "Burn extent and fire severity"
+version: "2.0"
+display_name: "Fire and burnt ground"
 plain_question: "Has this area burned, and how badly?"
+how: >-
+  Burnt ground reflects infrared light differently from living plants. Every new image is compared
+  with what the same ground normally looks like at that time of year. Ground counts as burnt only
+  if it has also turned much darker in near infrared, which drying grass does not.
 sensor: S2
 detector: dnbr
 resolution_m: 10
 bands: [B02, B03, B04, B8A, B12, SCL]
+display_bands: [B12, B8A, B04]        # burnt ground shows as red
 indices: [NBR, dNBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, snow]
+mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
-  strategy: seasonal_median
+  strategy: seasonal_curve
   min_years: 1
   min_observations: 6
 defaults:
@@ -21,6 +26,8 @@ defaults:
   consecutive_confirmations: 1
   exit_ratio: 0.7
   severity_breaks: [-250, -100, 100, 270, 440, 660]
+upgrade:
+  note: "Drying vegetation, lakes and flooded fields no longer count as burnt."
 default_provenance:
   cloudscore_threshold: literature
   s2cloudless_threshold: literature
@@ -31,9 +38,10 @@ default_provenance:
   severity_breaks: literature
 reference:
   citation: "Key, C.H. & Benson, N.C. (2006). Landscape Assessment. FIREMON, USDA Forest Service RMRS-GTR-164-CD."
-  url: "https://www.fs.usda.gov/research/treesearch/24066"
+  url: "https://research.fs.usda.gov/treesearch/24066"
   note: "dNBR is scaled by 1000. The seven standard severity classes are stored as pixel counts on every run."
 limitations:
-  - "Severity classes are ecosystem-dependent and were derived for North American systems."
-  - "Immediate alerts describe extent more reliably than severity; a roughly 30-day post-fire delay is standard for severity assessment."
-  - "dNBR is sensitive to pre-fire condition; RdNBR may be preferable in heterogeneous vegetation."
+  - "Freshly cleared or ploughed ground can look burnt, and a light fire in dry grass may not show."
+  - "How severe a fire was can be judged about a month later. Early alerts are right about the area rather than the severity."
+  - "The classes from low to high come from North American forests. Elsewhere they are a rough guide."
+  - "Where little was growing before, the reading stays low, however hot the fire was."

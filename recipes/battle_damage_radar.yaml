@@ -1,7 +1,11 @@
 id: battle_damage_radar
 version: "1.0"
-display_name: "Battle damage (Pixel-Wise T-Test)"
+display_name: "Battle damage"
 plain_question: "Which buildings here have been destroyed since the fighting started?"
+how: >-
+  It compares the radar echo of every built-up square in the weeks before each new image with the
+  months before the fighting, and marks those that differ by more than chance explains. Google
+  Earth Engine does the calculation, with the program its author published.
 sensor: S1
 detector: pwtt_damage
 resolution_m: 10
@@ -32,13 +36,13 @@ default_provenance:
   consecutive_confirmations: heuristic
   exit_ratio: heuristic
 reference:
-  citation: "Ballinger, O. (2025). The Pixelwise T-Test: a new algorithm for battle damage detection using Sentinel-1 imagery. Remote Sensing of Environment."
-  url: "https://www.sciencedirect.com/science/article/pii/S0034425725004298"
+  citation: "Ballinger, O. (2025). Open access battle damage detection via Pixel-Wise T-Test on Sentinel-1 imagery. Remote Sensing of Environment, 331, 115025."
+  url: "https://doi.org/10.1016/j.rse.2025.115025"
   note: "The published implementation is called unchanged rather than reimplemented, so this recipe returns the same numbers as the reference application for the same area and dates."
 limitations:
-  - "This method runs in Google Earth Engine, not on the local path: it is defined on Earth Engine's own Sentinel-1 preprocessing and on Dynamic World, and reproducing it locally would change the result. A Cloud project is required."
-  - "Damage is scored only where Dynamic World reported built-up cover above 0.1 in the year before the conflict start; destruction outside that mask is unscored, not absent."
-  - "The t-test needs several scenes per relative orbit in each window, so the first score cannot appear until the post-event window is full — two months after the conflict start by default."
-  - "A rise in backscatter means the surface changed, not why: rubble, new construction and clearance all raise the statistic."
-  - "Every run submits an Earth Engine job, so a multi-year calibration is hundreds of them. Runs are checked against the Earth Engine budget in config.yaml before they are submitted and refused once it is spent."
-  - "The reference period is a fixed date window, so damage is cumulative since the conflict start rather than new since the last acquisition."
+  - "It sees that something changed, not why. Rubble, clearing up and new buildings look alike."
+  - "Only places that looked built up in the year before the fighting are judged. Farms and hamlets can be left out."
+  - "The first result comes about two months after the start, because it takes that long to collect enough images."
+  - "It shows all the damage since the start, not what is new since the last image."
+  - "It needs a Google Earth Engine account: the published method is defined on images prepared there, and would give other numbers elsewhere."
+  - "Every image costs computing time at Google. When the budget in Settings is used up, it stops and says so."

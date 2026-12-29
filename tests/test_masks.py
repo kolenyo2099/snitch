@@ -102,4 +102,7 @@ def test_optional_permanent_water_layer_has_named_count():
     invalid, summary, fraction = masks.apply_chain(data, ["water_permanent"])
     assert summary["water_permanent"] == 9
     assert invalid.sum() == 9
-    assert abs(fraction - 55 / 64) < 1e-9
+    # A river is there on every date. It shrinks what can be watched; it does not make a
+    # clear day look cloudy.
+    assert fraction == 1.0
+    assert abs(data["_scoreable_fraction"] - 55 / 64) < 1e-9

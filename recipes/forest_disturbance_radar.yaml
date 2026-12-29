@@ -1,7 +1,11 @@
 id: forest_disturbance_radar
 version: "1.0"
-display_name: "All-weather forest disturbance"
+display_name: "Forest disturbance (radar)"
 plain_question: "Has forest been cut or disturbed, even under cloud?"
+how: >-
+  Forest sends more of a radar beam back than cleared ground does. For every 10 m square it learns
+  both echoes, and works out image after image how likely it is that the trees are gone. It
+  reports the place once that is likely, and confirms it once it is nearly certain.
 sensor: S1
 detector: radd_probabilistic
 resolution_m: 10
@@ -34,8 +38,8 @@ reference:
   url: "https://doi.org/10.1088/1748-9326/abd0a8"
   note: "The local detector fits two backscatter components per pixel and median-matches stable forest before scoring."
 limitations:
-  - "The source method is tuned for tropical forest and needs recalibration elsewhere."
-  - "Large uniform clearings may confirm more slowly than edges."
-  - "The detector reports disturbance, not whether it was human or natural."
-  - "A first flag is always provisional; confirmation needs a later observation whose accumulated disturbance probability crosses the confirmation threshold inside the retained footprint."
-  - "Only observations from the project's own relative orbit and pass direction are compared."
+  - "It was made for tropical rainforest. Elsewhere its limits have not been checked."
+  - "The edges of a clearing show first. Trunks left lying still look like forest to radar, so the middle can follow later."
+  - "It says that forest is gone, not whether people, a storm or a river did it."
+  - "Steep slopes are left out, because radar distorts them."
+  - "It sees the site every six to twelve days, because only images taken from the same angle can be compared."

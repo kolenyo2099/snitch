@@ -1,6 +1,5 @@
 """Detectors against synthetic arrays with known injected change (spec §18)."""
 import numpy as np
-import pytest
 
 from snitch.detectors import HarmonicResidual
 
@@ -67,4 +66,4 @@ def test_short_baseline_emits_a_note():
     series = _series(n=10, seed=3)
     b = det.fit_baseline([(d, _scene(n)) for d, n in series], {})
     r = det.score(200.0, _scene(series[-1][1]), b, {})
-    assert any("BASELINE_TOO_SHORT" in n for n in r.notes)
+    assert r.notes[0].startswith("What is normal here was learned from only 10 images;")

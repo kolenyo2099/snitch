@@ -8,8 +8,8 @@ import {
   Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Segmented, Spinner, Switch,
 } from "../components/ui";
 import {
-  ago, area, capital, CHANNEL, coordinates, dates, day, moment, percent, score, SEVERITY,
-  story, tight,
+  ago, area, capital, CHANNEL, coordinates, dates, day, percent, score, SEVERITY, story, tight,
+  workedOut,
 } from "../format";
 import { useAction, useApi, useRemembered, useTitle, Waiting } from "../hooks";
 import { SiteMap } from "../map";
@@ -255,7 +255,8 @@ function Numbers({ e }: { e: Event }) {
         : `Before ${day(e.opened_at)}, when it was first seen`],
       ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}`],
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
-        && <span className="dim">, {area(e.largest_area_m2)} at its largest</span>}</>],
+        && <span className="dim">{e.largest_confirmed ? `, ${area(e.largest_area_m2)} at its largest`
+          : `. One image showed ${area(e.largest_area_m2)}`}</span>}</>],
       [SEVERITY[e.severity], e.severity_basis],
       ["Certainty", `${capital(e.certainty.label)}. ${e.certainty.text}`],
       ["State", e.state === "closed" ? `Ended on ${day(e.closed_at)}` : "Going on"],
@@ -330,8 +331,7 @@ function Details({ a, e }: { a: AlertDetail; e: Event }) {
           score(a.threshold, e.method.polarity)})`],
         ["Share of the site", percent(a.changed_fraction)],
         ["Detector", `${r.detector_id} ${r.detector_version}`],
-        ["Worked out", `${moment(r.finished_at)}, ${r.compute_backend === "local"
-          ? "on this installation" : `on ${r.compute_backend}`}`],
+        ["Worked out", workedOut(r)],
         ["Image", <Link to={`/runs/${r.uuid}`}>{r.scene_id}</Link>],
         ["Everything about it", <a href={download.alert(a.uuid)} download>
           <Icon name="download" size={15} /> Pictures, outline, numbers and settings (ZIP)</a>],

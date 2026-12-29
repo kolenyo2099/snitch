@@ -1,4 +1,7 @@
-"""STAC source adapters. Search returns SceneRefs; load does windowed COG reads."""
+"""Where images come from. Search returns SceneRefs; load reads the window a site needs.
+
+Every source here answers anybody. None of them wants an account or a key, so there is nothing
+that could expire, run out of budget, or tie a watched place to somebody's name."""
 from __future__ import annotations
 import re
 import threading
@@ -11,29 +14,31 @@ from functools import lru_cache
 import httpx
 import numpy as np
 
-from . import cdse, config, geo
+from . import config, geo
 from .fetch import GDAL_OPTIONS, patiently, twice, why
 from .log import log
 
-ENDPOINTS = {
-    "earthsearch": ("https://earth-search.aws.element84.com/v1", "sentinel-2-l2a"),
-    "cdse": ("https://stac.dataspace.copernicus.eu/v1", "sentinel-2-l2a"),
-    # Sentinel-1 RTC: terrain-corrected gamma0 COGs in UTM. Spec §4.3 rule 1 prefers
-    # an RTC collection where one exists, which removes the whole in-app GRD
-    # calibration / border-noise / layover chain. Earth Search's sentinel-1-grd is
-    # raw SAFE measurement TIFFs on a requester-pays bucket and is not usable here.
-    "planetary": ("https://planetarycomputer.microsoft.com/api/stac/v1",
-                  "sentinel-1-rtc"),
-}
+ENDPOINTS = {"earthsearch": "https://earth-search.aws.element84.com/v1",
+             "planetary": "https://planetarycomputer.microsoft.com/api/stac/v1"}
 
-SAR_COLLECTIONS = {"sentinel-1-rtc", "sentinel-1-grd"}
+#: What they are asked for. Of radar, the images that are corrected for terrain already (gamma0 in
+#: UTM). The raw ones that Earth Search lists would need that done here, and lie in a store that
+#: bills whoever reads them.
+COLLECTIONS = {"S2": "sentinel-2-l2a", "S1": "sentinel-1-rtc"}
 
 #: Whom to ask for each kind of image unless a site says otherwise, the best first.
-SOURCES = {"S2": ["cdse", "earthsearch"], "S1": ["planetary"]}
+SOURCES = {"S2": ["earthsearch", "planetary"], "S1": ["planetary"]}
 
-#: The most pixels one image may have. A large site is slow, not wrong, but beyond this the
-#: worker would run out of memory. 50 million of 10 m are 5,000 km².
+#: Sources of earlier versions, which wanted an account. See ``elsewhere``.
+RETIRED = {"cdse": "Copernicus Data Space", "gee": "Google Earth Engine"}
+
+#: The most pixels one image may have: 50 million of 10 m are 5,000 km². A large site is slow,
+#: not wrong, as long as the computer has the memory for it.
 MAX_GRID_PIXELS = 50_000_000
+
+#: The memory that the worker needs, most of it while it learns what is normal. Measured from 50 to
+#: 400 km² with photographs. Battle damage takes about three.
+GB_PER_1000_KM2 = 5.0
 
 
 #: A search that reaches this many items is cut off, and says so. Three years over the
@@ -41,25 +46,20 @@ MAX_GRID_PIXELS = 50_000_000
 MAX_ITEMS = 6000
 
 #: Images of one overpass are cut into tiles, and tiles into reprocessings. Anything this
-#: close in time is one look at the ground, whatever it is called.
-SAME_PASS = timedelta(minutes=15)
+#: close in time is one look at the ground, whatever it is called. Some catalogues say when the
+#: tile was taken and others when the satellite began to record, which near Cape Town is 34
+#: minutes earlier. Until the ground is seen anew it takes days, and near the poles 50 minutes.
+SAME_PASS = timedelta(minutes=45)
 
-#: Layers that hold classes or probabilities, not measurements: never interpolated,
-#: never scaled.
-CATEGORICAL = {"SCL", "cloud_probability", "cs"}
+#: Layers that hold classes, not measurements: never interpolated, never scaled.
+CATEGORICAL = {"SCL"}
 
 def title(name: str) -> str:
     """What people know a source as, which is also what the settings call it."""
     setting = config.SETTINGS.get(f"adapters.{name}.enabled")
-    return setting.label if setting else name
+    return setting.label if setting else RETIRED.get(name, name)
 
 
-def sensor_of(name: str) -> str:
-    """S1 or S2, from the adapter's default collection."""
-    return "S1" if ENDPOINTS[name][1] in SAR_COLLECTIONS else "S2"
-
-
-RTC_COLLECTION = "sentinel-1-rtc"
 _SAS = "https://planetarycomputer.microsoft.com/api/sas/v1/token"
 
 
@@ -90,13 +90,16 @@ class SceneRef:
         return [i.get("geometry") for i in (self.item, *self.item.get(MOSAIC, []))]
 
 
-def scene_ref(item: dict, adapter: str, scene_id: str | None = None) -> SceneRef:
+def scene_ref(item: dict, adapter: str, scene_id: str | None = None,
+              sensed_at: str | None = None) -> SceneRef:
     """A scene from its catalogue item. Runs and observations keep whole items, so a scene
-    can be read again without asking the catalogue."""
+    can be read again without asking the catalogue. The name and time it goes by here can come
+    from another source than the item."""
     p = item["properties"]
     return SceneRef(
         scene_id=scene_id or item["id"], platform=p.get("platform", "unknown"),
-        datetime=p["datetime"], collection=item.get("collection", ""), adapter=adapter,
+        datetime=sensed_at or p["datetime"], collection=item.get("collection", ""),
+        adapter=adapter,
         relative_orbit=_relative_orbit(p),
         pass_direction=(p.get("sat:orbit_state") or "").upper() or None,
         source_uri=(item.get("links") or [{}])[0].get("href", item["id"]), item=item)
@@ -127,15 +130,14 @@ def _processing(item: dict) -> float:
     return float(f"{m[1]}.{m[2]}") if m else 0.0
 
 
-def acquisitions(scenes: list[SceneRef], aoi: dict, join: bool = True) -> list[SceneRef]:
+def acquisitions(scenes: list[SceneRef], aoi: dict) -> list[SceneRef]:
     """One entry per overpass, oldest first.
 
     A catalogue lists files, not looks at the ground. The same overpass can appear as two
     overlapping tiles, as an old and a new reprocessing of each, or as two tiles that only
     cover the area between them. Counted separately they would confirm each other, crowd
     the statistics, or each be thrown out for covering half the site. So each overpass
-    becomes its best tile plus whichever others show ground that one does not. ``join`` is
-    off for a source that can only read one tile at a time."""
+    becomes its best tile plus whichever others show ground that one does not."""
     groups: list[list[SceneRef]] = []
     for s in sorted(scenes, key=lambda s: s.at):
         if groups and s.at - groups[-1][0].at <= SAME_PASS:
@@ -150,7 +152,7 @@ def acquisitions(scenes: list[SceneRef], aoi: dict, join: bool = True) -> list[S
             -_processing(s.item),
             -round(geo.coverage([s.item.get("geometry")], aoi), 2), s.scene_id))
         chosen, covered = [ranked[0]], geo.coverage([ranked[0].item.get("geometry")], aoi)
-        for s in ranked[1:] if join else ():
+        for s in ranked[1:]:
             if covered > 0.995:
                 break
             wider = geo.coverage([c.item.get("geometry") for c in (*chosen, s)], aoi)
@@ -166,23 +168,19 @@ def acquisitions(scenes: list[SceneRef], aoi: dict, join: bool = True) -> list[S
 
 
 class StacAdapter:
-    """One class for every STAC-API source; they differ only by base URL."""
+    """One class for every source: they speak the same language (STAC) and differ only by
+    address."""
+    #: How many images, and how many bands of each, are read side by side.
+    images_at_once, bands_at_once = 3, 8
 
     def __init__(self, name: str):
-        self.name = name
-        self.base, self.collection = ENDPOINTS[name]
-        self.supported_collections = [self.collection]
+        self.name, self.base = name, ENDPOINTS[name]
         self.skipped: list[dict] = []
-        #: How many images, and how many bands of each, are read side by side.
-        self.images_at_once, self.bands_at_once = \
-            (1, cdse.CONNECTIONS) if name == "cdse" else (3, 8)
 
-    def search(self, aoi: dict, start: datetime, end: datetime,
-               collection: str | None = None, limit: int = MAX_ITEMS,
-               max_cloud: float = 90.0) -> list[SceneRef]:
-        coll = collection or self.collection
+    def search(self, aoi: dict, start: datetime, end: datetime, collection: str,
+               limit: int = MAX_ITEMS, max_cloud: float = 90.0) -> list[SceneRef]:
         body = {
-            "collections": [coll],
+            "collections": [collection],
             # Normalise here rather than only at ingress: projects stored before this
             # existed still hold the raw drawn shape, and every STAC call routes here.
             "intersects": geo.clean(aoi),
@@ -191,7 +189,7 @@ class StacAdapter:
         }
         # Radar has no cloud property to filter on, and asking for "under 100%" would drop
         # exactly the fully clouded scenes a caller at 100 wants to know about.
-        if coll not in SAR_COLLECTIONS and max_cloud < 100:
+        if collection != COLLECTIONS["S1"] and max_cloud < 100:
             body["query"] = {"eo:cloud_cover": {"lt": max_cloud}}
         items = []
         # STAC pagination: the `next` link carries its own method and body. Earth
@@ -227,15 +225,12 @@ class StacAdapter:
                         "adapter": self.name, "items": len(items),
                         "oldest": min((i["properties"]["datetime"] for i in items),
                                       default=None)}})
-        wrong = {i.get("collection") for i in items} - {coll}
+        wrong = {i.get("collection") for i in items} - {collection}
         if wrong:
             raise RuntimeError(
-                f"{self.name} returned collections {sorted(wrong)} for a "
-                f"{coll} search; refusing to mix sensors")
-        return [self._ref(i) for i in items[:limit]]
-
-    def _ref(self, item: dict) -> SceneRef:
-        return scene_ref({"collection": self.collection, **item}, self.name)
+                f"{self.name} returned collections {sorted(map(str, wrong))} for a "
+                f"{collection} search; refusing to mix sensors")
+        return [scene_ref(i, self.name) for i in items[:limit]]
 
     def load(self, scenes: SceneRef | list[SceneRef], aoi: dict, bands: list[str],
              resolution: float | None = None, target_crs: str | None = None,
@@ -254,10 +249,10 @@ class StacAdapter:
         scenes = [scenes] if isinstance(scenes, SceneRef) else list(scenes)
         if not scenes:
             raise ValueError("load requires at least one scene")
-        opened = self._gdal()
         if not (target_crs and resolution):
             import rasterio
-            with opened(), rasterio.open(self._sign(self._href(scenes[0], bands[0]))) as f:
+            with rasterio.Env(**GDAL_OPTIONS), \
+                    rasterio.open(self._sign(_asset(scenes[0].item, bands[0]))) as f:
                 target_crs = target_crs or str(f.crs)
                 resolution = resolution or min(abs(f.transform.a), abs(f.transform.e))
         crs, res = target_crs, float(resolution)
@@ -267,14 +262,13 @@ class StacAdapter:
 
         datasets = []
         for scene in scenes:
-            sar = scene.collection in SAR_COLLECTIONS
+            sar = scene.collection == COLLECTIONS["S1"]
             tiles = [scene.item, *scene.item.get(MOSAIC, [])]
 
             def plane(band: str) -> np.ndarray:
                 out = None
                 for tile in tiles:
-                    got = self._read(opened, tile, band, sar, crs, transform,
-                                     (height, width))
+                    got = self._read(tile, band, sar, crs, transform, (height, width))
                     out = got if out is None else np.where(np.isfinite(out), out, got)
                     if np.isfinite(out).all():
                         break
@@ -295,13 +289,7 @@ class StacAdapter:
             datasets.append(ds)
         return xr.concat(datasets, dim="time") if len(datasets) > 1 else datasets[0]
 
-    def _gdal(self):
-        """A factory of read environments. Each reading thread needs its own."""
-        import rasterio
-        session = cdse.session() if self.name == "cdse" else None
-        return lambda: rasterio.Env(session=session, **GDAL_OPTIONS)
-
-    def _read(self, opened, item: dict, band: str, sar: bool, crs: str, transform,
+    def _read(self, item: dict, band: str, sar: bool, crs: str, transform,
               shape: tuple) -> np.ndarray:
         """One band of one tile on the analysis grid, in physical units, NaN where the tile
         has no data. Only the window the grid needs is fetched."""
@@ -311,7 +299,9 @@ class StacAdapter:
         height, width = shape
 
         def read() -> np.ndarray:
-            with opened(), rasterio.open(self._sign(_asset(item, band, self.name))) as src:
+            # Each reading thread needs an environment of its own.
+            with rasterio.Env(**GDAL_OPTIONS), \
+                    rasterio.open(self._sign(_asset(item, band))) as src:
                 nodata = src.nodata if src.nodata is not None else 0
                 with WarpedVRT(src, crs=crs, transform=transform, width=width, height=height,
                                src_nodata=nodata, nodata=np.nan, dtype="float32",
@@ -327,47 +317,22 @@ class StacAdapter:
         return out
 
     def _sign(self, href: str) -> str:
-        """Make an asset href readable. Planetary Computer blobs get an anonymous
-        SAS token; Copernicus' s3://eodata paths become the /vsis3/ paths of GDAL."""
-        if href.startswith("s3://eodata/"):
-            if not cdse.configured():
-                raise RuntimeError(f"Copernicus' images need {' and '.join(cdse.KEYS)}")
-            return "/vsis3/" + href[len("s3://"):]
+        """The files of the Planetary Computer open with a token that it hands to anybody who
+        asks. The others need nothing."""
         if "blob.core.windows.net" not in href or "?" in href:
             return href
         acct, container = href.split("//")[1].split(".")[0], href.split("/")[3]
         return f"{href}?{sas_token(acct, container)}"
 
-    def _href(self, scene: SceneRef, band: str) -> str:
-        return _asset(scene.item, band, self.name)
-
     def health(self) -> dict:
+        wanted = next(COLLECTIONS[s] for s, names in SOURCES.items() if self.name in names)
         try:
             with httpx.Client(timeout=15) as c:
-                if self.name == "cdse":
-                    return {"adapter": self.name, **self._opens_an_image(c)}
-                r = c.get(f"{self.base}/collections/{self.collection}")
+                r = c.get(f"{self.base}/collections/{wanted}")
             r.raise_for_status()
             return {"adapter": self.name, "ok": True}
         except Exception as e:  # noqa: BLE001
             return {"adapter": self.name, "ok": False, "error": why(e)}
-
-    def _opens_an_image(self, client: httpx.Client) -> dict:
-        """Everybody may search this catalogue, but the keys to its images end some day, and
-        that must not come to light as a month of failed images."""
-        import rasterio
-        from rasterio.errors import RasterioIOError
-        if not cdse.configured():
-            return {"ok": False, "error": f"{' and '.join(cdse.KEYS)} are not set"}
-        newest = _ask(client, "POST", f"{self.base}/search",
-                      {"collections": [self.collection], "limit": 1})["features"][0]
-        try:
-            with self._gdal()(), rasterio.open(self._sign(_asset(newest, "SCL", self.name))):
-                return {"ok": True}
-        except RasterioIOError as e:
-            return {"ok": False, "error":
-                    f"its images do not open with these keys ({why(e)}). Keys end on the day "
-                    f"chosen when they were made: {cdse.HOWTO}"}
 
 
 def _ask(client: httpx.Client, method: str, url: str, payload: dict | None) -> dict:
@@ -402,7 +367,7 @@ def too_large(km2: float, res: float = 10.0) -> str | None:
     if km2 <= limit:
         return None
     return (f"Images are read for the whole rectangle around an area, which here is {km2:,.0f} "
-            f"km². This installation has room for {limit:,.0f} km² at once. Draw a smaller area, "
+            f"km². This installation reads at most {limit:,.0f} km² at once. Draw a smaller area, "
             "or split it into several sites.")
 
 
@@ -419,18 +384,25 @@ def analysis_grid(aoi: dict, crs: str, res: float, buffer_px: int = 0):
             height + 2 * buffer_px, width + 2 * buffer_px)
 
 
-def _asset(item: dict, band: str, adapter: str) -> str:
-    assets = item["assets"]
-    base = (band, band.lower(), _ALIASES.get(band, band))
-    keys = list(base)
-    if adapter == "cdse":
-        # CDSE's 2025 STAC renamed every band to <BAND>_<res> (B04_10m, SCL_20m…).
-        # Finest first: the analysis grid reprojects either way.
-        keys += [f"{k}_{r}" for k in base for r in ("10m", "20m", "60m")]
-    for key in keys:
-        if key in assets:
-            return assets[key]["href"]
-    raise KeyError(f"band {band} not in {item['id']}: {sorted(assets)}")
+def _key(assets: dict, band: str) -> str | None:
+    """What one band is called. Earth Search goes by its colour, the others by its number."""
+    return next((k for k in (band, band.lower(), _ALIASES.get(band, band)) if k in assets),
+                None)
+
+
+def _asset(item: dict, band: str) -> str:
+    """The address of one band."""
+    key = _key(item["assets"], band)
+    if key is None:
+        raise KeyError(f"band {band} not in {item['id']}: {sorted(item['assets'])}")
+    return item["assets"][key]["href"]
+
+
+def carries(scene: SceneRef, bands: list[str]) -> bool:
+    """Whether an image has all of these bands, as far as the catalogue says. Radar was sent out
+    in one polarisation only for some of the early images, and in another one near the poles."""
+    assets = scene.item.get("assets")
+    return not assets or all(_key(assets, b) for b in bands)
 
 
 def _boa_offset(item: dict) -> float:
@@ -478,8 +450,7 @@ def sas_token(account: str, container: str) -> str:
 
 
 _ALIASES = {"B02": "blue", "B03": "green", "B04": "red", "B08": "nir",
-            "B8A": "nir08", "B11": "swir16", "B12": "swir22", "SCL": "scl",
-            "cloud_probability": "cloud_probability", "cs": "cs"}
+            "B8A": "nir08", "B11": "swir16", "B12": "swir22"}
 
 
 def as_array_dict(data) -> dict:
@@ -519,24 +490,15 @@ def get_adapter(name: str) -> StacAdapter:
     return StacAdapter(name)
 
 
-def usable(preference: list[str], sensor: str | None = None) -> list[str]:
-    """The sources worth asking, in order: switched on, carrying this sensor's data, and
-    set up. A source nobody configured is not a source that failed."""
-    names = [n for n in preference if config.get(f"adapters.{n}.enabled", True)]
-    if sensor:
-        names = [n for n in names if sensor_of(n) == sensor]
-        if not names:
-            raise RuntimeError(f"NO_SOURCE_FOR_SENSOR: no enabled source serves {sensor}")
-    ready = [n for n in names if n != "cdse" or cdse.configured()]
-    return ready or names
+def usable(preference: list[str], sensor: str) -> list[str]:
+    """The sources worth asking for this kind of image, in order."""
+    return [n for n in preference
+            if n in SOURCES[sensor] and config.get(f"adapters.{n}.enabled", True)]
 
 
-def first_healthy(preference: list[str], sensor: str | None = None) -> StacAdapter:
-    """`sensor` ("S1"/"S2") restricts the candidates to sources that actually carry
-    that data. Without it an optical project whose preference lists a radar source
-    loads S1 scenes and every band lookup fails with `band B02 not in S1..._GRDH...`.
-
-    The result's ``skipped`` names the sources that should have answered and did not."""
+def first_healthy(preference: list[str], sensor: str) -> StacAdapter:
+    """The first source that answers. Its ``skipped`` names those that should have and did
+    not."""
     skipped = []
     for name in usable(preference, sensor):
         a = get_adapter(name)
@@ -548,3 +510,26 @@ def first_healthy(preference: list[str], sensor: str | None = None) -> StacAdapt
     raise RuntimeError("; ".join(f"{title(h['adapter'])}: {h.get('error', 'no answer')}"
                                  for h in skipped)
                        or "no source of such images is switched on")
+
+
+def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
+    """An image that was found through a source which is no longer asked, from one that is. It
+    is the same overpass at another address, and keeps the name and time it has on record."""
+    trouble = None
+    for name in usable(SOURCES["S2"], "S2"):
+        source = get_adapter(name)
+        try:
+            near = source.search(aoi, scene.at - SAME_PASS, scene.at + SAME_PASS,
+                                 COLLECTIONS["S2"], max_cloud=100)
+        except Exception as e:  # noqa: BLE001 - the next one may have it
+            trouble = e
+            continue
+        # Whoever asks gets whole days. And two satellites can pass within that time close to
+        # the poles.
+        near = [s for s in acquisitions(near, aoi) if abs(s.at - scene.at) <= SAME_PASS]
+        if near:
+            found = min(near, key=lambda s: abs(s.at - scene.at))
+            return source, replace(found, scene_id=scene.scene_id, datetime=scene.datetime)
+    raise LookupError(f"The image of {scene.datetime[:10]} came from {title(scene.adapter)}, "
+                      "which is no longer asked, and no other source has it"
+                      + (f" ({why(trouble)})" if trouble else "") + ".") from trouble

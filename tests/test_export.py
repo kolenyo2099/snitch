@@ -8,6 +8,8 @@ import zipfile
 import pytest
 
 from snitch import artifacts, db, export
+from snitch.detectors import REGISTRY as DETECTORS
+from snitch.recipes import REGISTRY as RECIPES
 
 V1 = "/api/v1"
 
@@ -75,6 +77,26 @@ def test_one_alert_is_about_that_alert(told):
     assert "## What was claimed" in files["method.md"].decode()
     assert "## Water extent" not in files["method.md"].decode(), "not the method behind it"
     assert f"chips/{second}_after.png" in files and f"chips/{first}_after.png" not in files
+
+
+def test_every_kind_of_ground_that_is_left_out_is_described():
+    """Battle damage said nothing but "built_up"."""
+    assert {m for r in RECIPES.values() for m in r["mask_chain"]} <= set(export.MASK_SOURCES)
+
+
+def test_a_result_of_an_earlier_version_is_not_described_as_one_of_this(client, records):
+    """The program of today did not make it, and running it again gives something else."""
+    site = records.site(recipe="battle_damage_radar")
+    alert = records.alert(site, "2025-05-01")
+    now = DETECTORS["pwtt_damage"].spec.version
+    ways = {}
+    for version in ("1.0", now):
+        records.con.execute("UPDATE run SET detector_id='pwtt_damage', detector_version=?",
+                            (version,))
+        ways[version] = opened(client.get(f"{V1}/alerts/{alert}/export"))["method.md"].decode()
+    said = f"This result was made by version 1.0. What follows describes version {now}."
+    assert said in ways["1.0"] and RECIPES["battle_damage_radar"]["upgrade"]["note"] in ways["1.0"]
+    assert "This result was made by" not in ways[now]
 
 
 def test_a_file_that_is_gone_is_listed_as_gone(told):

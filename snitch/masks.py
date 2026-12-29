@@ -18,53 +18,11 @@ def _dilate(m: np.ndarray, r: int) -> np.ndarray:
     return binary_dilation(m, structure=np.ones((2 * r + 1, 2 * r + 1), bool))
 
 
-def cloudscore_plus(data: dict, params: dict) -> np.ndarray | None:
-    """Cloud Score+ clear-sky score: lower values are invalid/cloudy."""
-    cs = data.get("cs")
-    if cs is None:
-        return None
-    return np.nan_to_num(cs, nan=-np.inf) < float(params.get("cloudscore_threshold", 0.60))
-
-
-def _shift(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
-    """Translate a boolean mask without numpy.roll's edge wrapping."""
-    out = np.zeros_like(m)
-    sy0, sy1 = max(0, -dy), min(m.shape[0], m.shape[0] - dy)
-    sx0, sx1 = max(0, -dx), min(m.shape[1], m.shape[1] - dx)
-    if sy1 > sy0 and sx1 > sx0:
-        out[sy0 + dy:sy1 + dy, sx0 + dx:sx1 + dx] = m[sy0:sy1, sx0:sx1]
-    return out
-
-
-def s2cloudless(data: dict, params: dict) -> np.ndarray | None:
-    """s2cloudless probability fallback with solar-geometry shadow projection."""
-    if data.get("cs") is not None:  # Cloud Score+ is the preferred mask.
-        return None
-    probability = data.get("cloud_probability")
-    if probability is None:
-        return None
-    p = probability / 100.0 if np.nanmax(probability) > 1.0 else probability
-    cloud = np.nan_to_num(p, nan=1.0) > float(params.get("s2cloudless_threshold", 0.40))
-    azimuth = data.get("_solar_azimuth")
-    zenith = data.get("_solar_zenith")
-    resolution = float(data.get("_resolution_m") or params.get("resolution_m", 10.0))
-    if azimuth is None or zenith is None:
-        return _dilate(cloud, 2)
-    height = float(params.get("cloud_projection_height_m", 2000.0))
-    distance = min(int(round(np.tan(np.deg2rad(float(zenith))) * height / resolution)),
-                   int(params.get("max_shadow_projection_px", 50)))
-    direction = np.deg2rad((float(azimuth) + 180.0) % 360.0)
-    dx, dy = np.sin(direction), -np.cos(direction)
-    projected = cloud.copy()
-    for step in range(1, distance + 1):
-        projected |= _shift(cloud, int(round(dy * step)), int(round(dx * step)))
-    return _dilate(projected, 2)
-
-
-def scl_shadow(data: dict, params: dict) -> np.ndarray:
+def scl_shadow(data: dict, params: dict) -> np.ndarray | None:
+    """Clouds and their shadows, by the classification that comes with every image."""
     scl = data.get("SCL")
     if scl is None:
-        return np.zeros(next(iter(data.values())).shape, bool)
+        return None
     return _dilate(np.isin(np.nan_to_num(scl, nan=0).astype(int), SCL_CLOUD), 2)
 
 
@@ -87,7 +45,7 @@ def snow(data: dict, params: dict) -> np.ndarray:
 
 #: Layers that describe other pixels rather than measure the ground. A gap in one is
 #: judged by its own mask, not counted as missing imagery.
-AUXILIARY = {"cs", "cloud_probability", "permanent_water"}
+AUXILIARY = {"permanent_water"}
 
 
 def nodata(data: dict, params: dict) -> np.ndarray:
@@ -134,43 +92,53 @@ def water_permanent(data: dict, params: dict) -> np.ndarray | None:
         params.get("permanent_water_threshold", 0.5))
 
 
-CHAIN = {"cloudscore_plus": cloudscore_plus, "s2cloudless": s2cloudless,
-         "scl_shadow": scl_shadow, "snow": snow, "nodata": nodata,
-         "slope": slope, "hand": hand, "water_permanent": water_permanent}
+def built_up(data: dict, params: dict) -> np.ndarray | None:
+    """Ground without buildings, by a map from before the fighting (see ``landcover``). It
+    comes with what the method has learned."""
+    built = data.get("_built")
+    return None if built is None else ~built
 
-#: Probability layers a recipe may declare that a catalogue genuinely does not
-#: publish (CDSE carries neither; Earth Search only carries s2cloudless). When the
-#: scene has the SCL classification band, its cloud/shadow classes stand in —
-#: recorded as a substitution, never silently.
-_SCL_FALLBACKS = ("cloudscore_plus", "s2cloudless")
 
+def reference(data: dict, params: dict) -> np.ndarray | None:
+    """Ground that the images from before the fighting show too rarely, from the angle of this
+    one, to know what was normal there. It comes with what the method has learned."""
+    return data.get("_unknown")
+
+
+CHAIN = {"scl_shadow": scl_shadow, "snow": snow, "nodata": nodata, "slope": slope,
+         "hand": hand, "water_permanent": water_permanent, "built_up": built_up,
+         "reference": reference}
 
 #: Masks that describe the ground rather than the day.
-STATIC = ("slope", "hand", "water_permanent")
+STATIC = ("slope", "hand", "water_permanent", "built_up")
 
 #: Masks that judge an image on its own, without knowing the site. ``clear_sky`` (see
 #: ``clearsky``) knows it, and has the last word where it can be used.
-CLASSIFIERS = ("cloudscore_plus", "s2cloudless", "scl_shadow")
+CLASSIFIERS = ("scl_shadow",)
 
 #: Every name a recipe may list.
 KNOWN = (*CHAIN, "clear_sky")
 
-LABELS = {"nodata": "Missing data", "cloudscore_plus": "Cloud Score+",
-          "s2cloudless": "The s2cloudless cloud mask",
-          "scl_shadow": "Sentinel-2's own cloud mask",
+LABELS = {"nodata": "Missing data", "scl_shadow": "Sentinel-2's own cloud mask",
           "clear_sky": "The comparison with this site in clear weather",
           "snow": "The snow mask", "slope": "The steep terrain mask",
           "hand": "The height above river mask",
-          "water_permanent": "The permanent water mask"}
+          "water_permanent": "The permanent water mask",
+          "built_up": "The map of built-up ground",
+          "reference": "The count of images from before the fighting"}
 
 #: Why ground could not be seen or was left out, for somebody looking at one image.
-CAUSES = {"nodata": "No data in the image", "cloudscore_plus": "Cloud, by Cloud Score+",
-          "s2cloudless": "Cloud, by s2cloudless",
+CAUSES = {"nodata": "No data in the image",
           "scl_shadow": "Cloud or shadow, by Sentinel-2's own map",
           "clear_sky": "Cloud, haze or shadow, compared with clear days here",
           "snow": "Snow or ice", "slope": "Steep ground",
           "hand": "Too high above the river to flood", "water_permanent": "Permanent water",
-          "coregistration_edges": "Edges lost when the image was lined up"}
+          "built_up": "Not built up before the fighting",
+          "reference": "Too few images from before the fighting, from this angle",
+          "coregistration_edges": "Edges lost when the image was lined up",
+          # On record from earlier versions. Where the layer was missing, and that was nearly
+          # everywhere, Sentinel-2's own map stood in for it under the same name.
+          "cloudscore_plus": "Cloud or shadow", "s2cloudless": "Cloud or shadow"}
 
 
 def inside_aoi(data: dict, params: dict, shape: tuple) -> np.ndarray | None:
@@ -202,12 +170,8 @@ def apply_chain(data: dict, names: list[str], params: dict | None = None, hide=N
     inside = inside_aoi(data, params, shape)
     counted = inside if inside is not None else np.ones(shape, bool)
     found: dict[str, np.ndarray | None] = {}
-    substitutes = {}
     for n in ["nodata"] + [x for x in names if x in CHAIN and x != "nodata"]:
         m = CHAIN[n](data, params)
-        if m is None and n in _SCL_FALLBACKS and data.get("SCL") is not None:
-            m = scl_shadow(data, params)
-            substitutes[n] = "scl_shadow"
         found[n] = None if m is None else m.astype(bool)
     removed = dict(found)
     if "clear_sky" in names:
@@ -239,7 +203,6 @@ def apply_chain(data: dict, names: list[str], params: dict | None = None, hide=N
     if inside is not None:
         invalid |= ~inside
     data["_mask_components"] = {n: m & counted for n, m in found.items() if m is not None}
-    data["_mask_substitutes"] = substitutes
     data["_inside"] = inside
     data["_scoreable_fraction"] = float(total / max(int(counted.sum()), 1))
     return invalid, summary, valid_fraction

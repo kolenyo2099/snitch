@@ -34,9 +34,8 @@ export default function SiteSettings({ s, onChange, reload }: Props) {
               <li key={r.id}>
                 <div className="grow"><strong>{r.display_name}</strong>
                   <p className="dim">{r.plain_question}</p>
-                  {r.missing ? <p className="small">Not set up: it needs {r.missing}.</p>
-                    : <Sees recipe={r} />}</div>
-                <button type="button" className="btn" disabled={!!r.missing} onClick={() => setAdding(r)}>
+                  <Sees recipe={r} /></div>
+                <button type="button" className="btn" onClick={() => setAdding(r)}>
                   <Icon name="plus" size={16} />Add</button>
               </li>))}
           </ul>
@@ -66,7 +65,6 @@ function Basics({ s, byId, onChange }: {
   const radar = s.methods.some((m) => byId[m.recipe_id]?.needs_orbit);
   const supply = useAction();
   const [found, setFound] = useState<Supply>();
-  const health = useApi(api.health, []);
   const moved = pass.orbit !== s.s1_relative_orbit;
   const changes: Values = {
     ...(name.trim() !== s.name && { name }),
@@ -106,12 +104,6 @@ function Basics({ s, byId, onChange }: {
           normal, because images from the old orbit do not compare with those from the new
           one.</Notice>}
       </>}
-      {health.data?.gee.configured && (
-        <Switch checked={s.gee_enabled} label="Let Google Earth Engine learn and look back"
-                onChange={(on) => run("gee", async () => {
-                  await api.setEarthEngine(s.uuid, on);
-                  onChange({ ...s, gee_enabled: on });
-                })} />)}
       <p className="dim small">The area cannot be changed: results from before and after would not
         compare. Make a new site for a different area.</p>
       {error && <ErrorBox error={error} />}
@@ -132,6 +124,10 @@ const STATE: Record<Method["state"], [string, Tone] | null> = {
   watching: null, off: null, learning: ["Learning", "info"], failed: ["Not working", "bad"],
 };
 const YEAR = 365 * 86_400_000;
+
+/** Battle damage compares with the time before the fighting. That is what it is, and learning it
+ *  again would not change it. */
+const isFixed = (recipe: Recipe) => "war_start" in recipe.defaults;
 
 function MethodCard({ s, m, recipe, reload }: {
   s: SiteDetail; m: Method; recipe: Recipe | undefined; reload: () => void;
@@ -169,8 +165,9 @@ function MethodCard({ s, m, recipe, reload }: {
         <div className="row between top"><h3>{m.name}</h3>{onOff}</div>
         {(error || (watched && m.error)) && <ErrorBox error={(error || m.error)!} />}
       </section>);
+  const fixed = isFixed(recipe);
   const old = m.baseline && Date.now() - Date.parse(m.baseline.to) > 1.5 * YEAR
-    && s.status === "active";
+    && s.status === "active" && !fixed;
   return (
     <section className="panel method" aria-label={m.name}>
       <div className="row between top">
@@ -183,11 +180,14 @@ function MethodCard({ s, m, recipe, reload }: {
       {m.error && m.state === "failed" && <ErrorBox error={m.error} />}
       <p className="row wrap">
         <span>{inWords(recipe, { ...m.params, ...draft.values })}</span>
-        {m.needs_baseline && (m.baseline
-          ? <span className="dim">Learned what is normal from images of {day(m.baseline.from)} to
-              {" "}{day(m.baseline.to)}. <button type="button" className="link" onClick={() => setAsking("learn")}>
-              Learn again</button></span>
-          : <span className="dim">Has not learned yet what is normal here.</span>)}
+        {m.needs_baseline && (!m.baseline
+          ? <span className="dim">Has not learned yet what is normal here.</span>
+          : fixed
+            ? <span className="dim">Compares with the images of {day(m.baseline.from)} to
+                {" "}{day(m.baseline.to)}, from before the fighting.</span>
+            : <span className="dim">Learned what is normal from images of {day(m.baseline.from)} to
+                {" "}{day(m.baseline.to)}. <button type="button" className="link" onClick={() => setAsking("learn")}>
+                Learn again</button></span>)}
       </p>
       {old && <Notice title="What is normal here was learned a while ago">
         <p>Land changes slowly even where nothing happens. Learning again from the latest images
@@ -220,7 +220,8 @@ function MethodCard({ s, m, recipe, reload }: {
         {note && !draft.changed && <span className="done" role="status">
           <Icon name="check" size={16} />{note}</span>}
       </div>
-      <LookBack s={s} m={m} reload={reload} found={items.filter((i) => i.kind === "backtest").length} />
+      <LookBack s={s} m={m} reload={reload} fixed={fixed}
+                found={items.filter((i) => i.kind === "backtest").length} />
       <Fold title="How it works and what it cannot do"><About recipe={recipe} /></Fold>
 
       {asking === "learn" && (
@@ -311,13 +312,15 @@ function Verdict({ got, isNew, stricter }: {
   );
 }
 
-function LookBack({ s, m, reload, found }: {
-  s: SiteDetail; m: Method; reload: () => void; found: number;
+function LookBack({ s, m, reload, fixed, found }: {
+  s: SiteDetail; m: Method; reload: () => void; fixed: boolean; found: number;
 }) {
-  const [years, setYears] = useState(2);
+  // 0 stands for all of it, where that has a beginning.
+  const [years, setYears] = useState(fixed ? 0 : 2);
   const [note, setNote] = useState<string>();
   const { busy, error, run } = useAction();
   const at = s.work?.kind === "backtest" && s.work.methodology_id === m.id;
+  const most = fixed ? (Date.now() - Date.parse(String(m.params.war_start))) / (365 * 864e5) : 9;
   return (
     <Fold title="Look back at earlier years" count={found || undefined}>
       <p>Snitch scores the images of past years as if it had been watching then. The results show
@@ -325,10 +328,12 @@ function LookBack({ s, m, reload, found }: {
       <div className="row wrap end">
         <label className="pickone"><span>Look back</span>
           <select value={years} onChange={(e) => setYears(+e.target.value)}>
-            {[1, 2, 3, 5].map((n) => <option key={n} value={n}>{plural(n, "year")}</option>)}
+            {fixed && <option value={0}>to the start of the fighting</option>}
+            {[1, 2, 3, 5].filter((n) => n < most)
+              .map((n) => <option key={n} value={n}>{plural(n, "year")}</option>)}
           </select></label>
         <button type="button" className="btn" disabled={!!busy || at} onClick={() => run("back", async () => {
-          const got = await api.lookBack(s.uuid, m.id, years);
+          const got = await api.lookBack(s.uuid, m.id, years || undefined);
           setNote(got.warning ?? "Started. New images go first in the meantime.");
           reload();
         })}>{(busy || at) && <Spinner />}{at ? "Looking back" : "Start"}</button>

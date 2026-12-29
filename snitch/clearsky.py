@@ -128,9 +128,19 @@ def _unchanged(seen: dict, usual: dict, earlier: Iterable[dict]) -> np.ndarray:
     return out
 
 
+def _shift(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    """A boolean mask moved by so many pixels. What leaves on one side does not come back on
+    the other, as it would with numpy.roll."""
+    out = np.zeros_like(m)
+    sy0, sy1 = max(0, -dy), min(m.shape[0], m.shape[0] - dy)
+    sx0, sx1 = max(0, -dx), min(m.shape[1], m.shape[1] - dx)
+    if sy1 > sy0 and sx1 > sx0:
+        out[sy0 + dy:sy1 + dy, sx0 + dx:sx1 + dx] = m[sy0:sy1, sx0:sx1]
+    return out
+
+
 def _cast(cloud: np.ndarray, sun: tuple, resolution: float) -> np.ndarray:
     """Where the shadows of these clouds can fall, whatever height they are at."""
-    from .masks import _shift
     azimuth, zenith = (float(v) for v in sun)
     away = np.deg2rad((azimuth + 180.0) % 360.0)
     dx, dy = np.sin(away), -np.cos(away)

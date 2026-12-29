@@ -24,10 +24,12 @@ class Site:
     """One methodology at one site. ``see`` scores a date and returns what was raised."""
 
     def __init__(self, con, polarity=HIGHER, threshold=3.0, needed=1, mmu=1000.0,
-                 exit_ratio=0.7):
+                 exit_ratio=0.7, orbits=False):
         self.con, self.polarity, self.threshold = con, polarity, threshold
         self.needed, self.mmu, self.exit_ratio = needed, mmu, exit_ratio
-        self.scores = {}
+        #: A method that uses several orbits, as battle damage does.
+        self.orbits = {"apart": alerting.SAME_WEATHER} if orbits else {}
+        self.scores, self.orbit_of = {}, {}
         t = db.now()
         self.project = con.execute(
             "INSERT INTO project(uuid,name,aoi_geojson,aoi_area_km2,analysis_crs,"
@@ -44,7 +46,7 @@ class Site:
             score[where] = np.nan
         return score
 
-    def see(self, day, score, kind="forward", scene=None):
+    def see(self, day, score, kind="forward", scene=None, orbit=None):
         at = day if "T" in day else f"{day}T10:30:00Z"
         power = alerting.strength(score, self.polarity)
         level = float(alerting.strength(self.threshold, self.polarity))
@@ -52,34 +54,48 @@ class Site:
             alerting.exit_level(self.threshold, self.exit_ratio, self.polarity),
             self.polarity))
         smallest = alerting.min_pixels(self.mmu, 100.0)
-        before = [self.scores[t] for t in sorted(self.scores, reverse=True) if t < at]
-        after = [self.scores[t] for t in sorted(self.scores) if t > at]
-        self.scores[at] = power
+        bars = {"level": level, "exit_at": exit_at, "smallest": smallest}
+
+        def looks(days):
+            return [alerting.Look(t, self.scores[t], side=self.orbit_of[t], **bars)
+                    for t in days]
+        before = looks(t for t in sorted(self.scores, reverse=True) if t < at)
+        after = looks(t for t in sorted(self.scores) if t > at)
+        self.scores[at], self.orbit_of[at] = power, orbit
         sightings = alerting.judge(
             alerting.open_events(self.con, self.methodology, at, CRS, GRID, SHAPE,
-                                 late=kind == "forward"),
+                                 late=kind == "forward", looks=before, needed=self.needed),
             at, before=before, after=after if kind == "forward" else (), power=power,
-            level=level, exit_at=exit_at, smallest=smallest, transform=GRID,
-            needed=self.needed, aoi_area_m2=AOI_M2, polarity=self.polarity,
-            past=alerting.history(self.con, self.methodology, at))
+            transform=GRID, needed=self.needed, watched_m2=AOI_M2, polarity=self.polarity,
+            past=alerting.history(self.con, self.methodology, at), side=orbit, **bars,
+            **self.orbits)
         best = alerting.patch_score(power, smallest)
         drafts = {i: Draft(geo.vectorise(s.mask, GRID, CRS), "text")
                   for i, s in enumerate(sightings) if s.reasons}
         with db.transaction(self.con):
+            image = self.con.execute(
+                "INSERT INTO observation(project_id,scene_id,platform,collection,adapter,"
+                "sensed_at,discovered_at,relative_orbit,valid_fraction,mask_summary_json,"
+                "status,source_uri,stac_item_json) VALUES (?,?,'','','',?,'',?,1,'{}',"
+                "'usable','','{}') ON CONFLICT(project_id, scene_id) DO UPDATE SET"
+                " relative_orbit=excluded.relative_orbit RETURNING id",
+                (self.project, scene or f"S2_{at}", at, orbit)).fetchone()["id"]
             run = self.con.execute(
                 "INSERT INTO run(uuid,project_id,methodology_id,kind,detector_id,"
                 "detector_version,params_json,started_at,finished_at,status,summary_json,"
-                "compute_backend,scene_id,sensed_at) VALUES (?,?,?,?,'d','1','{}',?,?,'ok',"
-                "?,'local',?,?)",
+                "compute_backend,scene_id,sensed_at,target_observation_id) VALUES"
+                " (?,?,?,?,'d','1','{}',?,?,'ok',?,'local',?,?,?)",
                 (db.new_uuid(), self.project, self.methodology, kind, db.now(), db.now(),
                  json.dumps({"score_new": alerting.in_units(best, self.polarity),
                              "new_area_m2": sum(s.area_m2 for s in sightings)}),
-                 scene or f"S2_{at[:10]}", at)).lastrowid
+                 scene or f"S2_{at}", at, image)).lastrowid
             raised = alerting.commit(
                 self.con, run, project_id=self.project, methodology_id=self.methodology,
                 sensed_at=at, polarity=self.polarity, threshold=self.threshold,
                 aoi_area_m2=AOI_M2, title="t", sightings=sightings, drafts=drafts,
                 needed=self.needed,
+                over={i: geo.vectorise(s.event.over, GRID, CRS)
+                      for i, s in enumerate(sightings) if s.event and s.event.over.any()},
                 awaited=(notify.awaited(self.con, self.project)
                          if kind == "reanalysis" else None))
             for r in raised:
@@ -199,6 +215,95 @@ def test_a_clear_look_at_normal_ground_does_restart_it(con):
     assert site.see("2025-01-16", site.scene((HERE, 5.0))) == [("confirmed", "confirmed")]
 
 
+def test_two_orbits_within_one_spell_of_weather_do_not_confirm_each_other(con):
+    """One satellite passes in the morning, another in the evening, and it rains all day."""
+    site = Site(con, needed=2, orbits=True)
+    everywhere, block = (np.s_[:, :], 5.0), (HERE, 5.0)
+    assert site.see("2025-01-01T06:00:00Z", site.scene(everywhere), orbit=64) == \
+        [("opened", "provisional")]
+    assert site.see("2025-01-01T18:00:00Z", site.scene(everywhere), orbit=137) == []
+    assert site.see("2025-01-03T17:00:00Z", site.scene(block), orbit=64) == [], "still too soon"
+    assert site.see("2025-01-06T18:00:00Z", site.scene(block), orbit=137) == \
+        [("confirmed", "confirmed")]
+    assert site.last[0].area_m2 == 10_000
+
+
+def test_what_shows_from_one_side_only_is_confirmed_from_that_side(con):
+    """A wall that fell can be missing in the echo from the west and not in that from the
+    east. The other orbits never showed it, so they cannot say that it is gone. But they are a
+    reason to look once more."""
+    site = Site(con, needed=2, orbits=True)
+    block, told = (HERE, 5.0), {}
+    for n in range(12):
+        day, orbit = f"2025-{1 + n // 7:02d}-{1 + 4 * (n % 7):02d}", (64, 137, 35)[n % 3]
+        told[day] = site.see(day, site.scene(*[block] * (orbit == 64)), orbit=orbit)
+        assert [s.state for s in site.last] == ["seen" if orbit == 64 else "hidden"]
+    assert {day: r for day, r in told.items() if r} == {
+        "2025-01-01": [("opened", "provisional")], "2025-01-25": [("confirmed", "confirmed")]}
+    assert [e["state"] for e in site.events()] == ["open"]
+
+
+def test_but_a_normal_image_from_the_side_that_showed_it_starts_the_count_again(con):
+    site = Site(con, needed=2, orbits=True)
+    block = (HERE, 5.0)
+    for day, there in (("01-01", True), ("01-13", True), ("01-25", False), ("02-06", True),
+                       ("02-18", True)):
+        site.see(f"2025-{day}", site.scene(*[block] * there), orbit=64)
+        site.see(f"2025-{day}T22:00:00Z", site.scene(), orbit=137)
+        assert not con.execute("SELECT 1 FROM alert WHERE confidence='confirmed'").fetchone()
+    assert site.see("2025-03-02", site.scene(block), orbit=64) == [("confirmed", "confirmed")]
+
+
+def test_an_orbit_that_showed_a_change_can_say_that_it_is_over(con):
+    site = Site(con, needed=2, orbits=True)
+    site.see("2025-01-01", site.scene((HERE, 5.0)), orbit=64)
+    site.see("2025-01-05", site.scene((HERE, 5.0)), orbit=137)
+    states = []
+    for day, orbit in (("2025-01-09", 35), ("2025-01-13", 64), ("2025-01-17", 137)):
+        site.see(day, site.scene(), orbit=orbit)
+        states.append(site.last[0].state)
+    assert states == ["hidden", "gone", "gone"]
+
+
+def test_a_change_whose_only_witness_has_failed_does_not_stay_open_for_ever(con):
+    """Sentinel-1B broke down in December 2021. The other orbits never showed the change, so for
+    a month they are not asked. After that there is nobody else."""
+    site = Site(con, needed=2, orbits=True)
+    _weeks(site, "2025-01-01", 3, (HERE, 5.0), orbits=(64,), every=12)
+    states = {}
+    for n in range(12):
+        day = f"{datetime(2025, 1, 30) + timedelta(days=6 * n):%m-%d}"
+        site.see(f"2025-{day}", site.scene(), orbit=137)
+        states[day] = site.last[0].state if site.last else None
+    assert [*states.values()] == ["hidden"] * 5 + ["gone"] * 3 + [None] * 4
+    event, = site.events()
+    assert event["state"] == "closed" and event["closed_at"].startswith("2025-03-13")
+
+
+def test_a_late_image_is_not_confirmed_by_one_from_the_same_day(con):
+    site = Site(con, needed=2, orbits=True)
+    everywhere = np.s_[:, :], 5.0
+    site.see("2025-01-01T18:00:00Z", site.scene(everywhere), orbit=137)
+    assert site.see("2025-01-01T06:00:00Z", site.scene(everywhere), orbit=64) == []
+    assert site.see("2024-12-28T06:00:00Z", site.scene(everywhere), orbit=35) == \
+        [("confirmed", "confirmed")]
+
+
+def test_an_orbit_that_stopped_coming_by_is_not_waited_for(con):
+    """Its last image is years old. Looking for it on every date would take minutes."""
+    asked = []
+
+    def looks():
+        for n in range(200):
+            asked.append(n)
+            day = datetime(2025, 6, 1) - timedelta(days=6 * n + 6)
+            yield alerting.Look(day.isoformat(), np.zeros(SHAPE), level=3.0, exit_at=2.0,
+                                smallest=10, side=64)
+    count = alerting.stood(np.ones(SHAPE, bool), alerting._day("2025-06-01"), looks(), 1,
+                           side=137)
+    assert not count.any() and len(asked) < 8
+
+
 def test_changes_in_two_places_do_not_confirm_each_other(con):
     site = Site(con, needed=2)
     assert site.see("2025-01-01", site.scene((HERE, 5.0))) == [("opened", "provisional")]
@@ -221,7 +326,7 @@ def test_a_method_can_confirm_by_its_own_rule(con):
     s = alerting.judge(
         [], "2025-01-01T00:00:00Z",
         power=alerting.strength(site.scene((HERE, 5.0)), HIGHER), level=3.0, exit_at=2.1,
-        smallest=10, transform=GRID, needed=3, aoi_area_m2=AOI_M2, past=[],
+        smallest=10, transform=GRID, needed=3, watched_m2=AOI_M2, past=[],
         polarity=HIGHER, confirms=lambda mask: bool(mask.any()))
     assert s[0].confidence == "confirmed"
 
@@ -356,6 +461,78 @@ def test_an_event_closes_after_its_ground_looked_normal_for_the_cooldown(con):
     assert len(site.events()) == 2
 
 
+def _weeks(site, first, n, *patches, orbits=(None,), every=6):
+    """The same picture on ``n`` dates, ``every`` so many days, the orbits taking turns."""
+    raised, day = [], datetime.fromisoformat(first)
+    for i in range(n):
+        raised.append((f"{day:%Y-%m-%d}", site.see(
+            f"{day:%Y-%m-%d}", site.scene(*patches), orbit=orbits[i % len(orbits)])))
+        day += timedelta(days=every)
+    return raised
+
+
+@pytest.mark.parametrize("frost,quiet", [(1, 2), (3, 8)])
+def test_what_looks_normal_again_does_not_hide_what_happens_there_next(con, frost, quiet):
+    """Frost marks the whole site on one image, or on three. A block that was destroyed
+    meanwhile keeps the event open. Everything around it looks normal again for as long as it
+    takes to end an event, and then a second block is destroyed."""
+    site = Site(con, needed=2)
+    everywhere, first = (np.s_[:, :], 5.0), (np.s_[2:12, 2:12], 5.0)
+    second = np.s_[48:58, 48:58], 5.0
+    _weeks(site, "2025-01-01", frost, everywhere)
+    _weeks(site, "2025-02-01", quiet, first)
+    assert [e["state"] for e in site.events()] == ["open"]
+    assert site.see("2025-04-01", site.scene(first, second)) == [("opened", "provisional")]
+    assert site.see("2025-04-07", site.scene(first, second)) == [("confirmed", "confirmed")]
+    assert site.see("2025-04-13", site.scene(first, second)) == []
+    assert [round(s.area_m2) for s in site.last] == [10_000, 10_000]
+    assert [r.event.confidence for r in _rehearse(site)] == ["confirmed"] * 2
+
+
+def test_but_ground_that_was_only_hidden_stays_in_its_event(con):
+    site = Site(con, needed=2)
+    both = [(HERE, 5.0), (np.s_[10:20, 24:34], 5.0)]
+    _weeks(site, "2025-01-01", 2, *both)
+    for day in ("2025-01-20", "2025-02-10", "2025-03-01"):
+        site.see(day, site.scene(both[0], hidden=[both[1][0]]))
+    assert site.see("2025-03-20", site.scene(*both)) == []
+    assert alerting.quiet_reason(site.last, True) == "continuing"
+
+
+def test_nor_does_ground_leave_that_has_only_faded(con):
+    """Regrowth or rain on the rubble: still above the lower bar."""
+    site = Site(con, needed=2)
+    beside = np.s_[10:20, 24:34]
+    _weeks(site, "2025-01-01", 2, (HERE, 5.0), (beside, 5.0))
+    _weeks(site, "2025-01-13", 10, (HERE, 5.0), (beside, 2.5))
+    assert site.see("2025-03-20", site.scene((HERE, 5.0), (beside, 5.0))) == []
+
+
+def test_ground_that_changes_a_second_time_has_to_be_confirmed_again(con):
+    """It was rebuilt and is destroyed again, on the very date that would have let it go."""
+    site = Site(con, needed=2)
+    both = [(HERE, 5.0), (np.s_[10:20, 24:34], 5.0)]
+    _weeks(site, "2025-01-01", 2, *both)
+    _weeks(site, "2025-01-13", 8, both[0])                      # normal from 13 January on
+    assert site.last[0].event.settled.sum() == 200
+    assert site.see("2025-03-02", site.scene(*both)) == [("grew", "provisional")]
+    assert site.last[0].event.over.sum() == 100
+    assert site.see("2025-03-08", site.scene(*both)) == [("confirmed", "confirmed")]
+    assert site.see("2025-03-14", site.scene(*both)) == []
+    assert len(site.events()) == 1
+
+
+def test_a_verdict_does_not_silence_ground_that_has_left_its_event(con):
+    site = Site(con, needed=2)
+    everywhere, first, beside = (np.s_[:, :], 5.0), (HERE, 5.0), (np.s_[10:20, 26:36], 5.0)
+    site.see("2025-01-01", site.scene(everywhere))
+    _weeks(site, "2025-01-07", 3, first)
+    alerting.decide(con, [_alerts(con)[-1]], "true")
+    assert site.see("2025-02-01", site.scene(first, beside)) == []
+    assert site.see("2025-02-07", site.scene(first, beside)) == [("grew", "confirmed")]
+    assert site.events()[0]["user_status"] == "new"
+
+
 def test_a_first_sighting_that_does_not_last_closes_soon(con):
     site = Site(con, needed=2)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
@@ -412,8 +589,20 @@ def test_an_event_keeps_its_worst_severity_and_explains_it_with_the_numbers_of_t
     site.see("2026-06-01", site.scene((small, 5.0)))
     site.see("2026-06-02", site.scene((large, 5.0)))
     assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
-    site.see("2026-06-03", site.scene((np.s_[10:16, 10:20], 5.0)))          # 1.7%: low
+    site.see("2026-06-03", site.scene((large, 4.0)))
+    assert "44.4%" in site.last[0].severity_basis and site.last[0].confidence == "confirmed"
+    site.see("2026-06-04", site.scene((np.s_[10:16, 10:20], 5.0)))          # 1.7%: low
     assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
+
+
+def test_what_one_image_claimed_does_not_make_the_confirmed_part_severe(con):
+    """One wet image marks the whole site. A single block of it was really destroyed."""
+    site = Site(con, needed=2)
+    everywhere, block = (np.s_[:, :], 5.0), (np.s_[10:16, 10:20], 5.0)
+    assert site.see("2025-01-01", site.scene(everywhere)) == [("opened", "provisional")]
+    assert site.last[0].severity == "high"
+    assert site.see("2025-01-13", site.scene(block)) == [("confirmed", "confirmed")]
+    assert site.last[0].severity == "low" and "1.7%" in site.last[0].severity_basis
 
 
 def test_the_shadow_beside_a_clearing_does_not_stick_to_it(con):
@@ -473,17 +662,19 @@ def _rehearse(site, threshold=None, needed=None):
     bars = {"level": level, "exit_at": float(alerting.strength(leave, site.polarity)),
             "smallest": alerting.min_pixels(site.mmu, 100.0)}
     return alerting.rehearse(
-        ((at, {"power": site.scores[at], **bars}) for at in sorted(site.scores)),
+        ((at, {"power": site.scores[at], "side": site.orbit_of[at], **bars})
+         for at in sorted(site.scores)),
         alerting.history(site.con, site.methodology, "9999"), needed=needed or site.needed,
-        polarity=site.polarity, transform=GRID, aoi_area_m2=AOI_M2)
+        polarity=site.polarity, transform=GRID, watched_m2=AOI_M2, **site.orbits)
 
 
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", range(16))
 def test_a_rehearsal_finds_exactly_what_monitoring_reported(con, seed):
     """Both apply the same rules, one to live images and one to stored scores. If they ever
     differ, the settings page promises something that monitoring does not do."""
     rng = np.random.default_rng(seed)
-    site = Site(con, needed=1 + seed % 3)
+    orbits = [64, 137, 35][:1 + seed % 3] if seed >= 8 else []
+    site = Site(con, needed=1 + seed % 3, orbits=bool(orbits))
     # Four places, far enough apart to be four events. Each comes, grows, shifts about,
     # fades and goes, and then comes back after its event is over.
     corners = [(4, 4), (4, 40), (40, 4), (40, 40)]
@@ -498,11 +689,14 @@ def test_a_rehearsal_finds_exactly_what_monitoring_reported(con, seed):
                 there.append((np.s_[y:y + size, x + shift:x + shift + size],
                               rng.choice([5.0, 5.0, 8.0, 2.5, 0.0])))
         cloud = [np.s_[:, 30:]] if rng.random() < 0.2 else []
-        site.see(f"{day:%Y-%m-%dT%H:%M:%SZ}", site.scene(*there, hidden=cloud))
-        day += timedelta(days=5)
+        if orbits and rng.random() < 0.04:                      # frost
+            there.append((np.s_[:, :], 4.0))
+        site.see(f"{day:%Y-%m-%dT%H:%M:%SZ}", site.scene(*there, hidden=cloud),
+                 orbit=orbits[n % len(orbits)] if orbits else None)
+        day += timedelta(days=5) if not orbits else timedelta(hours=int(rng.choice([12, 96])))
     found = _rehearse(site)
     alerts = con.execute("SELECT incident_id, sensed_at, confidence FROM alert").fetchall()
-    assert len(found) == len(site.events()) > 4
+    assert len(found) == len(site.events()) > (1 if orbits else 4)
     assert sum(r.event.confidence == "confirmed" for r in found) == len(
         {a["incident_id"] for a in alerts if a["confidence"] == "confirmed"})
     assert sorted(at for r in found for at in r.told) == sorted(a["sensed_at"] for a in alerts)
@@ -537,7 +731,7 @@ def test_severity_without_history_is_judged_by_size_and_says_so():
     level, why = alerting.severity(4.0, AOI_M2 * 0.2, AOI_M2, [], HIGHER)
     assert level == "high" and "no image from before" in why and "20.0%" in why
     level, why = alerting.severity(4.0, AOI_M2 * 0.0001, AOI_M2, [], HIGHER)
-    assert level == "low" and why.endswith("less than 0.1% of the site.")
+    assert level == "low" and why.endswith("less than 0.1% of the ground that is watched.")
 
 
 # --- re-scoring -----------------------------------------------------------------------
@@ -639,6 +833,15 @@ def test_history_counts_each_date_once_however_often_it_was_scored(con):
     for _ in range(3):
         site.see("2025-01-01", site.scene((HERE, 2.0)), kind="reanalysis")
     assert len(alerting.history(con, site.methodology, "2025-02-01")) == 1
+
+
+def test_history_leaves_out_what_an_earlier_version_measured(con):
+    site = Site(con)
+    for n in range(1, 5):
+        site.see(f"2025-01-0{n}", site.scene((HERE, 2.0)))
+    con.execute("UPDATE run SET detector_version='0.9' WHERE sensed_at<'2025-01-03'")
+    assert len(alerting.history(con, site.methodology, "2025-02-01", "1")) == 2
+    assert len(alerting.history(con, site.methodology, "2025-02-01")) == 4
 
 
 # --- rule 5: telling someone --------------------------------------------------------------
@@ -771,10 +974,22 @@ def test_not_sure_yet_means_ask_me_again_when_you_know_more(con):
     site.see("2025-01-06", site.scene((HERE, 5.0)))
     event = site.events()[0]
     assert (event["user_status"], event["user_note"]) == ("new", "could be shade")
-    # A decision that was sure stays: confirming what somebody already judged is no news.
-    alerting.decide(con, [first], "true")
-    site.see("2025-01-11", site.scene((HERE, 5.0)))
-    assert site.events()[0]["user_status"] == "true"
+
+
+@pytest.mark.parametrize("verdict,after", [("false", "new"), ("true", "true"),
+                                           ("acknowledged", "acknowledged")])
+def test_a_false_alarm_that_another_image_confirms_is_asked_about_once_more(con, verdict, after):
+    """Whoever judged it had one image to go by, and rain can look like rubble. That it was
+    real, on the other hand, is not news to somebody who knows it."""
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    alerting.decide(con, _alerts(con), verdict)
+    site.see("2025-01-06", site.scene((HERE, 5.0)))
+    assert site.events()[0]["user_status"] == after
+    alerting.decide(con, _alerts(con), verdict)
+    for day in ("2025-01-11", "2025-01-16", "2025-01-21"):
+        site.see(day, site.scene((HERE, 5.0)))
+    assert site.events()[0]["user_status"] == verdict, "but only once"
 
 
 # --- a verdict from a page that has been open for a while ------------------------
@@ -805,15 +1020,16 @@ def test_a_verdict_does_not_cover_growth_that_the_reader_has_not_seen(con):
     assert (event["user_status"], event["user_note"]) == ("false", "Ask the forester")
 
 
-def test_a_confirmation_does_not_make_a_list_old(con):
-    """It changes nothing about a verdict that was sure, then as now."""
+def test_a_confirmation_makes_a_list_old_unless_the_change_was_known_to_be_real(con):
     site = Site(con, needed=2)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
     site.see("2025-01-06", site.scene((HERE, 5.0)))
     first, confirmed = _alerts(con)
-    assert alerting.decide(con, [first], "unclear") == (0, [first]), "it is less unclear now"
-    assert alerting.decide(con, [first], "false") == (1, [])
-    assert site.events()[0]["user_status"] == "false"
+    for verdict in ("unclear", "false"):
+        assert alerting.decide(con, [first], verdict) == (0, [first]), "there is more to see now"
+    assert alerting.decide(con, [first], "true") == (1, [])
+    assert site.events()[0]["user_status"] == "true"
+    assert alerting.decide(con, [confirmed], "false") == (1, [])
 
 
 def test_a_verdict_on_what_the_page_shows_always_counts(con):

@@ -9,7 +9,7 @@ history: `git show 042e1f0:BUILD.md`.
 
 | | |
 |---|---|
-| 1 [Purpose and principles](#1-purpose-and-principles) | 11 [Compute backends](#11-compute-backends) |
+| 1 [Purpose and principles](#1-purpose-and-principles) | 11 [Where it is calculated](#11-where-it-is-calculated) |
 | 2 [What it is not](#2-what-it-is-not) | 12 [Explanations](#12-explanations) |
 | 3 [Architecture](#3-architecture) | 13 [Screens and messages](#13-screens-and-messages) |
 | 4 [Image sources](#4-image-sources) | 14 [API](#14-api) |
@@ -42,8 +42,10 @@ When a decision is not obvious, settle it with this list.
    interface. Defaults that Snitch made up say so.
 5. **The expert knobs exist and are closed by default.** Someone who knows nothing about remote
    sensing gets a working monitor in two minutes; someone who does can reach every setting.
-6. **Local first.** Everything runs on one computer against public archives. Google Earth Engine
-   is an optional helper, and what it computes is stored locally.
+6. **Local first, and without an account.** Everything runs on one computer, against archives that
+   answer anybody. An account can expire or run out of budget, and it ties the places somebody
+   watches to that person. So nothing that finds a change may need one, and there is always a way
+   of hearing about it that needs none either.
 7. **A change is a place.** People care that something happened *there*, not that a raster crossed
    a threshold on a Tuesday. One change is one event, however many images show it.
 8. **Silence has to mean something.** A monitor that has gone blind looks like a quiet site. So
@@ -128,7 +130,9 @@ runtime dependency.
 A source answers `search` (catalogue entries, no pixels), `load` (the needed bands of one image,
 cut to the site and put on its grid, never whole scenes) and `health`. Each site keeps an ordered
 list of sources; the next one is asked when the first does not answer. Every image records who
-served it. If learning used another source than the image at hand, the result carries a caveat.
+served it. The same photograph differs a little from source to source. So if learning used another
+one than the image at hand, the result carries a caveat, and once the usual source is back Snitch
+learns again from that.
 
 A server that is busy, or a connection that breaks, is no reason to lose an image (`snitch/fetch.py`).
 A catalogue request gets four attempts, a file two, and the job three. An image that fails all the
@@ -138,19 +142,33 @@ included, so that no second attempt would ever ask again; `CPL_VSIL_CURL_NON_CAC
 
 ### 4.2 The sources
 
-| Name | What | Account |
-|---|---|---|
-| `cdse` | Copernicus Data Space, Sentinel-2 L2A. The original archive. Four connections at a time | free; S3 keys, which end some day |
-| `earthsearch` | Earth Search on AWS, Sentinel-2 L2A | none |
-| `planetary` | Planetary Computer, Sentinel-1 RTC | none |
-| `gee` | Google Earth Engine, off by default (§11.2) | Cloud project |
+| Name | What |
+|---|---|
+| `earthsearch` | Earth Search on AWS: Sentinel-2 L2A |
+| `planetary` | Planetary Computer by Microsoft: Sentinel-1 RTC, and Sentinel-2 L2A while Earth Search does not answer |
 
-A source that nobody has set up is skipped. That is not a failure and is not reported as one.
+Both answer anybody. For the Planetary Computer an address has to be signed, and it hands out the
+signature without asking who wants it. The page about its radar images says that they need an account;
+since May 2024 [they do not](https://github.com/microsoft/PlanetaryComputer/discussions/167). Radar
+has no second source: what Earth Search lists is not corrected for terrain (§4.3), and lies in a
+store that sends the bill to whoever reads it. Elevation and land cover are plain files on AWS (§8.1).
 
-What the archives do, and Snitch has to undo: the tiles of one overpass are joined; an overpass
-published again under a new name counts once; since January 2022 Sentinel-2 reflectance has an
-offset of 1000, which is taken off; if the tile with the rest of the site is missing, Snitch
-waits up to twelve hours for it.
+What the archives do, and Snitch has to undo:
+
+- An overpass is cut into tiles, which are joined again. If the tile with the rest of the site is
+  missing, Snitch waits up to twelve hours for it.
+- An overpass that was published again under a new name counts once.
+- Since January 2022 Sentinel-2 reflectance has an offset of 1000, which is taken off unless the
+  archive has done that.
+- **The two archives name and date an overpass differently.** Earth Search gives the moment at which
+  the tile was recorded, the Planetary Computer the one at which the satellite began to record, and
+  near Cape Town that is 34 minutes earlier. Images within 45 minutes are one overpass
+  (`adapters.SAME_PASS`); the next one is 50 minutes away near the poles, and days elsewhere. An
+  overpass keeps the name and time under which it was seen first (`pipeline._by_known_name`), or
+  everything would be scored and reported again on the day the other archive steps in.
+- Until December 2026 Snitch could also read from Copernicus (`cdse`) and Google Earth Engine
+  (`gee`), with keys. What came from there stays on record. When such an image has to be read
+  again, it is looked up in an open archive (`adapters.elsewhere`).
 
 ### 4.3 Sentinel-1
 
@@ -161,8 +179,10 @@ waits up to twelve hours for it.
    Backscatter depends on the viewing angle, and mixing orbits is the commonest source of radar
    changes that never happened. One predicate (`pipeline._orbit_reason`) guards every path. The
    orbit is chosen when the site is set up; when the satellites stop using it, that is reported.
-3. No speckle filter is applied on loading. The activity test (R7) is only valid without one. The
-   flood method (R4) averages over 50 m itself, as published.
+   Battle damage (R9) uses every orbit it knows from before the fighting, each compared with
+   itself.
+3. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
+   Flooding (R4) and battle damage (R9) smooth for themselves, as published.
 4. Steep ground is left out (§8.1).
 
 ### 4.4 When the satellites change
@@ -255,8 +275,8 @@ class Detector:
 ```
 
 A baseline is stored as a GeoTIFF with one band per quantity, next to a JSON file that names the
-images it was learned from. Fitting works strip by strip, so that a large site does not need more
-memory than a small one.
+images it was learned from. Fitting works strip by strip, and the images wait on the disk, so that
+their number makes no difference to the memory it takes.
 
 ### 7.2 Rules
 
@@ -280,8 +300,8 @@ how much was visible and what hid the rest, the direction of change, and the not
 
 A method is a YAML file in `recipes/`. It holds the sensor, detector, bands, masks, baseline
 strategy, defaults, where each default comes from (`literature`, `statistical` or `heuristic`), a
-reference, and in plain words how the method works and what it cannot tell. A file with a setting that has no explanation in
-`recipes.PARAMS`, or no provenance, is refused at start.
+reference, and in plain words how the method works and what it cannot tell. A file with a setting
+that has no explanation in `recipes.PARAMS`, or no provenance, is refused at start.
 
 **Versions.** When the version of a recipe goes up, existing monitors follow. Settings that
 somebody chose stay, except those listed under `upgrade: reset`, whose numbers mean something else
@@ -301,7 +321,7 @@ Comparing two dates mostly finds the season. The seasonal curve is in `snitch/se
 | R6 | `construction_optical` | Is something being built here? | 3, or 1 if radar agrees |
 | R7 | `site_activity_radar` | Has anything changed at this facility, whatever it is? | 2 |
 | R8 | `general_change_optical` | Has anything at all changed here? | 2 |
-| R9 | `battle_damage_radar` | Which buildings have been destroyed since the fighting started? | 1 |
+| R9 | `battle_damage_radar` | Which parts of this town have been destroyed since the fighting started? | 2 |
 
 **R1. Vegetation loss** (`harmonic_residual`). A seasonal curve with trend per pixel for NDVI and
 NBR over two years. The score is the distance below it in robust standard deviations, 3 by
@@ -349,26 +369,77 @@ together, each in units of its own spread, as in COLD (Zhu et al. 2020,
 neither can a shadow, which darkens all bands alike. This replaced IR-MAD between two dates, which
 marked most of a site as changed on every image.
 
-**R9. Battle damage** (`pwtt_damage`). The published Pixel-Wise T-Test (Ballinger 2025) is called
-unchanged in Google Earth Engine, so the numbers are those of the reference. Needs a Cloud project
-and the `pwtt` package. It compares two periods, so damage adds up since the start of the
-fighting. `POST /pwtt/assess` runs it once, without monitoring.
+**R9. Battle damage** (`pwtt_damage`). The Pixel-Wise T-Test (Ballinger 2025,
+[doi](https://doi.org/10.1016/j.rse.2025.115025)): how far the echo of a pixel lies from its mean in
+the twelve months before the fighting, measured by how much it varied then, and averaged with its
+surroundings of 50, 100 and 150 m, on ground that was built up. The steps are those of the published
+program, which only runs in Google Earth Engine; `snitch/pwtt.py` lists them. Three things differ:
+
+- **Every new image is tested by itself.** The program averages the images of two months, to map all
+  damage up to a day. As a monitor that is slow and restless: destruction showed after 30 to 60
+  days, and because the average goes on wandering, there was news on 43 of 44 dates in a city where
+  nothing had happened (Denver). Now a patch has to cover 2,000 m² at a threshold of 3.3, and other
+  images have to show the same ground.
+- **Every orbit is compared with its own past, and one confirms the other.** The program does the
+  first too, but then takes the largest value of all. Two orbits can pass within hours, with the same
+  rain on both images, so only images at least three days apart count. And one side may not show what
+  the other does: of the burnt ground in Talent that stood out reliably, less than half did from both
+  (2.9 of 7.4 ha). So the third image from one side confirms as well, whatever the others show (§10).
+- **The images and the map of built-up ground are others:** gamma0 corrected for terrain instead of
+  sigma0, and one land cover map for the year before (§8.1) instead of the mean of Dynamic World.
+
+An orbit is used if it has shown at least 70% of the ground twelve times before the fighting. With so
+few images chance marks about twice as much, and below 20 the result says so. Ground that it has not
+shown that often does not count as visible on its images, or "no change" would be said about ground
+that nothing is known of. If images from before cannot be read, Snitch watches with the orbits it
+knows, says which one is missing, and tries again every week. The day on which the fighting began is a
+day at the place, by the sun: in the far east it begins when it is still the afternoon before in
+Greenwich, and an image of the first ruins must not end up among those from before.
+
+What it finds was tried on real images, night by night through the whole of §6. In Santa Rosa (October
+2017) and Talent (September 2020) wildfires burnt down parts of a town. What was destroyed is known
+from photographs of before and after:
+
+| Destroyed area | How many | Seen on the first image, 2 to 4 days later | Confirmed in the end | After |
+|---|---|---|---|---|
+| over 10 ha | 7 | 6 | 6 | 10 to 14 days |
+| 2 to 10 ha | 8 | 5 | 7 | 10 to 38 days |
+| 0.5 to 2 ha | 22 | 4 | 3 | 10 to 28 days |
+
+And what it marks where nothing was destroyed, in 330 days:
+
+| | Built up | Confirmed places a year, per 10 km² | Dates on which somebody is told something |
+|---|---|---|---|
+| Louisville | 15 km² | 6 | 14 of 25 |
+| Denver | 16 km² | 8 | 17 of 44 |
+| Phoenix | 16 km² | 13 | 17 of 27 |
+| Minneapolis | 16 km² | 12 | 17 of 27 |
+
+Building sites are among them: the test sees that something changed, and not what. So this is a method
+for a town where there is fighting, not for one that might see some.
+
+Heavy rain, frost and wet snow move the echo of a whole town. Taking such a shift out, as R4 and R7
+do, would be a mistake here, because mass destruction is one as well: where the fire had razed three
+quarters of a neighbourhood, the share of it that is marked fell from 91% to 29%, and what still stood
+was marked instead. So a result only says when the town as a whole returned 1.5 dB more or less than
+before the fighting, and an image from some days later tells which it was.
 
 ### 8.1 Masks
 
 Two questions are kept apart. *Could this date be seen?* (cloud, shadow, snow, missing data)
 decides whether a date is scored. *Can this ground ever be scored?* (slope, height above the
-river, permanent water) is the same on every date; it makes the watched area smaller, and never
-makes a clear day look cloudy.
+river, permanent water, no buildings) is the same on every date; it makes the watched area smaller,
+and never makes a clear day look cloudy.
 
 | Mask | |
 |---|---|
 | `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud brightens blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud |
 | `scl_shadow` | Cloud, cirrus and shadow from the classification that comes with Sentinel-2 |
-| `cloudscore_plus`, `s2cloudless` | Where the source provides them, which today means Earth Engine. The site notes it when they are missing |
 | `snow` | The snow class, or a snow index above 0.4 on ground that is bright |
 | `slope`, `hand` | Steep ground, and ground high above the nearest stream |
 | `water_permanent` | An optional layer |
+| `built_up` | Ground that was not built up in the year before the fighting (R9) |
+| `reference` | Ground of which this radar orbit has shown too little before the fighting (R9) |
 
 Terrain comes from the Copernicus elevation model (`snitch/dem.py`): public files on AWS of 30 m, of
 90 m for the countries that are left out of those, and sea where there is neither. The model includes
@@ -377,6 +448,11 @@ flood plains would be "steep"; seen from afar, at the 90 m the published rule wa
 walls of a narrow valley reach down onto its floor. Only a hillside is steep in both views, so the
 gentler of the two counts. If the elevation cannot be read, the site says so and asks again ten
 minutes later; until then nothing is left out.
+
+Built-up ground comes from the yearly land cover maps by Impact Observatory, Esri and Microsoft
+(`snitch/landcover.py`): 10 m, since 2017, public files on AWS. Where a map for the year is not out
+yet, the last one before it counts. A site without any built-up ground cannot be watched for battle
+damage, and says so.
 
 Every image keeps how much of the site each mask took away, and the interface shows it.
 
@@ -404,7 +480,7 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | Code | |
 |---|---|
 | `NO_ACQUISITION` | The catalogue has no new image of this site |
-| `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days) |
+| `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days, at most 30). How often radar comes by is read from the images so far |
 | `LOW_VALID_FRACTION`, `PERSISTENT_OCCLUSION` | The last image, or three and more in a row, were too cloudy. An image that ends inside the site is not counted |
 | `ORBIT_MISMATCH` | No radar image from the chosen orbit |
 | `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |
@@ -412,12 +488,12 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
 | `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
 | `NOTIFICATION_FAILED` | A channel does not deliver |
+| `VISION_MODEL` | The vision model does not describe changes (§12.2) |
 | `WORKER_DOWN`, `WORKER_STUCK`, `DISK_LOW` | Nothing is watched any more (§17) |
 | `SERVER_DOWN` | The pages cannot be opened; the sites are still watched (§17) |
 | `SCHEDULE_INVALID` | The schedule cannot be read |
 | `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
-| `QUOTA_LOW`, `QUOTA_EXHAUSTED` | Earth Engine budget. An error if new images have to wait for the next one |
-| `METHOD_UPDATED`, `CLOUD_MASK_SUBSTITUTED`, `MASK_UNAVAILABLE` | Good to know |
+| `METHOD_UPDATED`, `MASK_UNAVAILABLE` | Good to know |
 | `MISREGISTRATION`, `SATURATION`, `DETECTOR_ASSUMPTION`, `PROVENANCE_DISCONTINUITY`, `BASELINE_SPANS_CONSTELLATION_EVENT` | A result is less sure |
 
 ### 9.3 Caveats
@@ -453,10 +529,19 @@ Each scored date is compared with every open event, and that event was, on that 
    each other, and a cloudy date neither confirms nor breaks the row. Each piece of ground looks
    back for itself, over up to 40 images where clouds were in the way, whatever else goes on at the
    site. R2 and R6 have their own published rules.
+   R9 uses the images from every radar orbit, and there two more things count. Two orbits can pass
+   within hours, and then one night of rain is on both images: only images at least three days apart
+   confirm each other (`alerting.SAME_WEATHER`). And radar sees a wall from one side and not from the
+   other: one image more than usual, all from the same orbit, confirms as well, whatever the other
+   orbits show in between.
 4. **Places.** A patch belongs to the event it overlaps, or to one less than 250 m away; otherwise
    it opens a new one. More than eight new places on one date are one widespread event. An event
    ends when its ground has looked normal for `alerts.cooldown_days` (45). One that was never
    confirmed ends after as many normal dates as it would have taken to confirm it, two at least.
+   Every part of an event ends in the same way, and what happens on that ground next is news.
+   Otherwise a night of frost that marked a whole town would hide all that is destroyed there later,
+   for as long as a single block of it lies in ruins. A radar orbit that never showed an event cannot
+   say that it is over, unless none of those that did has come by for a month (`alerting.LOST`).
 5. **News.** An alert is raised when an event opens, is confirmed, grows, or rises to high severity
    or past a bar that somebody has set for messages. Growth is new ground that has been seen often
    enough and is at least a tenth of what was known, or new ground seen once that is at least as
@@ -464,16 +549,18 @@ Each scored date is compared with every open event, and that event was, on that 
    is decided in §13.4.
 6. **Severity** is how unusual this is *for this site*, by strength or by size: above 90% of the
    dates before the event began is medium, above 99% high. With fewer than ten such dates, size
-   alone decides. An event keeps the worst it has been, and one that stays as it is stays as severe
-   as it is. New ground counts for it once it is confirmed.
+   alone decides, and what an earlier version of the method measured does not count. An event keeps
+   the worst it has been, and one that stays as it is stays as severe as it is. New ground counts
+   for it once it is confirmed.
 
 The newest alert stands for the event, on screen and in messages. Growth that one image showed and
 the next one did not is the exception: a cloud's shadow must not double a clearing for good
 (`alerting.speaks_first`).
 
 A verdict (real change, false alarm, not sure) is about the event and silences it. If the event
-grows, there is new ground to look at, and it comes back for review. "Not sure" also comes back
-when the event is confirmed. Every verdict can be undone.
+grows, there is new ground to look at, and it comes back for review. "Not sure" and "false alarm" also
+come back when later images confirm the event: what was right about one image of wet snow is not right
+about rubble. Every verdict can be undone.
 
 A verdict is given for an alert, and counts for what that alert showed. If one of those two things
 has happened since, it is refused, and the page shows the event as it is now. Otherwise a list that
@@ -491,25 +578,16 @@ another one.
 
 ---
 
-## 11. Compute backends
+## 11. Where it is calculated
 
-### 11.1 Local
+On the computer that Snitch runs on, and nowhere else. The network is most of the waiting, so long
+jobs read three images at a time.
 
-The default, and the reference. The network is most of the waiting, so long jobs read three images
-at a time.
-
-### 11.2 Google Earth Engine
-
-Off unless it is set up (`adapters.gee.*`) *and* switched on for a site. It helps with learning
-and with looks at past images. New images are always scored locally, because the Earth Engine
-catalogue runs behind. R9 is the exception and runs there altogether.
-
-- The cost is estimated before anything is submitted, and refused above the monthly or daily
-  budget.
-- Large results go through an export to a bucket, never through a direct download.
-- What was computed there is stored here, with a file that names script, images and version.
-- A result from Earth Engine is marked as one.
-- The packages are optional, and Snitch runs without them.
+Until December 2026 Google Earth Engine could take over a part of it, and battle damage could not do
+without. That never fitted. Snitch has one password and no users (§2), while an account there belongs
+to one person. Everybody who opened the page, and the worker every night, calculated in the name and
+at the expense of whoever had entered the key. When that key expired, or its budget was used up, sites
+went unwatched. A result from that time still says where it was worked out.
 
 ---
 
@@ -529,9 +607,11 @@ it is for this site, how much could be seen, and what makes it less sure. For ex
 
 ### 12.2 A vision model, optional
 
-If it is set up, a model gets the pictures and the sentence above and may add a description. It is
-shown apart, labelled as unverified, left out of exports, and cannot change severity, confidence
-or whether an alert is raised. Without it, or when it fails, nothing is missing.
+If one runs on this computer or in its network, with Ollama for example, it gets the pictures and the
+sentence above and may add a description. That is shown apart, labelled as unverified, left out of
+exports, and cannot change severity, confidence or whether an alert is raised. Snitch has no key to
+show, so services that want one do not answer it. When it does not answer, that is a problem on the
+page, the alerts go out without it, and it is not asked again for half an hour.
 
 ---
 
@@ -545,7 +625,7 @@ or whether an alert is raised. Without it, or when it fails, nothing is missing.
 | `/events` | All events with filters; verdicts for one or several, with undo |
 | `/alerts/<uuid>` | One event: is it real? Before and after, where, since when, every image of that ground, who was told |
 | `/projects/<uuid>` | One site: map with the picture of any date, a chart per method, `…/images`, `…/settings` |
-| `/runs/<uuid>` | What one method made of one image |
+| `/runs/<uuid>` | What one method made of one image, with all ground that differed on it, news or not |
 | `/new` | A new site |
 | `/settings` | Messages, access, sources, storage |
 
@@ -593,7 +673,27 @@ have been, how many confirmed, and on which dates somebody would have been told.
 
 ### 13.4 Messages
 
-Channels: email, Slack, Matrix, webhook, desktop. Each can be tried with a test message.
+Channels: phone, desktop and webhook, which need no account; email, Slack and Matrix, for those who
+have one. Each can be tried with a test message.
+
+**To a phone** messages go through [ntfy](https://docs.ntfy.sh/publish/): Snitch leaves them under a
+topic on a server, and the app listens to that topic. Nobody signs in on either side, so the topic is
+the only lock, and the page makes up one that cannot be guessed. The rest follows from what such a
+server does:
+
+- It turns a text of more than 4,096 bytes into a file, so a long one is cut at the end of a line.
+- A message takes one file. So before and after of every event go into one picture, side by side.
+- Many servers take no files, and ntfy.sh only so many a day. Then the text goes alone, under the same
+  number, so that Android and browsers do not show both.
+- ntfy.sh keeps a message for 12 hours and a picture for 3. A phone that was off for longer has missed
+  it. That is one more reason for the weekly message, which says how much waits for review.
+- Addresses end up in the records of a server, so nothing but the topic goes into one.
+
+A severe event comes up over whatever the phone is showing, a sign of life waits in silence.
+
+**Settings that belong together are saved together** (`config.whole`). Somebody enters a server of
+their own because nobody else may read along. If only that were refused, and the switch and the topic
+kept, the alerts would go to the public one. So the page refuses the whole channel and says why.
 
 **What is sent** (`alerting.worth_telling`), decided for each channel when the message goes out
 and not when the alert was raised:
@@ -662,18 +762,19 @@ POST   /aoi/supply                               how often satellites see it, fr
 
 GET    /projects            POST /projects
 GET    /projects/{uuid}     PATCH …     DELETE …         delete keeps the data
-POST   /projects/{uuid}/activate | pause | run-now | gee
+POST   /projects/{uuid}/activate | pause | run-now
 GET    /projects/{uuid}/history | images | alerts | runs | observations | jobs | health
 GET    /projects/{uuid}/methodologies            POST adds one
 PATCH  /projects/{uuid}/methodologies/{id}       settings, on or off, rescore
 DELETE /projects/{uuid}/methodologies/{id}
 POST   /projects/{uuid}/methodologies/{id}/rehearse    what other settings would have reported
 POST   /projects/{uuid}/methodologies/{id}/relearn     learn afresh what is normal
-POST   /projects/{uuid}/backtest                 look back; GET says how far it is
+POST   /projects/{uuid}/backtest                 look back: `years`, or since the start of the
+                                                 fighting; GET says how far it is
 POST   /projects/{uuid}/reanalyse                score past images again
 POST   /projects/{uuid}/threshold
 
-GET    /runs/{uuid}
+GET    /runs/{uuid} | /runs/{uuid}/changed       one result; all ground that differed on it
 GET    /artifacts/{id}/raw | overlay | overlay.png
 GET    /projects/{uuid}/export | /runs/{uuid}/export | /alerts/{uuid}/export
 
@@ -683,7 +784,6 @@ GET    /notifications                            POST /notifications/{channel}/t
 GET    /config              PUT /config
 GET    /health                                   sources, worker, queue, storage
 POST   /maintenance/gc                           what could be deleted; deletes with dry_run=false
-POST   /pwtt/assess
 POST   /auth/login | /auth/logout                GET /auth/status
 ```
 
@@ -719,9 +819,8 @@ write to `config.yaml`, because that is under version control: an update would c
 a commit would publish passwords. The data folder itself cannot be changed on the page. Nor can a
 channel be switched on there that has nowhere to send to.
 
-Credentials for other services come from the environment or `.env` only (`.env.example` lists
-them). They do not appear in logs, exports or answers of the API, which says whether one is present
-and no more.
+The password for email and the token for Matrix come from the environment or `.env` only. They do not
+appear in logs, exports or answers of the API, which says whether one is present and no more.
 
 ---
 
@@ -748,15 +847,16 @@ therefore measured up to the last time the process that asks was itself awake, n
 `python -m pytest tests -q`. They need no network, and run in about two minutes.
 
 - **Methods**: synthetic scenes with known change, and the same scenes without it. The false-alarm
-  rate of R7 is checked by simulation. R9 is compared with the reference package.
+  rate of R7 is checked by simulation. R9 is compared with the formulas of the published program.
 - **Rules**: §10 is played out date by date; the rehearsal is compared with live monitoring on
   random histories.
 - **Pipeline**: whole nights against an archive made of paper: late, cloudy, half and broken
   images, dead sources, killed workers.
 - **Messages**: every way a channel can fail, against a clock that can be moved.
+- **Upgrades**: an installation of the first version, with its sites, verdicts and problems.
 
-`SNITCH_LIVE=1` adds three tests against the real Earth Search catalogue. Those that compare R9 with
-the reference package run where that package and an Earth Engine account are.
+`SNITCH_LIVE=1` adds a few tests against the two real archives: that photographs and radar images are
+found and read without an account, and that both show the same ground on the same day.
 
 When a rule is added, break it on purpose and see a test fail. A rule that can be removed without
 any test noticing is not tested.
@@ -780,14 +880,17 @@ from the image or when the data folder cannot be written to.
 
 **Settled questions**
 
-- *Large areas* are slow, not wrong: a warning above 500 km², no refusal, up to the size that fits
-  into memory (`adapters.max_pixels`, about 5,000 km²). What counts is the rectangle around the
-  site, because that is read of every image. For battle damage Earth Engine sets the limit, 400 km².
+- *Large areas* are slow, not wrong: above 500 km² the page says so, and how much memory it takes,
+  about 5 GB for every 1,000 km². Refused is only what lies beyond `adapters.max_pixels`, about 5,000
+  km². What counts is the rectangle around the site, because that is read of every image.
 - *Sites across the 180° line*: no. Two sites, one on each side.
-- *Several radar orbits for one site*: no. Two orbits are two sites.
+- *Several radar orbits for one site*: no. Two orbits are two sites. Only battle damage uses all of
+  them, because the time before the fighting is known for each.
 - *Merging or splitting events by hand*: no. It would need an editor and an audit trail for a rare
   need.
-- *Accounts*: no. Put Snitch behind something that has them.
+- *Accounts in Snitch*: no. Put it behind something that has them.
+- *Services that need an account*: not for finding a change (§1). A better archive behind a key is no
+  reason either: whoever opens Snitch would use the key of whoever entered it (§11).
 
 ---
 
@@ -798,8 +901,11 @@ from the image or when the data folder cannot be written to.
   fires in Napa Valley, and the building of a factory in Texas. These are too large to ship, so the
   tests use synthetic scenes. The terrain rules were tried on the elevation of 13 places, from the
   Dutch lowland to the Matterhorn.
-- **`cdse` was never tried with an account.** That it reads images with S3 keys is known from the
-  documentation of Copernicus only.
+- **Radar depends on one archive.** If the Planetary Computer closed, or asked for an account after
+  all, R2, R4, R7 and R9 would have no images, and R6 no second opinion. Every site would say so, but
+  nothing could stand in.
+- **R9 was tried on wildfires, not on a war,** and with images from another archive, Sentinel-1 RTC by
+  Indigo on AWS, which only covers the United States.
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.
 - **R2 was not tried on radar images of real forest clearing.** Its tests are synthetic.

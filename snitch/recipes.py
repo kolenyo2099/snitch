@@ -4,7 +4,7 @@ import glob
 import json
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import yaml
 
@@ -45,12 +45,6 @@ PARAMS: dict[str, Param] = {
     "exit_ratio": Param(
         "Closing level", "An event stays open while its ground still scores above this share "
         "of the threshold. Lower keeps events open longer.", least=0.05, most=1),
-    "cloudscore_threshold": Param(
-        "Cloud Score+ cutoff", "Pixels less clear than this are hidden. Used only when images "
-        "come from Google Earth Engine.", least=0, most=1),
-    "s2cloudless_threshold": Param(
-        "s2cloudless cutoff", "Pixels more likely to be cloud than this are hidden. Used only "
-        "when images come from Google Earth Engine.", least=0, most=1),
     "harmonics": Param(
         "Seasonal detail", "How closely the seasonal curve follows the ground: 1 is a plain "
         "yearly wave, 3 follows two harvests a year.", "integer", least=1, most=3),
@@ -89,15 +83,14 @@ PARAMS: dict[str, Param] = {
         "Certainty to confirm", "Probability of disturbance at which it counts as confirmed.",
         least=0.5, most=0.9999),
     "war_start": Param(
-        "Start of the fighting", "Images from before this date show the undamaged town.",
-        "date", everyday=True),
-    "pre_interval": Param("Reference period", "Months of images from before that date.",
-                          unit="months", least=1, most=60),
-    "post_interval": Param("Period compared", "Months of images up to each new one.",
-                           unit="months", least=0.5, most=24),
+        "Start of the fighting", "Images from before this date show the undamaged town. After an "
+        "earthquake, a fire or an explosion: the day it happened.", "date", everyday=True),
+    "pre_interval": Param(
+        "Reference period", "Months before that date whose images show what the town looked "
+        "like.", unit="months", least=1, most=60),
     "min_scenes_per_orbit": Param(
-        "Fewest images per orbit", "Orbits with fewer images than this are left out.",
-        "integer", least=2, most=100),
+        "Fewest images per orbit", "Radar orbits with fewer images from the reference period "
+        "than this are left out.", "integer", least=2, most=100),
 }
 
 
@@ -118,9 +111,13 @@ def _check_one(key: str, value, low=None, high=None):
         return value
     if p.kind == "date":
         try:
-            return date.fromisoformat(str(value)[:10]).isoformat()
+            day = date.fromisoformat(str(value)[:10])
         except ValueError:
             no("a date like 2024-02-24")
+        # East of here it can be tomorrow already.
+        if day > datetime.now(timezone.utc).date() + timedelta(days=1):
+            no("a day that has already come")
+        return day.isoformat()
     if p.kind == "list":
         if not isinstance(value, list) or not all(
                 isinstance(x, (int, float)) and not isinstance(x, bool) for x in value) \
@@ -236,16 +233,17 @@ REGISTRY = load()
 def upgrade(con) -> int:
     """Move monitors that were set up with another version of a recipe to this one.
 
-    Settings that somebody chose are kept, except those whose numbers mean something else now
-    (``upgrade: reset`` in the recipe). Scores already on record stay as they are, with the
-    version that produced them. Returns how many monitors moved."""
+    Settings that somebody chose are kept, except those that are gone, and those whose numbers
+    mean something else now (``upgrade: reset`` in the recipe). Scores already on record stay
+    as they are, with the version that produced them. Returns how many monitors moved."""
     from . import db
     moved = 0
     for m in con.execute("SELECT * FROM project_methodology").fetchall():
         recipe = REGISTRY.get(m["recipe_id"])
-        if recipe is None or m["recipe_version"] == recipe["version"]:
+        if recipe is None:
             continue
-        reset = set(recipe.get("upgrade", {}).get("reset", ()))
+        newer = m["recipe_version"] != recipe["version"]
+        reset = set(recipe.get("upgrade", {}).get("reset", ())) if newer else set()
         if "threshold" in reset:
             reset.add("threshold_provenance")
         old = json.loads(m["params_json"])
@@ -253,9 +251,13 @@ def upgrade(con) -> int:
             k: v for k, v in old.items() if k not in reset
             and (k in recipe["defaults"] or k.startswith("_")
                  or k == "threshold_provenance")}}
+        if not newer and params == old:
+            continue
         con.execute("UPDATE project_methodology SET recipe_version=?, params_json=?,"
                     " updated_at=? WHERE id=?",
                     (recipe["version"], json.dumps(params), db.now(), m["id"]))
+        if not newer:
+            continue
         moved += 1
         note = recipe.get("upgrade", {}).get("note")
         if note:

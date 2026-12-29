@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from snitch import db, status
+from snitch import alerting, db, status, worker
 
 V1 = "/api/v1"
 
@@ -259,6 +259,37 @@ def test_it_is_said_what_a_change_still_needs_to_be_confirmed(client, records):
     e, = client.get(f"{V1}/events").json()["items"]
     assert e["certainty"] == {"label": "seen twice", "text":
                               "It takes 3 clear images in a row to confirm it."}
+
+
+@pytest.mark.parametrize("confidence, still_needed, enough", [
+    ("provisional", "It takes 2 images at least 3 days apart to confirm it.", None),
+    ("confirmed", None, "Enough images, at least 3 days apart, show it.")])
+def test_images_from_several_orbits_have_to_lie_apart(client, records, confidence, still_needed,
+                                                      enough):
+    """Two of them can pass within hours. That they show the same rain confirms nothing."""
+    site = records.site(recipe="battle_damage_radar")
+    run = records.run(site, "2025-05-01")
+    records.con.execute("UPDATE run SET detector_id='pwtt_damage' WHERE id=?", (run,))
+    records.alert(site, "2025-05-01", run=run, confidence=confidence)
+    e, = client.get(f"{V1}/events").json()["items"]
+    assert e["certainty"]["text"] == (still_needed or enough)
+    apart = {r["id"]: r["days_apart"] for r in client.get(f"{V1}/recipes").json()}
+    assert apart.pop("battle_damage_radar") == 3 and set(apart.values()) == {0}
+
+
+def test_what_one_image_showed_is_not_called_the_largest_a_change_has_been(client, records):
+    """Wet snow marks a whole town for a day, on top of the block that is really gone. A flood
+    whose size was confirmed before it ran off is another matter."""
+    site = records.site()
+    snow, flood = records.event(site, "2025-05-01"), records.event(site, "2025-05-01")
+    first, then = records.run(site, "2025-05-01"), records.run(site, "2025-05-06")
+    for event, claimed in ((snow, "provisional"), (flood, "confirmed")):
+        records.alert(site, "2025-05-01", event, first, area=900_000, confidence=claimed)
+        records.alert(site, "2025-05-06", event, then, area=20_000, reason="confirmed")
+        records.con.execute("UPDATE incident SET cumulative_area_m2=900000 WHERE id=?", (event,))
+    said = {e["id"]: (e["largest_area_m2"], e["largest_confirmed"])
+            for e in client.get(f"{V1}/events").json()["items"]}
+    assert said == {snow: (900_000, False), flood: (900_000, True)}
 
 
 def test_a_speck_that_came_and_went_asks_nobody_for_a_decision(client, records):
@@ -522,6 +553,45 @@ def test_the_small_chart_only_shows_what_was_watched(client, records):
     assert [(r["area"], r["alert"]) for r in recent] == [(20.0, False), (30.0, True)]
 
 
+@pytest.mark.parametrize("error, said", [
+    (ValueError("The archive is empty."), "The archive is empty."),
+    (worker.Reported("No radar image answers."), "No radar image answers."),
+    (KeyError("B04"), "KeyError: 'B04'")])
+def test_what_went_wrong_is_said_in_a_line(client, records, monkeypatch, error, said):
+    """The page of a site showed forty lines of Python instead."""
+    def fails(*a):
+        raise error
+    site = records.site()
+    monkeypatch.setitem(worker.HANDLERS, "baseline", fails)
+    db.enqueue(records.con, "baseline", {"project_id": site["id"]}, project_id=site["id"])
+    worker.run_one(records.con)
+    records.con.execute("UPDATE job SET available_at='2020-01-01'")
+    assert client.get(f"{V1}/projects/{site['uuid']}").json()["work"]["error"] == said
+
+
+def test_an_image_that_was_compared_with_nothing_does_not_count_as_quiet(client, records):
+    """The first method for battle damage stored "nothing differs" for every image of the first
+    two months, because there was nothing yet to compare it with."""
+    site = records.site()
+    records.run(site, "2025-05-01", valid_pixels=0, changed_area_m2=0, notes=["Too early."],
+                no_alert_reason="below_threshold", no_alert_reason_text="Nothing differed.")
+    records.run(site, "2025-05-06", valid_pixels=0, changed_area_m2=0, score_patch=0)
+    assert look(client)["sites"][0]["last_seen_at"] is None, "nobody has seen it yet"
+    assert alerting.history(records.con, site["mid"], "9999") == [], "nothing to be ranked with"
+    records.run(site, "2025-05-11", valid_pixels=9, changed_area_m2=0,
+                no_alert_reason_text="Nothing differed.")
+    recent = look(client)["sites"][0]["methods"][0]["recent"]
+    assert [r["t"][:10] for r in recent] == ["2025-05-11"]
+    results = [i["results"][0] for i in reversed(client.get(
+        f"{V1}/projects/{site['uuid']}/images").json()["items"])]
+    assert [(r["status"], r["reason"], r["area"], r["reason_text"]) for r in results] == [
+        ("skipped", "not_judged", None, "Too early."),
+        ("skipped", "not_judged", None, "There was nothing to compare this image with."),
+        ("ok", None, 0, "Nothing differed.")]
+    page = client.get(f"{V1}/runs/{results[0]['run']}").json()["summary"]
+    assert page["no_alert_reason_text"] == "Too early."
+
+
 def test_an_overview_of_a_large_event_is_still_small(client, records):
     """The outline of a clearing of 400 hectares runs to hundreds of kilobytes."""
     site = records.site()
@@ -536,10 +606,30 @@ def test_an_image_says_what_hid_the_ground_and_how_much_of_it(client, records):
     seen. A mask that removed nothing, or could not run, is no cause."""
     site = records.site()
     records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
-        "cloudscore_plus": 300, "snow": 100, "nodata": 0, "s2cloudless": None})
+        "scl_shadow": 300, "snow": 100, "nodata": 0, "clear_sky": None})
     records.run(site, "2025-05-06", valid_fraction=1.0, mask_summary={"nodata": 0})
-    cloudy, clear = (client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
-                     records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
+    # A quarter of what is built up was under cloud, and a fifth of the site is fields.
+    records.run(site, "2025-05-11", valid_fraction=0.75, scoreable_fraction=0.8,
+                mask_summary={"scl_shadow": 200, "built_up": 200})
+    cloudy, clear, town = (
+        client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
+        records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
     assert [(h["label"], round(h["share"], 3)) for h in cloudy] == [
-        ("Cloud, by Cloud Score+", 0.45), ("Snow or ice", 0.15)]
+        ("Cloud or shadow, by Sentinel-2's own map", 0.45), ("Snow or ice", 0.15)]
     assert clear == []
+    assert {h["label"]: round(h["share"], 3) for h in town} == {
+        "Cloud or shadow, by Sentinel-2's own map": 0.2, "Not built up before the fighting": 0.2}
+
+
+def test_a_result_of_an_earlier_version_reads_like_any_other(client, records):
+    """Its two cloud masks have the same name now, and the archive it came from is history."""
+    site = records.site()
+    records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
+        "cloudscore_plus": 300, "s2cloudless": 100, "snow": 200}, aux={"mask_layers": {
+            "cloudscore_plus": 7, "s2cloudless": 8, "snow": 9}})
+    records.con.execute("UPDATE observation SET adapter='cdse'")
+    r = client.get(f"{V1}/runs/run-{records.n}").json()
+    assert [(h["label"], round(h["share"], 3)) for h in r["hidden"]] == [
+        ("Cloud or shadow", 0.4), ("Snow or ice", 0.2)]
+    assert r["masks"] == [{"id": 7, "label": "Cloud or shadow"}, {"id": 9, "label": "Snow or ice"}]
+    assert r["image"]["source"] == "Copernicus Data Space"

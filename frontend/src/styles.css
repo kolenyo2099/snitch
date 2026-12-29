@@ -138,7 +138,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 1px 0 0; flex: none;
 .field { margin: 16px 0; }
 .field > label:not(.switch) { display: block; font-weight: 600; margin-bottom: 5px; }
 .field > .switch { display: flex; width: fit-content; font-weight: 600; }
-.field > .switch ~ .help, .field > .switch ~ .error, .field + .under-switch { margin: 1px 0 0 48px; }
+.field > .switch ~ .help, .field > .switch ~ .error { margin: 1px 0 0 48px; }
 .field > input, .field > select { max-width: 460px; }
 .hint { font-weight: 400; color: var(--dim); margin-left: 6px; }
 .help { color: var(--dim); font-size: 13px; line-height: 18px; margin-top: 5px; }
@@ -493,9 +493,6 @@ figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { m
 .card > label { display: flex; gap: 12px; cursor: pointer; }
 .card > .tag { margin: 8px 0 0 30px; }
 .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.card.off { background: none; color: var(--dim); }
-.card.off > label { cursor: default; }
-.card.off > p { margin: 8px 0 0 30px; }
 .chosen { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .seen { margin-top: 12px; display: grid; gap: 2px; }
 .finish { margin-top: 32px; padding-top: 22px; border-top: 1px solid var(--line); }
@@ -522,6 +519,8 @@ figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { m
 .channels > li { padding: 14px 16px; }
 .channels > li + li { border-top: 1px solid var(--line); }
 .channels .inside { padding-left: 48px; }
+.steps { margin: 16px 0 10px; padding-left: 20px; list-style: decimal; }
+.steps li + li { margin-top: 6px; } .steps ~ p { margin-bottom: 14px; }
 .source { align-items: flex-start; }
 .source .field { margin: 10px 0; }
 .source .tag { margin-top: 12px; }

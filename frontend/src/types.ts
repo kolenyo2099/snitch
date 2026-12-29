@@ -85,7 +85,6 @@ export interface Site {
 /** One site on its own page: the same, and what can be changed about it. */
 export interface SiteDetail extends Site {
   created_at: string;
-  gee_enabled: boolean;
   s1_relative_orbit: number | null;
   s1_pass_direction: "ASCENDING" | "DESCENDING" | null;
 }
@@ -123,6 +122,8 @@ export interface SiteEvent {
   area_m2: number;
   new_area_m2: number | null;
   largest_area_m2: number | null;
+  /** Whether that is confirmed, and not what a single image showed. */
+  largest_confirmed: boolean;
   /** The alert that stands for it as it is now, which is also the address of the event. */
   alert: string;
   sensed_at: string;
@@ -193,7 +194,11 @@ export interface Summary {
   polarity?: Polarity;
   notes?: string[];
   aux?: { mask_layers?: Record<string, number> } & Record<string, unknown>;
+  /** The share of the site that the method ever judges. ``valid_fraction`` is a share of this. */
+  scoreable_fraction?: number;
   mask_summary?: Record<string, number>;
+  /** Ground that got a score. With none of it, the result says nothing about this image. */
+  valid_pixels?: number;
   no_alert_reason?: string | null;
   no_alert_reason_text?: string | null;
 }
@@ -229,7 +234,7 @@ export interface RunDetail extends Run {
   }[];
   replaced_by: string | null;
   image: {
-    scene_id: string; platform: string | null; adapter: string | null; status: string;
+    scene_id: string; platform: string | null; source: string; status: string;
     valid_fraction: number | null; rejection_reason: string | null; picture: Picture | null;
   } | null;
   /** Where each mask took ground away, as rasters to lay on the map. */
@@ -329,8 +334,8 @@ export interface Recipe {
   semantics: string;
   needs_baseline: boolean;
   needs_orbit: boolean;
-  /** Something this method cannot do without and this installation does not have. */
-  missing: string | null;
+  /** How far apart two images have to be to confirm each other. 0 if it does not matter. */
+  days_apart: number;
 }
 
 export interface Orbit {
@@ -346,6 +351,8 @@ export interface Supply {
 }
 export interface AreaPreview {
   aoi: Shape; area_km2: number; slow: boolean;
+  /** What the worker needs for it. */
+  memory_gb: number;
   /** Why no image could be read for this area, or null. */
   too_large: string | null;
 }
@@ -377,9 +384,5 @@ export interface Health {
   problems: Problem[];
   adapters: { adapter: string; ok: boolean; status?: number; error?: string }[] | null;
   credentials: Record<string, Record<string, boolean>>;
-  gee: {
-    configured: boolean; monthly_budget: number; monthly_used: number;
-    daily_cap: number; daily_used: number;
-  };
   storage: { artifact_bytes: number; disk_free_bytes: number; gc_enabled: boolean };
 }

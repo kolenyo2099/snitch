@@ -163,8 +163,9 @@ function Seen({ area, supply, asking, optical }: {
   const o = supply?.optical, r = supply?.radar;
   return (
     <div className="seen" role="status">
-      <p><strong>{km2(area.area_km2)}</strong>{area.slow
-        && ". That is large: learning and looking back will take hours."}</p>
+      <p><strong>{km2(area.area_km2)}</strong>{area.slow && <>. That is large: learning and looking
+        back will take hours, and the computer needs
+        about {Math.round(area.memory_gb)} GB of free memory.</>}</p>
       {asking && <Loading what="Asking the archives how often this place is seen" />}
       {o && <p>Photographs: {o.images_per_year
         ? <>about {plural(o.images_per_year, "image")} a year, {o.clear_per_year} of them mostly free
@@ -196,16 +197,13 @@ function Choice({ recipe, on, onChange, report, show }: {
   // Something only the person setting it up can know, such as when the fighting began.
   const asks = recipe.settings.some((s) => s.everyday && s.default == null);
   return (
-    <li className={`card${on ? " on" : ""}${recipe.missing ? " off" : ""}`}>
+    <li className={`card${on ? " on" : ""}`}>
       <label>
-        <input type="checkbox" checked={on} disabled={!!recipe.missing}
-               onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
         <span className="grow"><strong>{recipe.display_name}</strong>
           <span className="dim block">{recipe.plain_question}</span></span>
       </label>
       <Sees recipe={recipe} />
-      {recipe.missing && <p className="small">Not set up: it needs {recipe.missing}. The README says
-        how to set it up.</p>}
       {on && (
         <div className="chosen">
           <p>{inWords(recipe, draft.values)}</p>

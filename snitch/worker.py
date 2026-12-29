@@ -105,17 +105,23 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         # A check is made again until it works. That it has not for an hour is worth saying.
         if (status == "failed" or job["attempts"] > len(db.PAUSES)) \
                 and not isinstance(e, Reported):
-            # What Snitch raises itself is a sentence. Anything else needs its name, too:
-            # "KeyError: 'B04'" says more than "'B04'".
-            why = (str(e) if type(e) in (RuntimeError, ValueError)
-                   else err.strip().splitlines()[-1])
-            by_hand = {"remedy": "Start it again in the settings of this site."} \
+            by_hand = {"remedy": "Nothing to do. Snitch tries again with the next check of this "
+                                 "site, and goes on with what it learned before until then."} \
+                if payload.get("relearn") else \
+                {"remedy": "Start it again in the settings of this site."} \
                 if job["kind"] in ("backtest", "reanalyse") else {}
-            db.gave_up(con, job, f"{doing(job['kind'], payload)} failed: {why}",
+            db.gave_up(con, job, f"{doing(job['kind'], payload)} failed: {in_a_line(err)}",
                        {"traceback": err, **by_hand})
     finally:
         done.set()
     return True
+
+
+def in_a_line(trouble: str) -> str:
+    """What a traceback comes to. What Snitch raises itself is a sentence. Anything else needs
+    its name, too: "KeyError: 'B04'" says more than "'B04'"."""
+    return trouble.strip().splitlines()[-1].removeprefix("RuntimeError: ").removeprefix(
+        "ValueError: ").removeprefix(f"{__name__}.Reported: ")
 
 
 def doing(kind: str, payload: dict) -> str:

@@ -121,10 +121,10 @@ def fit(fitter, stack: Stack, budget: int = 128 << 20, only=None, reach: int = 0
         for group in ("coef", "sigma"):
             part[group] = {name: plane[..., rows, :] for name, plane in part[group].items()}
         parts.append(part)
-    out = parts[0]
+    out = dict(parts[0])
     for group in ("coef", "sigma"):
-        out[group] = {name: np.concatenate([p[group][name] for p in parts], axis=-2)
-                      for name in out[group]}
+        out[group] = {name: np.concatenate([p[group].pop(name) for p in parts], axis=-2)
+                      for name in [*out[group]]}
     return out
 
 
@@ -133,7 +133,8 @@ SKY = "sky."
 
 def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
          date_range: tuple[str, str], detector_id: str, detector_version: str,
-         adapter: str | None = None, settings: dict | None = None) -> int:
+         adapter: str | None = None, settings: dict | None = None, **notes) -> int:
+    """``notes`` is whatever else the method that learned it wants to remember about it."""
     names, planes = [], []
     # The site's look in clear weather travels with the baseline, under names of its own.
     for prefix, part in (("", baseline), (SKY, baseline.get("sky"))):
@@ -157,9 +158,8 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
             # by a different source than its baseline is flagged
             # (PROVENANCE_DISCONTINUITY). Baselines fitted before this field existed
             # read as unknown, which matches every adapter rather than failing.
-            "adapter": adapter}
-    return artifacts.put_cog(con, np.stack(planes).astype("float32"), crs, transform,
-                             meta=meta)
+            "adapter": adapter, **{k: v for k, v in notes.items() if v is not None}}
+    return artifacts.put_cog(con, planes, crs, transform, meta=meta)
 
 
 def load(con, artifact_id: int) -> dict:
@@ -167,21 +167,21 @@ def load(con, artifact_id: int) -> dict:
     row = con.execute("SELECT meta_json FROM artifact WHERE id=?",
                       (artifact_id,)).fetchone()
     meta = json.loads(row["meta_json"])
-    with rasterio.open(artifacts.local_path(con, artifact_id)) as src:
-        stack = src.read().astype("float32")
     out = {"harmonics": meta["harmonics"], "n_obs": meta["n_obs"],
            "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None, "meta": meta}
     sky = {"coef": {}, "sigma": {}}
-    coefs: dict[tuple, list] = {}
-    for name, plane in zip(meta["bands"], stack):
-        target = sky if name.startswith(SKY) else out
-        idx, part = name.removeprefix(SKY).split(":")
-        if part == "sigma":
-            target["sigma"][idx] = plane
-        else:
-            coefs.setdefault((target is sky, idx), []).append(plane)
-    for (of_sky, idx), planes in coefs.items():
-        (sky if of_sky else out)["coef"][idx] = np.stack(planes)
+    coefs: dict[str, list[int]] = {}
+    with rasterio.open(artifacts.local_path(con, artifact_id)) as src:
+        for n, name in enumerate(meta["bands"], 1):
+            idx, part = name.split(":")
+            if part == "sigma":
+                (sky if idx.startswith(SKY) else out)["sigma"][idx.removeprefix(SKY)] = \
+                    src.read(n)
+            else:
+                coefs.setdefault(idx, []).append(n)
+        for idx, planes in coefs.items():
+            (sky if idx.startswith(SKY) else out)["coef"][idx.removeprefix(SKY)] = \
+                src.read(planes)
     if sky["coef"]:
         out["sky"] = sky
     return out

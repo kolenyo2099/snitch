@@ -44,55 +44,11 @@ def test_nodata_masks_nan_pixels():
     assert invalid[5, 5] and summary["nodata"] == 1
 
 
-def test_cloudscore_plus_masks_low_clear_sky_scores_and_wins_priority():
-    data = _fixture()
-    data["cs"] = np.full((20, 20), 0.9, "float32")
-    data["cs"][5:8, 5:8] = 0.2
-    data["cloud_probability"] = np.full((20, 20), 0.99, "float32")
-    m = masks.cloudscore_plus(data, {"cloudscore_threshold": 0.60})
-    assert m[5:8, 5:8].all() and not m[:3, :3].all()
-    assert masks.s2cloudless(data, {}) is None
-
-
-def test_s2cloudless_fallback_projects_shadows_without_wrapping_edges():
-    data = _fixture()
-    data["cloud_probability"] = np.zeros((20, 20), "float32")
-    data["cloud_probability"][1, 1] = 90.0
-    data["_solar_azimuth"] = 0.0
-    data["_solar_zenith"] = 10.0
-    data["_resolution_m"] = 10.0
-    m = masks.s2cloudless(data, {"cloud_projection_height_m": 200,
-                                 "max_shadow_projection_px": 5})
-    assert m[1, 1]
-    assert not m[-3:, -3:].any(), "edge clouds must not wrap to the opposite corner"
-
-
-def test_unavailable_preferred_masks_are_substituted_from_scl_and_recorded():
-    """CDSE's cloud-probability layers are absent from the other catalogues.
-    Rather than reporting the masks as not applied, the SCL cloud/shadow classes
-    stand in — identical to the declared scl_shadow — and the substitution is
-    recorded on the data so the run can caveat it honestly."""
-    data = _fixture()
-    invalid, summary, _ = masks.apply_chain(
-        data, ["cloudscore_plus", "s2cloudless", "scl_shadow"])
-    assert summary["cloudscore_plus"] is not None
-    assert summary["s2cloudless"] is not None
-    assert invalid.any()
-    # the explicit scl_shadow entry adds nothing: the two substitutions above
-    # already removed exactly those pixels
-    assert summary["scl_shadow"] == 0
-    # counts are "newly removed pixels", so the union is their (deduped) sum
-    assert invalid.sum() == summary["cloudscore_plus"] + summary["s2cloudless"] \
-        + summary["scl_shadow"] + summary["nodata"]
-    assert data["_mask_substitutes"] == {"cloudscore_plus": "scl_shadow",
-                                         "s2cloudless": "scl_shadow"}
-
-
-def test_mask_stays_absent_when_no_scl_exists_to_fall_back_on():
+def test_an_image_without_its_own_cloud_map_is_not_called_cloudless():
     data = {"B08": np.ones((8, 8), "float32")}
-    invalid, summary, _ = masks.apply_chain(data, ["cloudscore_plus"])
-    assert summary["cloudscore_plus"] is None
-    assert data["_mask_substitutes"] == {}
+    invalid, summary, _ = masks.apply_chain(data, ["scl_shadow", "snow"])
+    assert summary["scl_shadow"] is None and summary["snow"] == 0
+    assert not invalid.any()
 
 
 def test_optional_permanent_water_layer_has_named_count():

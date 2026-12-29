@@ -6,7 +6,7 @@ import {
   Back, ErrorBox, Facts, Fold, Icon, Loading, Notice, Tag, useArrows,
 } from "../components/ui";
 import {
-  area, capital, dates, day, moment, percent, plural, satellite, score, SEVERITY, VERDICT,
+  area, capital, dates, day, percent, plural, satellite, score, SEVERITY, VERDICT, workedOut,
 } from "../format";
 import { useApi, useTitle } from "../hooks";
 import { SiteMap } from "../map";
@@ -73,17 +73,26 @@ function Outcome({ r }: { r: RunDetail }) {
         <p>{r.error?.error ?? "Something went wrong while reading it."}</p>
         <p>It says nothing about the ground: neither that something changed nor that nothing did.</p>
       </Notice>);
-  if (r.status === "skipped")
+  if (r.status === "skipped" || s?.valid_pixels === 0)
     return (
-      <Notice tone="warn" icon="hidden" title="Too little could be seen">
+      <Notice tone="warn" icon="hidden" title={r.status === "skipped" ? "Too little could be seen"
+        : "This image was not judged"}>
         <p>{dates(s?.no_alert_reason_text ?? r.image?.rejection_reason)}</p>
         <p>A change on this day would have gone unnoticed.</p>
       </Notice>);
-  if (!r.alerts.length)
+  if (!r.alerts.length && s?.new_area_m2 && !s.no_alert_reason_text)
     return (
-      <Notice tone="good" title={s?.changed_area_m2 ? "Nothing new" : "Nothing differs from normal"}>
-        {s?.no_alert_reason_text && <p>{dates(s.no_alert_reason_text)}</p>}
+      <Notice title={`${area(s.new_area_m2)} differ from normal for the first time`}>
+        <p>Snitch looked back at this image later, so it opened no event and told nobody. What the
+          images after it would have made of this is worked out in
+          the <Link to={`/projects/${r.site.uuid}/settings`}>settings of the site</Link>.</p>
       </Notice>);
+  if (!r.alerts.length)
+    return s?.changed_area_m2
+      ? <Notice title="Nothing new">{s.no_alert_reason_text
+        && <p>{dates(s.no_alert_reason_text)}</p>}</Notice>
+      : <Notice tone="good" title="Nothing differs from normal">{s?.no_alert_reason_text
+        && <p>{dates(s.no_alert_reason_text)}</p>}</Notice>;
   return (
     <section aria-label="Alerts from this image">
       <h2>{plural(r.alerts.length, "alert")} from this image</h2>
@@ -103,9 +112,17 @@ function Outcome({ r }: { r: RunDetail }) {
 function Look({ r }: { r: RunDetail }) {
   const go = useNavigate();
   const [shade, setShade] = useState("");
-  const outlines = useMemo(() => r.alerts.map((a) => ({
-    id: a.uuid, geometry: a.geometry, label: `${area(a.changed_area_m2)}, ${SEVERITY[a.severity]}`,
-    faint: a.user_status !== "new" })), [r]);
+  const differs = r.status === "ok" && !!r.summary?.changed_area_m2;
+  const { data } = useApi(() => differs ? api.changed(r.uuid) : Promise.resolve(null), [r.uuid]);
+  // While the next image is on its way, this is still the ground of the one before.
+  const ground = data?.run === r.uuid ? data.geometry : null;
+  const outlines = useMemo(() => [
+    ...(ground ? [{ id: "", geometry: ground, label: "Differs from normal",
+                    faint: r.alerts.length > 0 }] : []),
+    // Orange is what was news on this image, whatever was made of it since.
+    ...r.alerts.map((a) => ({
+      id: a.uuid, geometry: a.geometry,
+      label: `${area(a.changed_area_m2)}, ${SEVERITY[a.severity]}` }))], [r, ground]);
   const partly = (r.summary?.valid_fraction ?? 1) < 0.999;
   // The number of a mask on one image means nothing on the next.
   const mask = shade === "all" ? r.mask_raster_id
@@ -115,6 +132,8 @@ function Look({ r }: { r: RunDetail }) {
       <SiteMap aoi={r.site.aoi} picture={r.image?.picture} outlines={outlines} mask={mask}
                label={`Image of ${day(r.sensed_at)}`} onPick={(id) => go(`/alerts/${id}`)} />
       {!r.image?.picture && <p className="dim">No picture was kept of this image.</p>}
+      {ground && <p className="small dim">Outlined: ground that differs from normal{
+        r.alerts.length > 0 && ", in orange where that was news"}.</p>}
       {(partly || r.masks.length > 0) && r.mask_raster_id && (
         <label className="pickone"><span>Mark on the map</span>
           <select value={mask === null ? "" : shade} onChange={(e) => setShade(e.target.value)}>
@@ -127,12 +146,14 @@ function Look({ r }: { r: RunDetail }) {
 }
 
 function Numbers({ r }: { r: RunDetail }) {
-  const s = r.summary ?? {}, ok = r.status === "ok", unit = s.polarity;
+  const s = r.summary ?? {}, unit = s.polarity;
+  const ok = r.status === "ok" && s.valid_pixels !== 0;
   return (
     <Facts items={[
-      ["Visible", s.valid_fraction != null && `${percent(s.valid_fraction)} of the site`],
+      ["Visible", s.valid_fraction != null && `${percent(s.valid_fraction)} of the ${
+        (s.scoreable_fraction ?? 1) < 0.99 ? "ground this method judges" : "site"}`],
       ["Left out", r.hidden.length > 0 && <ul className="bare">{r.hidden.map((h) =>
-        <li key={h.label}>{h.label}: {percent(h.share)}</li>)}</ul>],
+        <li key={h.label}>{h.label}: {percent(h.share)} of the site</li>)}</ul>],
       ["Differs from normal", ok && s.changed_area_m2 != null && <>{area(s.changed_area_m2)}
         {!!s.new_area_m2 && s.new_area_m2 < s.changed_area_m2
           && <span className="dim">, {area(s.new_area_m2)} of it for the first time</span>}</>],
@@ -153,10 +174,9 @@ function Details({ r }: { r: RunDetail }) {
     <Fold title="Settings, numbers and files">
       <Facts items={[
         ["Image", r.scene_id], ["Taken", r.sensed_at && `${r.sensed_at.replace("T", ", ").slice(0, 17)} UTC`],
-        ["Source", r.image?.adapter],
+        ["Source", r.image?.source],
         ["Detector", `${r.detector_id} ${r.detector_version}`],
-        ["Worked out", `${moment(r.finished_at ?? r.started_at)}, ${r.compute_backend === "local"
-          ? "on this installation" : `on ${r.compute_backend}`}`],
+        ["Worked out", workedOut(r)],
         ...shown.map(([k, v]) => [label(k), Array.isArray(v) ? v.join(", ") : String(v)] as
           [string, string]),
         ["Everything about it", <a href={download.run(r.uuid)} download>

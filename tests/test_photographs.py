@@ -150,6 +150,19 @@ def test_before_means_before_the_last_radar_image_without_it(records, archive, f
     assert shown(records.con, event)["before"]["taken"] == ago(40)
 
 
+def test_an_image_that_was_compared_with_nothing_shows_no_ground_without_it(records, archive,
+                                                                              found):
+    """Two months of a war were stored that way. What is destroyed on the first image that was
+    really judged may have been so for as long."""
+    site, event, _ = found
+    records.con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
+    records.con.execute("UPDATE run SET sensed_at=(SELECT opened_at FROM incident)")
+    archive.cloudy = lambda day: day not in (ago(80), ago(50), ago(20))
+    records.run(site, ago(45), valid_pixels=0)
+    look(records.con, site)
+    assert shown(records.con, event)["before"]["taken"] == ago(80)
+
+
 def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,
                                                                             found):
     site, event, _ = found
@@ -217,6 +230,20 @@ def test_a_photograph_from_after_it_was_gone_is_no_photograph_of_it(records, arc
         "project_id": site["id"], "alert_id": records.con.execute(
             "SELECT id FROM alert").fetchone()["id"]})
     assert not archive.asked and not shown(records.con, event)["error"]
+
+
+def test_months_of_cloud_do_not_end_the_search(records, archive, found, monkeypatch):
+    """The first job looks at some of the images only. Later it said that there had been no
+    clear one since, without ever having looked at the others."""
+    site, event, _ = found
+    monkeypatch.setattr(photographs, "TRIES", 3)
+    archive.cloudy = lambda day: ago(28) < day < ago(4)
+    look(records.con, site)
+    assert not shown(records.con, event)["after"]
+    assert photographs.wanted(records.con, site["id"]), "there is more to look at"
+    look(records.con, site)
+    assert shown(records.con, event)["after"]["taken"] == ago(0)
+    assert len(archive.opened) == len(set(archive.opened)), "nothing is looked at twice"
 
 
 def test_a_place_that_is_never_clear_is_given_up_on(records, archive, found):

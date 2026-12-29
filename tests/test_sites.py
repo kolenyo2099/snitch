@@ -119,6 +119,14 @@ def test_a_site_whose_images_could_never_be_read_is_refused_at_once(client):
         assert refused(client, aoi_geojson=aoi_of(shape)) == seen["too_large"]
 
 
+def test_a_large_area_says_how_much_memory_it_takes(client):
+    from shapely.geometry import box
+    seen = client.post(f"{V1}/aoi/preview", json={"aoi_geojson": aoi_of(
+        box(10, 0, 10.285, 0.285))}).json()
+    assert seen["area_km2"] == pytest.approx(1000, rel=0.02)
+    assert seen["slow"] and not seen["too_large"] and seen["memory_gb"] == 5.0
+
+
 @pytest.mark.parametrize("corner", [(0.02, 0.02), (0.05, 0.001)])
 def test_the_limit_that_lets_a_site_in_is_the_one_its_images_are_read_under(
         client, monkeypatch, corner):
@@ -140,20 +148,12 @@ def test_the_limit_that_lets_a_site_in_is_the_one_its_images_are_read_under(
         adapters.analysis_grid(aoi, geo.utm_crs(aoi), 10.0)
 
 
-def test_battle_damage_is_refused_where_earth_engine_would_not_hand_out_the_result(client):
-    """It would have failed on every image, a week after somebody relied on it."""
+def test_battle_damage_has_no_limit_of_its_own(client):
+    """Earth Engine, which used to work it out, stopped at 400 km² and 100 km."""
     from shapely.geometry import box
-    method = {"recipe_id": "battle_damage_radar", "params": {"war_start": "2022-02-24"},
-              "s1_relative_orbit": 43}
-    town, region, front = (aoi_of(box(*b)) for b in (
-        (30, 50, 30.1, 50.1), (30, 50, 30.35, 50.25), (33, 50, 33.01, 51)))
-    make(client, aoi_geojson=town, **method)
-    for aoi in (region, front):                 # 700 km², and a strip 110 km long
-        assert "at most 400 km² at once, and 100 km" in refused(client, aoi_geojson=aoi,
-                                                                **method)
-        site = make(client, aoi_geojson=aoi)
-        r = client.post(f"{V1}/projects/{site['uuid']}/methodologies", json=method)
-        assert r.status_code == 400 and "Split the area" in r.json()["detail"]
+    method = {"recipe_id": "battle_damage_radar", "params": {"war_start": "2022-02-24"}}
+    for region in ((30, 50, 30.35, 50.25), (33, 50, 33.01, 51)):
+        make(client, aoi_geojson=aoi_of(box(*region)), **method)
 
 
 def test_the_supply_of_images_counts_looks_not_files(client, monkeypatch):
@@ -173,7 +173,7 @@ def test_the_supply_of_images_counts_looks_not_files(client, monkeypatch):
         name = "earthsearch"
 
         def search(self, aoi, start, end, collection=None, max_cloud=100):
-            if collection:
+            if collection == "sentinel-1-rtc":
                 return [scene(f"2025-05-{d:02d}", 15, west=0.01) for d in range(1, 9)] + \
                        [scene(f"2025-05-{d:02d}", 88, west=-1) for d in (10, 22)]
             return [scene("2025-05-01"), scene("2025-05-01", west=-1),

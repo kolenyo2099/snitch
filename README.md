@@ -7,7 +7,8 @@ it could not see anything for a while, so that you never mistake silence for "al
 <img src="docs/event.jpg" width="330" align="right" alt="An event in Snitch: a clearing of 446 hectares in a forest in Bolivia, before and after">
 
 It runs on your own computer or server, and uses the free images of the European satellites
-Sentinel-1 (radar, sees through cloud) and Sentinel-2 (photographs).
+Sentinel-1 (radar, sees through cloud) and Sentinel-2 (photographs). You need no account for it: the
+images come from archives that are open to everybody, and alerts reach your phone through a free app.
 
 | What to watch for | |
 |---|---|
@@ -18,14 +19,14 @@ Sentinel-1 (radar, sees through cloud) and Sentinel-2 (photographs).
 | Flooding | Is this area flooded? Radar |
 | Forest disturbance | Has forest been cut or disturbed, even under cloud? Radar |
 | Site activity | Has anything changed at this facility, whatever it is? Radar |
-| Battle damage | Which buildings have been destroyed? Radar, needs Google Earth Engine |
+| Battle damage | Which parts of this town have been destroyed? Radar |
 | General change | Has anything at all changed here? |
 
 **What it cannot do.** One pixel is 10 metres wide: a new road or a large building shows, a car or a
-fence does not. There is a new photograph every two to five days, clouds permitting, and a new radar
-image every six to twelve days, each published some hours to a day later. So this is for things that
-last, not for watching live. An alert means "somebody should look at this", and every one of them
-comes with the pictures to do that.
+fence does not, and of battle damage it finds destroyed streets, not single houses. There is a new
+photograph every two to five days, clouds permitting, and a new radar image every six to twelve days,
+each published some hours to a day later. So this is for things that last, not for watching live. An
+alert means "somebody should look at this", and every one of them comes with the pictures to do that.
 
 ## Start
 
@@ -51,21 +52,25 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 Both have to run. If one of them stops, the other one tells you.
 
+Either way, 2 GB of free memory are enough for sites of up to 200 km². Larger ones take about 5 GB for
+every 1,000 km².
+
 ## First steps
 
 1. **New site**: draw the area or load a GeoJSON or KML file, choose what to watch for, give it a
    name. The page shows how often the satellites really see this place.
-2. **Settings, Messages**: turn on email, Slack, Matrix, a webhook or desktop notifications, and
-   press "Send test message". Without a channel, alerts only show up on the page, and wait for the first
-   channel you turn on.
+2. **Settings, Messages**: turn on "Phone" and follow the three steps there, which end with a test
+   message. Email, Slack, Matrix, a webhook and desktop notifications are on the same page. Without a
+   channel, alerts only show up on the page, and wait for the first channel you turn on.
 3. Snitch reads one to two years of past images to learn what is normal at this place. How long that
    takes depends on the size of the area; the page shows how far it is. Then it looks at the last
    month, and from there on it checks every night.
 
 You hear about a change when further images confirm it, or at first sight if it is large or strong
 for this site. Each one gets one page: before and after, where, since when, and the question whether
-it is real. Your answer silences it, unless it grows. Too many alerts, or too few? In the settings of
-the site you can move the threshold and see at once what it would have reported so far.
+it is real. Your answer silences it. You are asked again if it grows, or if later images confirm what
+you took for a false alarm. Too many alerts, or too few? In the settings of the site you can move the
+threshold and see at once what it would have reported so far.
 
 Once a week a short message says that the watch goes on. If it stays away, look after Snitch: it
 cannot tell you that its own computer is off.
@@ -82,32 +87,42 @@ cannot tell you that its own computer is off.
 - **Upgrade.** `git pull && docker compose up -d --build`. The database adapts itself. When a method
   gets a new version, the sites that use it learn again what is normal, and say so. Snitch used to
   write settings into `config.yaml`; if git stops because of that, run `git stash`, pull and start,
-  and enter on the Settings page what `git stash show -p` lists.
+  and enter on the Settings page what `git stash show -p` lists. Keys for Copernicus, Google Earth
+  Engine and a vision model (`SNITCH_VLM_API_KEY`) are not used any more: take them out of `.env`, and
+  withdraw them where you made them.
 
-## Accounts, all optional
+## No accounts
 
-They go into `.env` (or the environment), never into `config.yaml`.
+Nothing that Snitch needs asks you for an account or a key.
 
-| Variable | For |
+| What | From |
 |---|---|
-| `CDSE_S3_ACCESS_KEY`, `CDSE_S3_SECRET_KEY` | Photographs straight from Copernicus, with [keys](https://documentation.dataspace.copernicus.eu/APIs/S3.html) you make in a free account. Without them they come from Earth Search on AWS, without an account |
-| `SMTP_PASSWORD` | Email |
-| `MATRIX_TOKEN` | Matrix |
-| `GEE_SERVICE_ACCOUNT_JSON` | Google Earth Engine, for battle damage |
-| `SNITCH_VLM_API_KEY` | Descriptions by a vision model, off by default and always marked as unverified |
+| Photographs | [Earth Search](https://earth-search.aws.element84.com/v1) on Amazon's servers. While that does not answer, Microsoft's [Planetary Computer](https://planetarycomputer.microsoft.com) |
+| Radar images | Planetary Computer |
+| Elevation, and which ground is built up | Public files on Amazon's servers |
+| The map, and looking up a place by name | [OpenStreetMap](https://www.openstreetmap.org) |
+| Alerts on a phone | [ntfy](https://ntfy.sh), or [a server for it](https://docs.ntfy.sh/install/) of your own |
 
-**Battle damage** is worked out by Google Earth Engine, because the published method is defined there.
-You need a Google Cloud project that is
-[registered for Earth Engine](https://developers.google.com/earth-engine/guides/access), a
-[service account](https://developers.google.com/earth-engine/guides/service_account) in it, and the
-key file of that account. Put the file into the folder `data`, set
-`GEE_SERVICE_ACCOUNT_JSON=/data/key.json` (without Docker: `data/key.json`) and start Snitch again.
-Without Docker two more packages are needed: `.venv/bin/pip install pwtt==0.1.0 earthengine-api`.
-Under Settings you can limit the computing time per day and month.
+These archives are open today, but nobody has promised you that they always will be. When one stops
+answering, every site that depends on it says so, and so does a message. For radar there is no
+second one.
+
+Without an account does not mean that nobody sees anything: [SECURITY.md](SECURITY.md) says what leaves
+your computer.
+
+You need an account only if you want to be told by email, Slack or Matrix, and then it is one you
+have already. The passwords for email and Matrix, `SMTP_PASSWORD` and `MATRIX_TOKEN`, go into
+`.env` or the environment, never into `config.yaml`.
 
 Everything else is on the Settings page. What you enter there is kept in `data/settings.yaml` and wins
 over `config.yaml`, which holds the defaults. Any setting can also be an environment variable or a
 line in `.env`, which wins over both: `ui: base_url` is `SNITCH_UI__BASE_URL`.
+
+If a vision model runs on your computer, with [Ollama](https://ollama.com) for example, it can
+describe the pictures of a change. That is off by default, and what it says is marked as unverified.
+Its address is `http://localhost:11434/v1/chat/completions`, or with Docker
+`http://host.docker.internal:11434/v1/chat/completions`. On Linux, Ollama does not answer containers
+until it is started with `OLLAMA_HOST=0.0.0.0`, and then it answers your whole network.
 
 ## Develop
 
@@ -124,8 +139,8 @@ critical review, with what is still open.
 | Path | What |
 |---|---|
 | `snitch/pipeline.py` | From a new image to a result, and the jobs around it |
-| `snitch/adapters.py`, `cdse.py`, `gee.py`, `fetch.py` | Where images come from, and asking again when they do not |
-| `snitch/masks.py`, `clearsky.py`, `dem.py` | What could not be seen, and ground that cannot be judged |
+| `snitch/adapters.py`, `fetch.py` | Where images come from, and asking again when they do not |
+| `snitch/masks.py`, `clearsky.py`, `dem.py`, `landcover.py` | What could not be seen, and ground that cannot be judged |
 | `snitch/detectors.py`, `seasons.py`, `baseline.py`, `pwtt.py`, `recipes/*.yaml` | The methods and what they know as normal |
 | `snitch/alerting.py` | When a change is news |
 | `snitch/notify.py`, `watchdog.py`, `scheduler.py` | Telling people, watching the monitor itself, the clock |
@@ -138,5 +153,7 @@ critical review, with what is still open.
 
 Contains modified Copernicus Sentinel data. Terrain is worked out from Copernicus WorldDEM-30 © DLR
 e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European
-Union and ESA; all rights reserved. Maps by [OpenStreetMap](https://www.openstreetmap.org/copyright)
-contributors. MIT licence.
+Union and ESA; all rights reserved. Which ground is built up comes from the land cover map by Impact
+Observatory, Esri and Microsoft ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Maps by
+[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Battle damage is found with the
+[Pixel-Wise T-Test](https://github.com/oballinger/PWTT) by O. Ballinger. MIT licence.

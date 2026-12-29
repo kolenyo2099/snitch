@@ -46,16 +46,42 @@ told from this computer.
 
 ## Passwords and data
 
-- Passwords and tokens for other services come from the environment or from `.env`, never from
-  the Settings page. They are not stored in the database, and neither the API nor the logs contain
-  them; the page shows only whether one is there. The password for Snitch itself and the address of a
-  webhook can be entered on that page. They are then in `data/settings.yaml`, which only Snitch's own
-  user can read.
-- What leaves the computer: the outline of a site goes to the image archives when they are searched;
-  alerts with place and pictures go to the channels you turn on; a place you look up by name goes to
-  OpenStreetMap, and so do the map tiles you look at. With the vision model switched on, pictures of
-  changes go to the address you entered for it. Outlines go to Google for sites that are watched for
-  battle damage or have Earth Engine switched on.
-- Channels and the vision model have to use `https`, unless they are on this computer.
+- The password for email and the token for Matrix come from the environment or from `.env`, never
+  from the Settings page. They are not stored in the database, and neither the API nor the logs contain
+  them; the page shows only whether one is there. The password for Snitch itself, the address of a
+  webhook and the topic for phones can be entered on that page. They are then in `data/settings.yaml`,
+  which only Snitch's own user can read.
+- The Settings page takes only addresses with `https`, unless they are on this computer or in your own
+  network. What you write into `config.yaml` or the environment yourself is used as it is, except for
+  the vision model, which is sent nothing over an open connection.
 - Backups contain the database, the pictures, `settings.yaml` and `config.yaml`, but not `.env`. Keep
   them where only you can read them.
+
+## What leaves the computer
+
+No service that Snitch needs asks who you are. But each of them sees the internet address a request
+comes from, and what it is about.
+
+| To | What |
+|---|---|
+| Earth Search and the Planetary Computer | The outline of a site, whenever they are searched |
+| The same, and Amazon's public files | Which part of which image, elevation model or land cover map is read |
+| OpenStreetMap | The part of the map you look at, and the name of a place you look up. That comes from your browser and not from Snitch |
+| The channels you turn on | Alerts, with place and pictures |
+| A vision model, if you turn it on | Pictures of changes, and the sentence that describes them |
+
+**Alerts on phones** go through a server that you do not run, unless you say otherwise. There is no
+account, so whoever knows the topic can read along, and could send messages of their own that look like
+Snitch's. The Settings page makes up a topic that nobody guesses. Do not shorten it, and take a new one
+when somebody should no longer read along.
+
+Messages are encrypted on the way, but not for those who carry them. That is ntfy.sh, which
+[says](https://docs.ntfy.sh/privacy/) that it deletes messages after 12 hours, their pictures after 3,
+and its backups after 14 days. It is also Google, whose service wakes up the app from the Play Store or
+the App Store, and Apple for iPhones. If nobody may know what you watch, run
+[a server of your own](https://docs.ntfy.sh/install/), enter it on the Settings page, and take the app
+for Android from [F-Droid](https://f-droid.org/en/packages/io.heckel.ntfy/), which does without Google.
+
+iPhones cannot do without Apple. With a server of your own they may hear of an alert hours late, unless
+[`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications) is set on it. Then ntfy.sh
+wakes them up. It learns that there is a message, but neither its text nor its topic.

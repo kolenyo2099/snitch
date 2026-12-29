@@ -23,13 +23,15 @@ MASK_SOURCES = {
                  "<https://doi.org/10.1016/j.rse.2010.03.002>.",
     "scl_shadow": "Sentinel-2's own scene classification (ESA Sen2Cor) marks clouds, "
                   "shadows and snow.",
-    "cloudscore_plus": "Cloud Score+ (Google), where the image source provides it.",
-    "s2cloudless": "s2cloudless (Sentinel Hub), where the image source provides it.",
     "snow": "Snow is left out.",
     "slope": "Steep ground is left out, from the Copernicus elevation model.",
     "hand": "Ground too high above the nearest stream to flood is left out, from the "
             "Copernicus elevation model.",
     "water_permanent": "Permanent water is left out.",
+    "built_up": "Only ground that was built up in the year before the fighting is judged, by "
+                "the land cover map of Impact Observatory, Esri and Microsoft (CC BY 4.0).",
+    "reference": "Ground that too few images from before the fighting show from the same angle "
+                 "is left out.",
 }
 
 SOURCES = {"calibrated": "chosen by looking at what it would have reported on past images "
@@ -79,16 +81,21 @@ def _value(key: str, value) -> str:
     return f"{text} {unit}".strip()
 
 
-def _method(recipe: dict, params: dict, detector: str) -> list[str]:
+def _method(recipe: dict, params: dict, detector: str, version: str) -> list[str]:
     spec = DETECTORS[recipe["detector"]].spec
+    note = recipe.get("upgrade", {}).get("note")
+    earlier = [] if version == spec.version else [
+        f"**This result was made by version {version}. What follows describes version "
+        f"{spec.version}.**" + (f" What changed since: {note}" if note else ""), ""]
     prov = params.get("threshold_provenance") or {"source": "default"}
     source = SOURCES.get(prov.get("source"), prov.get("source"))
     kind = prov.get("default_kind") or (recipe.get("default_provenance", {}).get("threshold")
                                         if prov.get("source") == "default" else None)
     return [
-        f"## {recipe['display_name']}", "",
+        f"## {recipe['display_name']}", "", *earlier,
         f"**Question asked:** {recipe['plain_question']}", "", recipe["how"], "",
-        f"- Recipe `{recipe['id']}`, version {recipe['version']}; detector {detector}",
+        f"- Recipe `{recipe['id']}`, version {recipe['version']}; detector `{detector}` "
+        f"version {version}",
         f"- Sensor {recipe['sensor']} at {recipe.get('resolution_m', '?')} m, bands "
         f"{', '.join(recipe['bands'])}",
         f"- Scores are in: {spec.score_units}"
@@ -108,7 +115,7 @@ def _method(recipe: dict, params: dict, detector: str) -> list[str]:
         *[f"- {x}" for x in recipe["limitations"]], ""]
 
 
-def _method_md(site, parts: list[tuple[dict, dict, str]], alert=None) -> str:
+def _method_md(site, parts: list[tuple[dict, dict, str, str]], alert=None) -> str:
     lines = [f"# {site['name']}: what was measured, and how", ""]
     if alert is not None:
         caveats = ", ".join(json.loads(alert["caveats_json"])) or "none"
@@ -117,8 +124,8 @@ def _method_md(site, parts: list[tuple[dict, dict, str]], alert=None) -> str:
                   f"- {alert['confidence'].capitalize()}, {alert['severity']} severity"
                   + (f" ({alert['severity_basis']})" if alert["severity_basis"] else ""),
                   f"- Caveats recorded: {caveats}", ""]
-    for recipe, params, detector in parts:
-        lines += _method(recipe, params, detector)
+    for part in parts:
+        lines += _method(*part)
     lines += ["## Reproducing this", "",
               "`runs.json` holds the settings each date was scored with, and the ids of the "
               "images that defined what is normal (`reference_observation_ids`). "
@@ -188,11 +195,11 @@ def build(con, *, project_uuid: str | None = None, run_uuid: str | None = None,
               [m for m in db.ensure_methodologies(con, site["id"])
                if m["recipe_id"] in RECIPES]):
         # A date is described with the settings it was scored with, the site with today's.
-        parts.append((RECIPES[m["recipe_id"]],
-                      json.loads(run["params_json"] if run else m["params_json"]),
-                      f"`{run['detector_id']}` version {run['detector_version']}" if run else
-                      "`{0.id}` version {0.version}".format(
-                          DETECTORS[RECIPES[m["recipe_id"]]["detector"]].spec)))
+        recipe = RECIPES[m["recipe_id"]]
+        now = DETECTORS[recipe["detector"]].spec
+        parts.append((recipe, json.loads(run["params_json"] if run else m["params_json"]),
+                      *((run["detector_id"], run["detector_version"]) if run else
+                        (now.id, now.version))))
     scope = (f"alert {alert_uuid}" if alert_uuid else f"the image scored in run {run_uuid}"
              if run_uuid else f"the site \"{site['name']}\"")
 
@@ -250,7 +257,7 @@ def _write(con, path, scope, site, alert, runs, alerts, events, observations, di
         add("events.json", events)
         add("observations.json", observations)
         add("diagnostics.json", diagnostics)
-        add("recipes.json", [r for r, _, _ in parts])
+        add("recipes.json", [recipe for recipe, *_ in parts])
         add("sources.json", [
             {"scene_id": o["scene_id"], "source_uri": o["source_uri"],
              "adapter": o["adapter"], "stac_item": json.loads(o["stac_item_json"]),

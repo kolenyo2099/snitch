@@ -12,15 +12,13 @@ resolution_m: 10
 bands: [B02, B03, B04, B8A, B12, SCL]
 display_bands: [B12, B8A, B04]        # burnt ground shows as red
 indices: [NBR, dNBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
+mask_chain: [scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: seasonal_curve
   min_years: 1
   min_observations: 6
 defaults:
-  cloudscore_threshold: 0.60
-  s2cloudless_threshold: 0.40
   threshold: 100
   min_mapping_unit_m2: 5000
   consecutive_confirmations: 1
@@ -29,8 +27,6 @@ defaults:
 upgrade:
   note: "Drying vegetation, lakes and flooded fields no longer count as burnt."
 default_provenance:
-  cloudscore_threshold: literature
-  s2cloudless_threshold: literature
   threshold: literature
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic

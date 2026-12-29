@@ -400,39 +400,6 @@ def test_overdue_fires_when_no_usable_observation_ever_arrived(env):
     assert "ACQUISITION_OVERDUE" in codes
 
 
-def test_gee_serves_baseline_and_backtest_but_never_forward(env, monkeypatch):
-    """The whole point of the optional backend: it swaps in for the expensive,
-    historical work, marks every run it served, and leaves forward monitoring local."""
-    con, fake, pipeline = env
-    gee_fake = FakeAdapter("gee")
-    gee_fake.event_date = fake.event_date
-    monkeypatch.setattr(pipeline.gee, "adapter_for",
-                        lambda c, p, purpose: gee_fake if purpose in
-                        ("baseline", "backtest") else None)
-    monkeypatch.setattr(pipeline.gee, "GeeAdapter", lambda c, pid: gee_fake)
-    p = _project(con)
-
-    pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
-    backtests = con.execute("SELECT compute_backend FROM run WHERE kind='backtest'"
-                            ).fetchall()
-    assert backtests and {r["compute_backend"] for r in backtests} == {"gee"}
-
-    params = json.loads(con.execute(
-        "SELECT params_json FROM project_methodology WHERE project_id=?",
-        (p["id"],)).fetchone()["params_json"])
-    sidecar = json.loads(artifacts.read(con, params["_gee_sidecar_artifact_id"]))
-    assert sidecar["compute_backend"] == "gee" and sidecar["asset_ids"]
-    assert sidecar["dates"] and sidecar["script"]
-
-    scene = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
-    pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": scene.scene_id,
-                                   "adapter": "fake", "item": scene.item,
-                                   "kind": "forward"})
-    forward = con.execute("SELECT compute_backend FROM run WHERE kind='forward'"
-                          ).fetchone()
-    assert forward["compute_backend"] == "local"
-
-
 def test_failed_backtest_releases_the_project_from_calibrating(env, monkeypatch):
     """A backtest that dies must not leave the project in 'calibrating' forever —
     that state is owned by the backtest run, success or failure."""

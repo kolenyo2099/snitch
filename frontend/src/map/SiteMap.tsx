@@ -4,6 +4,7 @@ import type { Picture, Shape } from "../types";
 import { addOutline, bounds, createMap, empty, maplibregl } from "./base";
 
 export interface Outline {
+  /** What a click leads to. Empty: nothing. */
   id: string;
   geometry: Shape;
   /** Where to put a dot, for changes too small to see from afar. */
@@ -48,13 +49,15 @@ export default function SiteMap({ aoi, picture, outlines = [], mask, zoomTo, onP
         "circle-stroke-width": 1.5, "circle-stroke-color": "#0b0f12" } });
       for (const layer of ["changes-fill", "dots"]) {
         m.on("mousemove", layer, (e) => {
-          m.getCanvas().style.cursor = pick.current ? "pointer" : "";
+          m.getCanvas().style.cursor = pick.current && e.features![0].properties.id
+            ? "pointer" : "";
           tip.setLngLat(e.lngLat).setText(e.features![0].properties.label).addTo(m);
         });
         m.on("mouseleave", layer, () => { m.getCanvas().style.cursor = ""; tip.remove(); });
         m.on("click", layer, (e) => {
           e.originalEvent.stopPropagation();
-          pick.current?.(e.features![0].properties.id);
+          const { id } = e.features![0].properties;
+          if (id) pick.current?.(id);
         });
       }
       setMap(m);

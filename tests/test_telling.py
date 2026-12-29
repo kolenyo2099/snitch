@@ -1,6 +1,7 @@
 """From an alert to a person: channels, retries, and what happens when Snitch itself is the
 problem."""
 # ruff: noqa: F811 - the fixtures come from other files
+import io
 import json
 import os
 import re
@@ -9,10 +10,12 @@ import socketserver
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from email.header import decode_header
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from PIL import Image
 
 from snitch import artifacts, config, db, notify, scheduler, watchdog, worker
 from test_alerting import HERE, THERE, Site, con  # noqa: F401 - the fixture
@@ -361,11 +364,15 @@ MESSAGE = notify.Message(id="abc", title='Site <A> & "B"', text="It changed.",
 def web(monkeypatch):
     """Capture outgoing requests at the socket's edge; answers with ``web.status``."""
     class Web:
-        status, requests = 200, []
+        status, no_files, requests = 200, None, []
     Web.requests = []
 
     def answer(request):
         Web.requests.append(request)
+        if Web.no_files and request.method == "PUT":
+            if isinstance(Web.no_files, Exception):
+                raise Web.no_files
+            return httpx.Response(Web.no_files, request=request)
         return httpx.Response(Web.status, request=request)
     client = httpx.Client(transport=httpx.MockTransport(answer))
     for verb in ("post", "put"):
@@ -722,7 +729,7 @@ def test_the_regular_message_can_be_turned_off(client, records, channels, monkey
 
 def test_a_draft_or_a_note_is_not_worth_a_message(con, channels):
     site = Site(con)
-    db.condition(con, "CLOUD_MASK_SUBSTITUTED", "info", "a note", site.project)
+    db.condition(con, "AREA_EXCLUDED", "info", "a note", site.project)
     db.condition(con, "LOW_VALID_FRACTION", "warning", "one cloudy day", site.project)
     con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
     assert notify.problems(con) == []
@@ -1046,6 +1053,132 @@ def test_a_problem_already_explained_is_not_reported_twice(con):
         worker.run_one(con)
     assert con.execute("SELECT status FROM job").fetchone()["status"] == "failed"
     assert set(open_problems(con)) == {"SOURCE_UNREACHABLE"}
+
+
+# --- phones: checked against a real ntfy server, version 2.40 ------------------------
+
+PHONE = {"server": "https://ntfy.sh/", "topic": "snitch-x7"}
+
+
+def picture(colour, size=(512, 554)):
+    out = io.BytesIO()
+    Image.new("RGB", size, colour).save(out, "PNG")
+    return out.getvalue()
+
+
+def event(text="Forêt: it changed.\nWhere: 5, 5", **more):
+    return notify.Message(**{
+        "id": "abc-opened", "title": "Ñandú: new change", "text": text,
+        "url": "https://snitch.example/alerts/abc",
+        "data": {"type": "alert", "alerts": [{"severity": "low"}, {"severity": "high"}]}, **more})
+
+
+def heard(request):
+    """What the phone makes of the lines above a file."""
+    return {k[2:]: "".join(part.decode(code) if code else part for part, code in
+                           decode_header(v)) for k, v in request.headers.items()
+            if k.startswith("x-")}
+
+
+def test_a_phone_gets_both_pictures_with_the_text(web):
+    notify._ntfy(event(pictures={"1-before": picture("green"), "1-overlay": picture("red"),
+                                 "2-overlay": picture("blue", (700, 742))}), PHONE)
+    sent, = web.requests
+    assert (sent.method, str(sent.url)) == ("PUT", "https://ntfy.sh/snitch-x7"), \
+        "addresses are kept in the records of a server, so they say nothing"
+    assert heard(sent) == {
+        "filename": "change.jpg", "title": "Ñandú: new change", "priority": "4",
+        "message": "Forêt: it changed.\nWhere: 5, 5", "sequence-id": "abc-opened"}
+    sheet = Image.open(io.BytesIO(sent.content)).convert("RGB")
+    assert sheet.size == (512 + 6 + 512, 554 + 6 + 742)
+    seen = [sheet.getpixel(at) for at in ((100, 100), (800, 100), (100, 800), (900, 1200))]
+    assert [max(range(3), key=p.__getitem__) for p in seen[:3]] == [1, 0, 2]
+    assert max(seen[3]) < 40, "nothing where the second event has no picture from before"
+
+
+@pytest.mark.parametrize("why", [400, 413, httpx.WriteError("closed")])
+def test_a_server_that_takes_no_files_gets_the_text(web, why):
+    web.no_files = why
+    notify._ntfy(event(pictures={"overlay": picture("red")}), PHONE)
+    _, alone = web.requests
+    assert (alone.method, str(alone.url)) == ("POST", "https://ntfy.sh")
+    assert json.loads(alone.content) == {
+        "topic": "snitch-x7", "title": "Ñandú: new change", "priority": 4,
+        "message": "Forêt: it changed.\nWhere: 5, 5", "sequence_id": "abc-opened"}
+    web.status = 429
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        notify._ntfy(event(pictures={"overlay": picture("red")}), PHONE)
+    assert notify._why(e.value) == "ntfy.sh answered 429 Too Many Requests"
+
+
+def test_a_broken_picture_does_not_hold_up_the_text(web):
+    notify._ntfy(event(pictures={"overlay": b"\x89PNG"}), PHONE)
+    assert [r.method for r in web.requests] == ["POST"]
+
+
+def test_a_phone_is_only_as_loud_as_it_has_to_be(web):
+    for data in ({"type": "alert", "alerts": [{"severity": "medium"}]}, {"type": "problem"},
+                 {"type": "sign_of_life"}, {"type": "test"}):
+        notify._ntfy(event(data=data), PHONE)
+    assert [json.loads(r.content)["priority"] for r in web.requests] == [3, 3, 2, 3]
+
+
+def test_a_text_that_is_too_long_for_a_phone_ends_with_a_line(web):
+    """What is over 4096 bytes arrives as a file that nobody opens."""
+    notify._ntfy(event(text="\n".join(f"{n}. Größe: 森林" for n in range(400))), PHONE)
+    text = json.loads(web.requests[0].content)["message"]
+    assert 3900 < len(text.encode()) <= 4000 and len(web.requests[0].content) < 2 * 4096
+    assert re.search(r"\n\d+\. Größe: 森林\n…$", text)
+
+
+def test_a_tap_on_a_phone_opens_snitch_where_that_can_work(web, monkeypatch):
+    monkeypatch.setenv("SNITCH_UI__BASE_URL", "https://snitch.example")
+    config.config.cache_clear()
+    try:
+        notify._ntfy(event(), PHONE)
+    finally:
+        monkeypatch.undo()
+        config.config.cache_clear()
+    assert json.loads(web.requests[0].content)["click"] == "https://snitch.example/alerts/abc"
+
+
+def test_a_phone_gets_no_links_that_lead_nowhere(web, monkeypatch):
+    text = ("1. New change\nWhere: 5, 5\nhttp://localhost:8000/alerts/a\n\n"
+            "2. New change\nhttp://localhost:8000/alerts/b")
+    notify._ntfy(event(text=text), PHONE)
+    assert json.loads(web.requests[0].content)["message"] == \
+        "1. New change\nWhere: 5, 5\n\n2. New change"
+    monkeypatch.setenv("SNITCH_UI__BASE_URL", "http://localhost:8000")
+    config.config.cache_clear()
+    try:
+        notify._ntfy(event(text=text), PHONE)
+    finally:
+        monkeypatch.undo()
+        config.config.cache_clear()
+    assert json.loads(web.requests[1].content)["message"] == text, "somebody says that they work"
+
+
+def test_an_address_that_would_lose_every_alert_is_refused_when_sending_too(web):
+    """config.yaml and the environment are not checked when somebody saves them."""
+    for server in ("https://ntfy.sh/some-topic", "ntfy.sh"):
+        with pytest.raises(ValueError, match="^Server must be the address of the server alone"):
+            notify.CHANNELS["ntfy"](event(), {**PHONE, "server": server})
+    with pytest.raises(ValueError, match="^Topic can only have letters"):
+        notify.CHANNELS["ntfy"](event(), {**PHONE, "topic": "a/b"})
+    assert not web.requests
+    notify.CHANNELS["ntfy"](event(), PHONE)
+    assert len(web.requests) == 1
+
+
+def test_a_token_is_never_quoted_in_an_error(web, monkeypatch):
+    """Files with secrets often end with a line break, and httpx quotes a header that it
+    cannot send."""
+    cfg = {"homeserver": "https://matrix.org", "room_id": "!a:matrix.org"}
+    monkeypatch.setenv("MATRIX_TOKEN", "syt_secret\n")
+    notify._matrix(MESSAGE, cfg)
+    assert web.requests[0].headers["authorization"] == "Bearer syt_secret"
+    why = notify._why(httpx.LocalProtocolError("Illegal header value b'Bearer syt_se\\ncret'"))
+    assert "syt" not in why and "characters" in why
 
 
 def test_settings_decide_which_channels_are_used(monkeypatch):

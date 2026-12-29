@@ -119,11 +119,110 @@ def test_values_that_would_break_something_are_refused(client, path):
               scheduler__poll_jitter_minutes=1.5, notifications__email__enabled="yes",
               notifications__webhook__url="http://example.org/x",
               notifications__slack__webhook_url="ftp://example.org",
-              storage__data_dir="", adapters__gee__service_account_json="{}")
+              storage__data_dir="", adapters__timeout_s=0)
     assert out["applied"] == [] and len(out["rejected"]) == 8
     assert "low, medium, high" in out["rejected"]["alerts.notify_min_severity"]
     assert "cooldown_days: 30" in path.read_text()
     assert put(client, notifications__webhook__url="http://localhost:9000/x")["rejected"] == {}
+
+
+@pytest.mark.parametrize("address, taken", [
+    ("https://hooks.example.org/x", True), ("https://1.1.1.1/x", True),
+    ("http://127.0.0.1:9000/x", True), ("http://[::1]:9000", True),
+    ("http://192.168.1.20:8123/x", True), ("http://ntfy:80", True),
+    ("http://100.101.102.103/x", True),             # a private network over the internet
+    ("http://nas.local/x", True), ("http://host.docker.internal:11434", True),
+    ("http://example.org/x", False), ("http://1.1.1.1/x", False),
+    ("http://169.254.169.254/latest", False), ("http://", False), ("ftp://nas/x", False),
+    ("nas.local", False), ("http://[::1", False)])
+def test_only_what_stays_in_the_house_may_be_sent_unencrypted(client, address, taken):
+    for key in ("notifications.webhook.url", "explanations.vlm_endpoint"):
+        assert (put(client, **{key.replace(".", "__"): address})["rejected"] == {}) == taken
+
+
+@pytest.mark.parametrize("address, taken", [
+    ("https://ntfy.sh", True), ("https://ntfy.sh/", True), ("http://192.168.1.20:8080", True),
+    ("http://ntfy:80", True), ("https://ntfy.sh/a-topic", False), ("https://ntfy.sh/?a", False),
+    ("https://ntfy.sh#a", False), ("ntfy.sh", False), ("http://ntfy.example.org", False)])
+def test_a_server_for_phones_is_entered_without_a_topic(client, address, taken):
+    """A browser shows both as one address. With the path in it, every message would go to
+    somebody else's topic, and the server would say that all is well."""
+    key = "notifications.ntfy.server"
+    out = put(client, notifications__ntfy__server=address)
+    assert (out["applied"], key in out["rejected"]) == (([key], False) if taken else ([], True))
+
+
+def test_a_channel_is_saved_as_a_whole_or_not_at_all(client, saved, monkeypatch):
+    """Somebody enters a server of their own because nobody else may read along. If that is
+    refused and the rest is not, the alerts go to the public one."""
+    went = []
+    monkeypatch.setattr(notify, "hurry", lambda con: went.append(notify.enabled()))
+    new = {"notifications__ntfy__enabled": True, "notifications__ntfy__topic": "mine",
+           "notifications__ntfy__server": "http://ntfy.example.org"}
+    out = put(client, **new, alerts__cooldown_days=20)
+    assert out["applied"] == ["alerts.cooldown_days"], "the rest of the page can be saved"
+    assert out["rejected"].keys() == {"notifications.ntfy.server", "notifications.ntfy.enabled"}
+    assert "https" in out["rejected"]["notifications.ntfy.server"]
+    assert out["waiting"] == ["notifications.ntfy.topic"], "nothing is wrong with it"
+    assert not went and not notify.enabled()
+
+    ours = {**new, "notifications__ntfy__server": "https://ntfy.example.org"}
+    out = put(client, **ours)
+    assert (len(out["applied"]), out["rejected"], out["waiting"]) == (3, {}, [])
+    # The same when it is on already: a topic of the new server means nothing to the old one.
+    out = put(client, notifications__ntfy__topic="other", notifications__ntfy__server="nas")
+    assert out["applied"] == [] and out["waiting"] == ["notifications.ntfy.topic"]
+    assert went == [notify.enabled()] and notify.enabled()["ntfy"]["topic"] == "mine"
+    # Whatever else is wrong, off is off.
+    out = put(client, notifications__ntfy__enabled=False, notifications__ntfy__server="nas")
+    assert out["applied"] == ["notifications.ntfy.enabled"] and not notify.enabled()
+
+
+def test_a_vision_model_without_an_address_describes_nothing(client):
+    on, where, model = (f"explanations.vlm_{x}" for x in ("enabled", "endpoint", "model"))
+    out = put(client, explanations__vlm_enabled=True, explanations__vlm_model="llava")
+    assert out["rejected"].keys() == {on, where} and out["waiting"] == [model]
+    out = put(client, explanations__vlm_enabled=True, explanations__vlm_model="llava",
+              explanations__vlm_endpoint="http://localhost:11434/v1/chat/completions")
+    assert out["applied"] == sorted([on, where, model])
+
+
+def test_a_corrected_vision_model_is_no_problem_any_more(client, records):
+    """Whether this one answers, the next alert shows."""
+    def open_problems():
+        return [d["code"] for d in client.get(f"{V1}/overview").json()["problems"]]
+    db.condition(records.con, "VISION_MODEL", "warning", "It did not answer.")
+    assert open_problems() == ["VISION_MODEL"]
+    put(client, alerts__cooldown_days=20)
+    assert open_problems() == ["VISION_MODEL"]
+    put(client, explanations__vlm_model="llava")
+    assert open_problems() == []
+
+
+def test_a_topic_is_one_that_the_server_takes(client):
+    name = "notifications.ntfy.topic"
+    for bad in ("two words", "a/b", "é", "x" * 65):
+        out = put(client, notifications__ntfy__topic=bad)["rejected"]
+        assert "letters, digits" in out[name]
+    assert put(client, notifications__ntfy__topic="snitch-x_7")["applied"] == [name]
+    on = {"notifications__ntfy__topic": "", "notifications__ntfy__enabled": True}
+    assert put(client, **on)["rejected"].keys() == {name, "notifications.ntfy.enabled"}
+
+
+def test_settings_of_services_that_are_no_longer_used_are_passed_over(
+        client, path, saved, monkeypatch):
+    """Files and variables of an earlier version still name Copernicus and Earth Engine."""
+    old = "adapters:\n  cdse: {enabled: true}\n  gee: {enabled: true, monthly_eecu_budget: 5}\n"
+    path.write_text(old)
+    saved.write_text(old)
+    for name, value in (("ADAPTERS__GEE__ENABLED", "true"), ("ADAPTERS__GEE__PROJECT_ID", "1:x"),
+                        ("ADAPTERS__CDSE__ENABLED", "yes")):
+        monkeypatch.setenv(f"SNITCH_{name}", value)
+    config.config.cache_clear()
+    keys = client.get(f"{V1}/config").json()["keys"]
+    assert not [k for k in keys if "gee" in k or "cdse" in k]
+    assert put(client, alerts__cooldown_days=20)["applied"] == ["alerts.cooldown_days"]
+    assert client.get(f"{V1}/health").json()["ok"]
 
 
 def test_a_password_from_the_environment_never_reaches_a_file(client, path, saved, monkeypatch):
@@ -222,7 +321,8 @@ def test_a_channel_that_cannot_send_anything_cannot_be_switched_on(client, path)
     def told():
         return client.get(f"{V1}/overview").json()["channels"]
     out = put(client, notifications__email__enabled=True, notifications__email__to=["a@b.org"])
-    assert out["applied"] == ["notifications.email.to"] and set(out["rejected"]) == {
+    assert (out["applied"], out["waiting"]) == ([], ["notifications.email.to"])
+    assert set(out["rejected"]) == {
         f"notifications.email.{k}" for k in ("enabled", "from", "smtp_host")}
     assert not config.get("notifications.email.enabled") and told() == []
     assert put(client, notifications__email__enabled=True, **FULL)["rejected"] == {}
@@ -318,5 +418,5 @@ def test_a_number_nobody_can_mean_is_refused(client, path):
     assert out["rejected"] == {"alerts.cooldown_days": "must be at most 3,650"}
     assert out["applied"] == ["alerts.sign_of_life_days"]
     for name, s in config.SETTINGS.items():
-        if s.type in ("int", "float") and not s.by_hand and not s.env_only:
+        if s.type in ("int", "float") and not s.by_hand:
             assert s.minimum is not None and s.minimum <= s.default <= s.maximum, name

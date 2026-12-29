@@ -22,8 +22,8 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (adapters, alerting, artifacts, auth, config, db, fetch, gee, geo, masks, notify,
-               photographs, pwtt, recipes, scheduler, status, watchdog)
+from . import (adapters, alerting, artifacts, auth, config, db, explain, fetch, geo, masks, notify,
+               photographs, recipes, scheduler, status, watchdog)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -177,13 +177,14 @@ def _cron(text: Any) -> str:
 def _sources(chosen: Any, sensors: set[str]) -> list[str]:
     """The sources to ask, in order. A list somebody chose has to serve every sensor."""
     if not chosen:
-        return [name for s in ("S2", "S1") if s in sensors for name in adapters.SOURCES[s]]
+        return list(dict.fromkeys(name for s in ("S2", "S1") if s in sensors
+                                  for name in adapters.SOURCES[s]))
     if not isinstance(chosen, list):
         raise ValueError("adapter_preference must be a list of source names")
     unknown = [n for n in chosen if n not in adapters.ENDPOINTS]
     if unknown:
         raise ValueError(f"unknown adapter {unknown[0]}")
-    served = {adapters.sensor_of(n) for n in chosen}
+    served = {s for s, names in adapters.SOURCES.items() if set(names) & set(chosen)}
     if sensors - served:
         raise ValueError(f"The chosen sources {', '.join(chosen)} have no "
                          f"{' or '.join(sorted(sensors - served))} images, which these "
@@ -194,7 +195,7 @@ def _sources(chosen: Any, sensors: set[str]) -> list[str]:
 def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, str | None]:
     """Radar images may only be compared with others from the same orbit."""
     if orbit is None:
-        if any(_needs_radar(r) for r in chosen):
+        if any(_needs_orbit(r) for r in chosen):
             raise ValueError("A radar method needs one relative orbit (s1_relative_orbit): "
                              "images from different orbits look at the ground from "
                              "different sides and cannot be compared.")
@@ -207,8 +208,9 @@ def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, 
     return orbit, direction
 
 
-def _needs_radar(recipe: dict) -> bool:
-    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor"))
+def _needs_orbit(recipe: dict) -> bool:
+    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
+        not DETECTORS[recipe["detector"]].spec.every_orbit
 
 
 def _recipe(recipe_id: Any) -> dict:
@@ -217,12 +219,8 @@ def _recipe(recipe_id: Any) -> dict:
     return RECIPES[recipe_id]
 
 
-def _settings_for(recipe: dict, given: dict, aoi: dict, area_km2: float) -> dict:
+def _settings_for(recipe: dict, given: dict, area_km2: float) -> dict:
     """Everything this method needs to know, from its defaults and what was given."""
-    if recipe["detector"] == "pwtt_damage":
-        res = float(recipe["resolution_m"])
-        if no := pwtt.too_large(adapters.frame(aoi, res)[2:], res):
-            raise ValueError(no)
     return recipes.check(recipe, {**recipe["defaults"], **given}, area_km2 * 1e6)
 
 
@@ -351,6 +349,7 @@ def aoi_preview(body: AoiIn):
     aoi = _area(body.aoi_geojson)
     ground = adapters.frame_km2(aoi)
     return {"aoi": aoi, "area_km2": geo.area_km2(aoi), "slow": ground > SLOW_KM2,
+            "memory_gb": round(ground / 1000 * adapters.GB_PER_1000_KM2, 1),
             "too_large": adapters.too_large(ground), "analysis_crs": geo.utm_crs(aoi)}
 
 
@@ -372,8 +371,9 @@ def aoi_supply(body: AoiIn):
 def _optical_supply(aoi: dict) -> dict:
     end = datetime.now(timezone.utc)
     source = adapters.first_healthy(adapters.SOURCES["S2"], "S2")
-    looks = adapters.acquisitions(
-        source.search(aoi, end - timedelta(days=365), end, max_cloud=100), aoi)
+    looks = adapters.acquisitions(source.search(
+        aoi, end - timedelta(days=365), end, collection=adapters.COLLECTIONS["S2"],
+        max_cloud=100), aoi)
     # The cloud figure is for a tile of 110 km, so this is an estimate for the site.
     clear = [s for s in looks if (s.cloud_cover or 0) < 50]
     return {"source": source.name, "images_per_year": len(looks),
@@ -386,8 +386,7 @@ def _radar_supply(aoi: dict) -> dict:
     end = datetime.now(timezone.utc)
     passes = defaultdict(list)
     for s in adapters.get_adapter("planetary").search(
-            aoi, end - timedelta(days=90), end, collection=adapters.RTC_COLLECTION,
-            max_cloud=100):
+            aoi, end - timedelta(days=90), end, collection=adapters.COLLECTIONS["S1"]):
         if s.relative_orbit is not None:
             passes[s.relative_orbit, s.pass_direction].append(s)
     orbits = []
@@ -464,7 +463,7 @@ def create_project(p: SiteIn, c=Depends(con)):
     def checked():
         wanted = _wanted(p)
         chosen = [r for r, _ in wanted]
-        return (_name(p.name), [(r, _settings_for(r, given, aoi, area))
+        return (_name(p.name), [(r, _settings_for(r, given, area))
                                 for r, given in wanted],
                 _orbit(chosen, p.s1_relative_orbit, p.s1_pass_direction),
                 _sources(p.adapter_preference, {r["sensor"] for r in chosen}),
@@ -499,7 +498,6 @@ def _add_method(c, project_id: int, recipe: dict, params: dict) -> int:
 def get_project(uuid: str, c=Depends(con)):
     p = _project(c, uuid)
     d = _row(p)
-    d["gee_enabled"] = bool(d.pop("params", {}).get("gee_enabled"))
     ms = [_row(m) for m in db.ensure_methodologies(c, p["id"])]
     d["methodologies"] = ms
     # What describes one method describes the first, for clients that know only one.
@@ -554,7 +552,7 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
 def _forget_radar(c, p) -> None:
     """What was normal seen from the old orbit says nothing about the new one."""
     for m in db.ensure_methodologies(c, p["id"]):
-        if m["recipe_id"] in RECIPES and _needs_radar(RECIPES[m["recipe_id"]]):
+        if m["recipe_id"] in RECIPES and _needs_orbit(RECIPES[m["recipe_id"]]):
             c.execute("UPDATE project_methodology SET baseline_artifact_id=NULL,"
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
@@ -564,21 +562,6 @@ def _forget_radar(c, p) -> None:
     db.resolve(c, p["id"], "ORBIT_MISMATCH")
     if p["status"] == "active":
         scheduler.check_now(c, p["id"])
-
-
-@app.post(f"{V1}/projects/{{uuid}}/gee")
-def set_gee(uuid: str, body: dict, c=Depends(con)):
-    """Whether Earth Engine may do the heavy work for this site. Off by default; every run
-    records which machine did it."""
-    p = _project(c, uuid)
-    if body.get("enabled") and not gee.configured():
-        raise HTTPException(400, "Earth Engine is not set up: it needs to be switched on "
-                                 "under Settings, with a service account and a Cloud "
-                                 "project.")
-    params = {**json.loads(p["params_json"]), "gee_enabled": bool(body.get("enabled"))}
-    c.execute("UPDATE project SET params_json=?, updated_at=? WHERE id=?",
-              (json.dumps(params), db.now(), p["id"]))
-    return {"gee_enabled": params["gee_enabled"], "quota": gee.quota(c)}
 
 
 # --- watching ----------------------------------------------------------------
@@ -660,8 +643,7 @@ def add_methodology(uuid: str, body: AddMethodIn, c=Depends(con)):
         sensors = {r["sensor"] for r in have}
         # A list that Snitch made grows with the site. One that somebody made does not.
         chosen = None if sources == _sources(None, sensors) else sources
-        return (recipe, _settings_for(recipe, body.params, json.loads(p["aoi_geojson"]),
-                                      p["aoi_area_km2"]), orbit,
+        return (recipe, _settings_for(recipe, body.params, p["aoi_area_km2"]), orbit,
                 _sources(chosen, sensors | {recipe["sensor"]}))
     recipe, params, (orbit, direction), sources = _asked(checked)
     if recipe in have:
@@ -720,6 +702,7 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
     recipe = RECIPES[m["recipe_id"]]
     given = _asked(recipes.check, recipe, given, p["aoi_area_km2"] * 1e6)
     schema = DETECTORS[recipe["detector"]].spec.param_schema
+    learned = bool(m["baseline_artifact_id"])
     with db.transaction(c):
         now = json.loads(c.execute("SELECT params_json FROM project_methodology WHERE id=?",
                                    (m["id"],)).fetchone()["params_json"])
@@ -727,9 +710,15 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
         if changed:
             c.execute("UPDATE project_methodology SET params_json=?, updated_at=? WHERE id=?",
                       (json.dumps({**now, **changed}), db.now(), m["id"]))
-        relearn = any(schema.get(k, {}).get("refit") for k in changed) and bool(
-            m["baseline_artifact_id"] or m["backtest_baseline_id"])
+        shaping = any(schema.get(k, {}).get("refit") for k in changed)
+        relearn = shaping and (learned or bool(m["backtest_baseline_id"]))
         job = _rescore(c, p, m, relearn) if relearn or rescore else None
+        if shaping and not learned:     # this may be just what kept it from learning
+            c.execute("UPDATE project_methodology SET baseline_error=NULL,"
+                      " baseline_attempted_at=NULL WHERE id=?", (m["id"],))
+            db.resolve(c, p["id"], "BASELINE_TOO_SHORT", key=recipe["id"])
+    if shaping and not learned and p["status"] == "active" and m["status"] != db.OFF:
+        scheduler.check_now(c, p["id"], m["id"])
     return {"job_id": job, "relearning": relearn}
 
 
@@ -819,20 +808,25 @@ def relearn(uuid: str, methodology_id: int, c=Depends(con)):
 # --- looking back --------------------------------------------------------------
 
 @app.post(f"{V1}/projects/{{uuid}}/backtest", status_code=202)
-def start_backtest(uuid: str, years: int = 3, methodology: int | None = None,
+def start_backtest(uuid: str, years: int | None = None, methodology: int | None = None,
                    c=Depends(con)):
-    """Try the method on past images, to see what it would have reported. A large area is
-    slow, not wrong, so it gets a warning and not a refusal."""
+    """Try the method on past images, to see what it would have reported: over so many years,
+    or else since the start of the fighting, and over three years where there is none. A large
+    area is slow, not wrong, so it gets a warning and not a refusal."""
     p = _project(c, uuid)
     m = _methodology(c, p, methodology)
-    if not 1 <= years <= 8:
+    war = json.loads(m["params_json"]).get("war_start")
+    if years is None and not war:
+        years = 3
+    if years is not None and not 1 <= years <= 8:
         raise HTTPException(400, "Look back between 1 and 8 years. Sentinel-2 has images "
                                  "since 2017.")
     warning = None
     ground = adapters.frame_km2(json.loads(p["aoi_geojson"]))
     if ground > SLOW_KM2:
-        warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back {years} "
-                   f"years over it will take about {ground * years / 900:.0f} hours. New images "
+        span = years or (datetime.now() - datetime.fromisoformat(war[:10])).days / 365
+        warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back that far "
+                   f"over it will take about {max(ground * span / 900, 1):.0f} hours. New images "
                    "go first in the meantime.")
     waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
                         " status IN ('queued','leased') AND"
@@ -948,16 +942,22 @@ def run_detail(uuid: str, c=Depends(con)):
     d["image"] = _row(o) if o else None
     if o:
         d["image"]["picture"] = status.picture(o["picture_json"])
+        d["image"]["source"] = adapters.title(o["adapter"])
     learned = c.execute(
         "SELECT COUNT(*) n, MIN(sensed_at) first, MAX(sensed_at) last FROM observation"
         " WHERE id IN (SELECT value FROM json_each(?))",
         (r["reference_observation_ids"] or "[]",)).fetchone()
     d["learned_from"] = dict(learned) if learned["n"] else None
     layers = ((d.get("summary") or {}).get("aux") or {}).get("mask_layers") or {}
-    #: What hid part of the site, one raster per reason.
-    d["masks"] = [{"id": i, "label": masks.CAUSES.get(name, name)}
-                  for name, i in layers.items()]
+    #: What hid part of the site, one raster per reason. Two masks of an earlier version have
+    #: the same name, because Sentinel-2's own map stood in for both.
+    named: dict[str, int] = {}
+    for name, i in layers.items():
+        named.setdefault(masks.CAUSES.get(name, name), i)
+    d["masks"] = [{"id": i, "label": label} for label, i in named.items()]
     d["hidden"] = _hidden(d.get("summary") or {})
+    if d.get("summary"):
+        d["summary"]["no_alert_reason_text"] = explain.quiet(d["summary"])
     for name, sign, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
         near = c.execute(
             "SELECT uuid, sensed_at FROM run WHERE methodology_id=? AND status IN"
@@ -968,12 +968,26 @@ def run_detail(uuid: str, c=Depends(con)):
     return d
 
 
+@app.get(f"{V1}/runs/{{uuid}}/changed")
+def run_changed(uuid: str, c=Depends(con)):
+    """Where the ground differed from normal on this image."""
+    from . import pipeline
+    return {"run": uuid,
+            "geometry": pipeline.changed_ground(c, _find(c, "run", uuid, "result"))}
+
+
 def _hidden(summary: dict) -> list[dict]:
-    """What kept part of the site from being judged, and how much of it, largest first."""
-    counted = {k: n for k, n in (summary.get("mask_summary") or {}).items() if n}
-    unseen, total = 1 - (summary.get("valid_fraction") or 0), sum(counted.values())
-    return [{"label": masks.CAUSES.get(k, k), "share": unseen * n / total}
-            for k, n in sorted(counted.items(), key=lambda kv: -kv[1])]
+    """What kept part of the site from being judged, and how much of it, largest first. That
+    includes ground the method never judges, of which ``valid_fraction`` knows nothing."""
+    counted: dict[str, int] = {}
+    for k, n in (summary.get("mask_summary") or {}).items():
+        if n:
+            label = masks.CAUSES.get(k, k)
+            counted[label] = counted.get(label, 0) + n
+    judged = (summary.get("valid_fraction") or 0) * summary.get("scoreable_fraction", 1.0)
+    unseen, total = 1 - judged, sum(counted.values())
+    return [{"label": label, "share": unseen * n / total}
+            for label, n in sorted(counted.items(), key=lambda kv: -kv[1])]
 
 
 # --- problems ----------------------------------------------------------------------
@@ -1049,39 +1063,13 @@ def _described(recipe: dict | None) -> dict | None:
     spec = DETECTORS[recipe["detector"]].spec
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_radar(recipe),
-            "missing": pwtt.missing() if recipe["detector"] == "pwtt_damage" else None}
+            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe),
+            "days_apart": alerting.apart(spec.id).days}
 
 
 @app.get(f"{V1}/detectors")
 def list_detectors():
     return [asdict(d.spec) for d in DETECTORS.values()]
-
-
-class PwttIn(BaseModel):
-    aoi_geojson: dict
-    #: Conflict start: the baseline window ends here.
-    war_start: str
-    #: Assessment start: the post-event window begins here.
-    inference_start: str
-    pre_interval: float | None = None
-    post_interval: float | None = None
-    threshold: float | None = None
-
-
-@app.post(f"{V1}/pwtt/assess")
-def pwtt_assess(body: PwttIn):
-    """One battle-damage assessment over two periods, computed in Earth Engine. Not part of
-    monitoring: it returns a summary and stores nothing (see ``pwtt``)."""
-    aoi = _area(body.aoi_geojson)
-    try:
-        return pwtt.assess(aoi, body.war_start, body.inference_start, body.pre_interval,
-                           body.post_interval, body.threshold)
-    except ImportError as e:
-        raise HTTPException(501, "This needs the optional `pwtt` and `earthengine-api` "
-                                 f"packages: {e}") from None
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from None
 
 
 # --- settings --------------------------------------------------------------------------
@@ -1091,16 +1079,15 @@ def get_config():
     keys = {}
     for name, s in config.SETTINGS.items():
         value, env = config.get(name), config.overridden(name)
-        hidden = s.secret or s.env_only
         keys[name] = {
             # A credential is never returned, only whether there is one.
-            "value": None if hidden else value,
-            "set": value not in (None, "") if hidden else None,
-            "default": None if hidden else s.default, "type": s.type, "label": s.label,
+            "value": None if s.secret else value,
+            "set": value not in (None, "") if s.secret else None,
+            "default": None if s.secret else s.default, "type": s.type, "label": s.label,
             "help": s.help, "secret": s.secret,
             "choices": list(s.choices), "minimum": s.minimum, "maximum": s.maximum,
             "env": env,
-            "readOnly": s.env_only or s.by_hand or env is not None}
+            "readOnly": s.by_hand or env is not None}
     return {"path": config.saved_path(), "keys": keys}
 
 
@@ -1119,9 +1106,10 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
             good[name] = config.check(name, value)
         except ValueError as e:
             rejected[name] = str(e)
-    for name, why in {**auth.shuts_out(request, good), **notify.incomplete(good)}.items():
+    for name, why in auth.shuts_out(request, good).items():
         rejected[name] = why
-        good.pop(name, None)
+        del good[name]
+    waiting = config.whole(good, rejected)
     if good:
         try:
             config.save(good)
@@ -1132,7 +1120,11 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
         auth.stay_in(request, response)
     if any(name.startswith("notifications.") for name in good):
         notify.hurry(c)
-    return {"applied": sorted(good), "rejected": rejected}
+    if any(name.startswith("explanations.") for name in good):
+        db.resolve(c, None, "VISION_MODEL")     # whether this one answers, the next alert shows
+    return {"applied": sorted(good), "rejected": rejected,
+            #: Nothing is wrong with these, but they belong to something that was refused.
+            "waiting": waiting}
 
 
 @app.get(f"{V1}/notifications")
@@ -1178,7 +1170,6 @@ def health(c=Depends(con), check_adapters: bool = False):
                       if config.get(f"adapters.{n}.enabled", True)]
                      if check_adapters else None),
         "credentials": config.credential_status(),
-        "gee": {"configured": gee.configured(), **gee.quota(c)},
         "storage": {**artifacts.usage(c),
                     "gc_enabled": bool(config.get("storage.gc_enabled", False))},
         "projects": c.execute("SELECT COUNT(*) n FROM project WHERE status='active'"

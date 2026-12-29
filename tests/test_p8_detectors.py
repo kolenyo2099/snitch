@@ -326,7 +326,6 @@ def test_radd_accumulates_the_previous_probability_as_bayesian_prior():
 
 def test_every_recipe_resolves_to_a_compatible_detector():
     code = "".join(p.read_text() for p in (Path(__file__).parent.parent / "snitch").glob("*.py"))
-    # Eight local recipes plus the Earth Engine PWTT lane.
     assert len(RECIPES) == 9
     for recipe in RECIPES.values():
         det = REGISTRY[recipe["detector"]]

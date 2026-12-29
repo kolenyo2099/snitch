@@ -13,6 +13,7 @@ Credentials for other services are read from the environment by name and never s
 returned from, this module."""
 from __future__ import annotations
 import copy
+import ipaddress
 import os
 import re
 import threading
@@ -21,8 +22,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
-
-from . import cdse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -64,9 +63,10 @@ class Setting:
     secret: bool = False
     minimum: float | None = None
     maximum: float | None = None
+    #: What text has to look like, and how to say so.
+    pattern: tuple[str, str] | None = None
     #: Alert data and sometimes credentials are sent here, so it must be https.
     outbound: bool = False
-    env_only: bool = False
     #: Shown on the page, but changed in config.yaml or by the environment only.
     by_hand: bool = False
 
@@ -113,7 +113,23 @@ SETTINGS: dict[str, Setting] = {
         "An event ends once the site has been seen without it for this many days. Until then, "
         "a new sighting on the same ground belongs to the same event.", minimum=1, maximum=3650),
 
-    "notifications.email.enabled": Setting("Email", False, "Send alerts by email."),
+    "notifications.ntfy.enabled": Setting(
+        "Phone", False, "Send alerts to phones with the free app ntfy. Nobody needs an account "
+                        "for it."),
+    "notifications.ntfy.topic": Setting(
+        "Topic", None, "The name under which the app finds your messages. Whoever knows it can "
+                       "read them too, so keep it long and impossible to guess.", "str",
+        pattern=(r"[-_A-Za-z0-9]{1,64}", "can only have letters, digits, - and _, and no more "
+                                         "than 64 of them")),
+    "notifications.ntfy.server": Setting(
+        "Server", "https://ntfy.sh",
+        "The messages wait there for the phones, usually for 12 hours, and their pictures for 3. "
+        "ntfy.sh is open to everybody.", outbound=True,
+        # The server would take a path for the topic, and say that all went well.
+        pattern=(r"https?://[^/?#\s]+/*", "must be the address of the server alone, such as "
+                                          "https://ntfy.sh. The topic has a field of its own")),
+    "notifications.email.enabled": Setting(
+        "Email", False, "Send alerts from an email address of yours."),
     "notifications.email.to": Setting("Recipients", [], "One address per line."),
     "notifications.email.from": Setting("Sender", None, "Address the email is sent from.",
                                         "str"),
@@ -133,7 +149,7 @@ SETTINGS: dict[str, Setting] = {
     "notifications.webhook.enabled": Setting(
         "Webhook", False, "Post every alert as JSON to an address of your own."),
     "notifications.webhook.url": Setting(
-        "Address", None, "It has to be https, except on this computer.", "str",
+        "Address", None, "It has to be https, except in your own network.", "str",
         outbound=True),
     "notifications.matrix.enabled": Setting("Matrix", False, "Post alerts to a Matrix room."),
     "notifications.matrix.homeserver": Setting(
@@ -151,51 +167,30 @@ SETTINGS: dict[str, Setting] = {
         "Added to each scheduled check, so that installations do not all ask the image "
         "sources in the same minute.", minimum=0, maximum=240),
 
-    "adapters.cdse.enabled": Setting(
-        "Copernicus Data Space", True, "Optical images from the source, if you have keys to it. "
-                                       "Without it Earth Search is used."),
     "adapters.earthsearch.enabled": Setting(
-        "Earth Search", True, "The open archive of optical Sentinel-2 images. No account "
-                              "needed."),
+        "Earth Search", True, "Photographs by Sentinel-2, from the open archive on Amazon's "
+                              "servers. Asked first."),
     "adapters.planetary.enabled": Setting(
-        "Planetary Computer", True, "The only source of radar images here. No account needed."),
+        "Planetary Computer", True,
+        "Radar images by Sentinel-1, from Microsoft's open archive, which nobody else offers "
+        "ready to use. It also has the photographs, for when Earth Search does not answer."),
     "adapters.timeout_s": Setting("Seconds to wait for a source", 60,
                                   "Then the next source is asked.", minimum=1, maximum=3600),
     "adapters.max_pixels": Setting(
         "Largest site, in pixels", 50_000_000,
-        "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
-        "memory.", minimum=1, maximum=1000000000),
-    "adapters.gee.enabled": Setting(
-        "Google Earth Engine", False,
-        "Let sites learn and look back in Earth Engine. Each site has a switch of its own too. "
-        "The battle damage method works without this one."),
-    "adapters.gee.project_id": Setting("Cloud project", None, "The one that is billed.", "str"),
-    "adapters.gee.service_account_json": Setting(
-        "Service account", None, "Read from the environment variable "
-                                 "GEE_SERVICE_ACCOUNT_JSON.", "str",
-        secret=True, env_only=True),
-    "adapters.gee.monthly_eecu_budget": Setting(
-        "Monthly budget", 100, "In EECU-hours. Beyond it jobs are refused.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.daily_eecu_cap": Setting(
-        "Daily budget", 10, "In EECU-hours. Match the cap in your Cloud console.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.batch_export_eecu": Setting(
-        "Batch export from", 1.0, "Jobs estimated at this many EECU-hours or more go through a "
-                                  "batch export, which needs the bucket below.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.export_bucket": Setting("Export bucket", None,
-                                          "Cloud Storage bucket for batch exports.", "str"),
-    "adapters.gee.eecu_per_megapixel": Setting(
-        "Estimated cost per megapixel", 0.0008,
-        "In EECU-hours, to estimate a job before it is submitted.", minimum=0, maximum=10000),
+        "50 million pixels of 10 m are about 5,000 km². For every 1,000 km² the worker needs "
+        "about 5 GB of memory.", minimum=1, maximum=1000000000),
 
     "explanations.vlm_enabled": Setting(
         "Describe pictures with a vision model", False,
         "Its text is marked as unverified and never influences whether an alert is raised."),
     "explanations.vlm_endpoint": Setting(
-        "Model address", None, "An OpenAI-compatible chat endpoint. Pictures of your sites are "
-                               "sent there.", "str", outbound=True),
+        "Model address", None,
+        "A model you run yourself, for example with Ollama: "
+        "`http://localhost:11434/v1/chat/completions`. If Snitch runs with Docker, this computer "
+        "is called `host.docker.internal` instead of `localhost`. Pictures of your sites are sent "
+        "there.",
+        "str", outbound=True),
     "explanations.vlm_model": Setting("Model name", None, "The model to ask for.", "str"),
 
     "storage.data_dir": Setting(
@@ -221,6 +216,19 @@ SETTINGS: dict[str, Setting] = {
         "No password on this computer", None,
         "The computer Snitch runs on gets in even though a password is set. Never turn this on "
         "behind a proxy: there every visitor seems to come from this computer.", "bool"),
+}
+
+
+#: Settings that belong together: how their names begin, and what the switch among them,
+#: ``enabled``, cannot do without.
+GROUPS = {
+    "notifications.ntfy.": ("topic", "server"),
+    "notifications.email.": ("to", "from", "smtp_host"),
+    "notifications.slack.": ("webhook_url",),
+    "notifications.webhook.": ("url",),
+    "notifications.matrix.": ("homeserver", "room_id"),
+    "notifications.desktop.": (),
+    "explanations.vlm_": ("endpoint", "model"),
 }
 
 
@@ -432,8 +440,6 @@ def check(dotted: str, value: Any) -> Any:
     s = SETTINGS.get(dotted)
     if s is None:
         raise ValueError("unknown setting")
-    if s.env_only:
-        raise ValueError("this is read from the environment, never from the settings file")
     if overridden(dotted):
         raise ValueError(f"overridden by the environment variable {overridden(dotted)}")
     if s.by_hand:
@@ -468,13 +474,54 @@ def check(dotted: str, value: Any) -> Any:
         raise ValueError("must be text")
     if s.choices and value not in s.choices:
         raise ValueError("must be one of " + ", ".join(s.choices))
-    if s.outbound:
-        # Alert data goes here, and sometimes a credential.
-        u = urlsplit(value)
-        if not u.hostname or u.scheme != "https" and u.hostname not in (
-                "localhost", "127.0.0.1", "::1"):
-            raise ValueError("must be an https address")
+    if s.pattern and not re.fullmatch(s.pattern[0], value):
+        raise ValueError(s.pattern[1])
+    if s.outbound and not nobody_listens(value):
+        raise ValueError("must be an https address, or one in your own network")
     return value
+
+
+def whole(good: dict[str, Any], rejected: dict[str, str]) -> list[str]:
+    """What belongs together is saved together or not at all. If only a new server were refused,
+    alerts would go to the one it was to replace. And something that is on and cannot work looks
+    like something that has had nothing to do. Moves what is missing from ``good`` to
+    ``rejected``, takes out what has to wait for the rest, and returns the names of that."""
+    waiting = []
+    for start, needs in GROUPS.items():
+        mine = [k for k in good if k.startswith(start)]
+        wrong = [k for k in rejected if k.startswith(start)]
+        switch = f"{start}enabled"
+        if not (mine or wrong) or not good.get(switch, get(switch)):
+            continue                    # whatever else is wrong, off is off
+        lacking = [k for k in (start + x for x in needs)
+                   if k not in rejected and not good.get(k, get(k))]
+        if not (lacking or wrong):
+            continue
+        rejected |= dict.fromkeys(lacking, "is needed to " + (
+            "send" if start.startswith("notifications.") else "describe") + " anything")
+        if switch in good:
+            rejected[switch] = "Not switched on yet: something below is missing or wrong."
+        waiting += [k for k in mine if k not in rejected]
+        for k in mine:
+            del good[k]
+    return waiting
+
+
+def nobody_listens(url: str) -> bool:
+    """Whether alerts, pictures and passwords can be sent there without strangers reading
+    along: encrypted, or without leaving this computer and its own network."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname or ""
+    except ValueError:                  # half an IPv6 address
+        return False
+    if u.scheme != "http" or not host:
+        return bool(host) and u.scheme == "https"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:                  # a name, and one without a dot is no name on the internet
+        return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa"))
+    return not ip.is_global and not ip.is_link_local
 
 
 def save(updates: dict[str, Any]) -> None:
@@ -503,15 +550,11 @@ _saving = threading.Lock()
 
 def credential_status() -> dict:
     """Presence only. Never values — see spec §16."""
-    wanted = {"cdse": cdse.KEYS}
-    if get("adapters.gee.enabled"):
-        wanted["gee"] = ["GEE_SERVICE_ACCOUNT_JSON"]
+    wanted = {}
     if get("notifications.email.enabled"):
         wanted["email"] = ["SMTP_PASSWORD"]
     if get("notifications.matrix.enabled"):
         wanted["matrix"] = [get("notifications.matrix.token_env") or "MATRIX_TOKEN"]
-    if get("explanations.vlm_enabled"):
-        wanted["vlm"] = ["SNITCH_VLM_API_KEY"]
     return {name: {e: bool(os.environ.get(e)) for e in envs}
             for name, envs in wanted.items()}
 

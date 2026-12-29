@@ -77,6 +77,44 @@ def test_a_problem_this_version_has_no_name_for_is_over(env):
         "SELECT code FROM diagnostic WHERE resolved_at IS NULL")] == ["DISK_LOW"]
 
 
+@pytest.mark.parametrize("recipe, had, asks", [
+    ("vegetation_loss_optical", ["cdse", "earthsearch"], ["earthsearch", "planetary"]),
+    ("vegetation_loss_optical", ["cdse"], ["earthsearch", "planetary"]),
+    ("vegetation_loss_optical", ["earthsearch"], ["earthsearch"]),
+    ("flood_radar", ["cdse", "earthsearch", "planetary"], ["earthsearch", "planetary"]),
+    ("flood_radar", ["planetary"], ["planetary"])])
+def test_a_site_asks_the_open_archives_instead_of_those_that_wanted_an_account(
+        env, recipe, had, asks):
+    con, _, _ = env
+    p = _project(con)
+    con.execute("UPDATE project SET recipe_id=?, adapter_preference=?",
+                (recipe, json.dumps(had)))
+    db._PREPARED.clear()
+    db.connect().close()
+    now = con.execute("SELECT adapter_preference FROM project WHERE id=?", (p["id"],))
+    assert json.loads(now.fetchone()[0]) == asks
+
+
+def test_what_belonged_to_the_sources_with_an_account_is_over(env):
+    """The budget of Earth Engine, and the cloud masks that nobody else had."""
+    con, _, _ = env
+    p = _project(con)
+    m = method(con, p)
+    recipe = recipes.REGISTRY["vegetation_loss_optical"]
+    _set(con, m, recipe["id"], recipe["version"], {
+        "threshold": 4.5, "cloudscore_threshold": 0.6, "s2cloudless_threshold": 0.4,
+        "_stretch": [[0, 1]]})
+    for code, key in (("QUOTA_EXHAUSTED", recipe["id"]), ("CLOUD_MASK_SUBSTITUTED", "S2"),
+                      ("MASK_UNAVAILABLE", "s2cloudless"), ("MASK_UNAVAILABLE", "scl_shadow")):
+        db.condition(con, code, "error", "...", project_id=p["id"], key=key)
+    db._PREPARED.clear()
+    db.connect().close()
+    assert [json.loads(r["detail_json"])["key"] for r in con.execute(
+        "SELECT * FROM diagnostic WHERE resolved_at IS NULL")] == ["scl_shadow"]
+    params = json.loads(method(con, p)["params_json"])
+    assert params == {**recipe["defaults"], "threshold": 4.5, "_stretch": [[0, 1]]}
+
+
 @pytest.fixture
 def first_version(tmp_path, monkeypatch):
     """A database the first version wrote."""

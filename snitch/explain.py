@@ -26,8 +26,7 @@ DIAGNOSTICS = {
         "Learned from images of different satellites",
         "Learn again once a full year has passed since the change."),
     "ADAPTER_FALLBACK": ("Images came from the second source",
-                         "Nothing to do. If this keeps happening, check the image sources "
-                         "under Settings."),
+                         "Nothing to do. Archives have a bad day now and then."),
     "PROVENANCE_DISCONTINUITY": ("Images now come from another source",
                                  "Learn again what is normal here before trusting small "
                                  "changes."),
@@ -35,14 +34,9 @@ DIAGNOSTICS = {
                    "Check the change on the next image before relying on it."),
     "DETECTOR_ASSUMPTION": ("The method is less sure than usual",
                             "Read the note before relying on this result."),
-    "QUOTA_LOW": ("Earth Engine budget nearly used up",
-                  "Raise the budget under Settings, or let the work run on this computer."),
-    "QUOTA_EXHAUSTED": ("Earth Engine budget used up",
-                        "Raise the budget under Settings, or wait until it renews. Snitch "
-                        "goes on by itself then."),
     "SOURCE_UNREACHABLE": ("Image source not reachable",
-                           "Check the internet connection and the credentials under "
-                           "Settings. Snitch keeps trying."),
+                           "Check the internet connection of the computer Snitch runs on. If "
+                           "that works, the archive itself is down. Snitch keeps trying."),
     "RADAR_MISSING": ("Radar images are missing",
                       "Nothing to do. Snitch tries again by itself."),
     "RUN_FAILED": ("An image could not be scored",
@@ -51,6 +45,9 @@ DIAGNOSTICS = {
     "NOTIFICATION_FAILED": ("Messages are not getting through",
                             "Check this channel under Settings and send a test message. The "
                             "alerts themselves are safe in Snitch."),
+    "VISION_MODEL": ("Changes are not described",
+                     "Check the model address and name under Settings, or switch the "
+                     "descriptions off there. Alerts do not depend on them."),
     "WORKER_DOWN": ("The background worker is not running",
                     "Start it again: `docker compose up -d worker`, or the worker command "
                     "from the README. Everything that was waiting is picked up."),
@@ -69,10 +66,6 @@ DIAGNOSTICS = {
                  "stops."),
     "MASK_UNAVAILABLE": ("A cloud mask is missing",
                          "Look at the image itself before relying on a change near clouds."),
-    "CLOUD_MASK_SUBSTITUTED": ("Simpler cloud mask in use",
-                               "Sentinel-2's own scene classification masks clouds, shadows "
-                               "and cirrus, but misses thin haze and small clouds more often "
-                               "than the layers this method prefers."),
     "METHOD_UPDATED": ("Method improved",
                        "Nothing to do. To compare old dates with new ones, use \"Score past "
                        "images again\" in the settings of this site."),
@@ -110,6 +103,7 @@ CAVEATS = {
     "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "
                      "change on that date. A thin edge the cloud mask missed can look like a "
                      "change."),
+    # Only on alerts from earlier versions.
     "CLOUD_MASK_SUBSTITUTED": ("Simpler cloud mask", "The preferred cloud layer was not "
                                "available, so clouds were masked with Sentinel-2's coarser "
                                "scene classification; a thin cloud may still be in the "
@@ -202,6 +196,13 @@ def _direction(direction: dict) -> str:
                 f"the radar echo ({key[:2].upper()}) {'fell' if v < 0 else 'rose'} by "
                 f"{abs(v):.1f} dB",
                 "open water, or ground that has turned smooth" if v < -1 else None))
+    town = {k[:2].upper(): direction[k] for k in ("vv_town_db", "vh_town_db")
+            if isinstance(direction.get(k), (int, float))}
+    if town:
+        parts.append("The radar echo " + " and ".join(
+            f"{'fell' if v < 0 else 'rose'} by {abs(v):.1f} dB ({band})"
+            for band, v in town.items()) + ". Destruction can do either: rubble throws more "
+            "of the beam back, missing walls throw back less.")
     if direction.get("backscatter") == "decrease":
         parts.append(reads("the radar echo fell to what this method expects of disturbed "
                            "ground", "felled trees"))
@@ -225,11 +226,17 @@ def _direction(direction: dict) -> str:
     return " ".join(parts)
 
 
+def ground(scoreable: float) -> str:
+    """What ``valid_fraction`` is a share of. Some ground is never judged, whatever the
+    weather: for a method that watches buildings, everything else."""
+    return "ground this method judges" if scoreable < 0.99 else "site"
+
+
 def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_components: int,
             largest_component_m2: float, direction: dict, score: float, history: list[float],
             valid_fraction: float, caveats: list[str],
             polarity: str = "higher_is_more_change", lead: str | None = None,
-            notes: list[str] | None = None) -> str:
+            notes: list[str] | None = None, scoreable: float = 1.0) -> str:
     """The text of an alert, which is most of what a message says. What has changed comes
     first, then what it looks like, then what that rests on and how sure it is."""
     where = ("in a single patch" if n_components == 1 else
@@ -241,7 +248,8 @@ def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_comp
         parts.append(_direction(direction))
     parts.append(f"Compared: {compared}.")
     parts.append(_ordinal_history(score, history, polarity))
-    parts.append(f"{percent(valid_fraction).capitalize()} of the site could be seen that day.")
+    parts.append(f"{percent(valid_fraction).capitalize()} of the {ground(scoreable)} could be "
+                 "seen that day.")
     for c in caveats:
         # The method's own words beat a sentence saying that it said something.
         if c == "DETECTOR_ASSUMPTION" and notes:
@@ -256,10 +264,10 @@ NO_ALERT_REASONS = {
     "below_mmu": "Some spots passed the threshold, but none was as large as the smallest "
                  "change to report.",
     "awaiting_confirmation": "A change is visible, but this method asks to see it on more "
-                             "dates in a row before calling it confirmed.",
-    "continuing": "The change that was already reported is still there, with little or no "
+                             "images before calling it confirmed.",
+    "continuing": "The change that was known already is still there, with little or no "
                   "new ground.",
-    "hysteresis": "The change that was already reported is still faintly visible, below the "
+    "hysteresis": "The change that was known already is still faintly visible, below the "
                   "threshold.",
     "gated": "Not scored: too much of the site was hidden on this date.",
     "baseline_missing": "Not scored: this method had not learned yet what is normal here.",
@@ -268,3 +276,16 @@ NO_ALERT_REASONS = {
 
 def no_alert_reason(reason: str) -> str:
     return NO_ALERT_REASONS.get(reason, reason)
+
+
+def judged(summary: dict) -> bool:
+    """Whether a result says anything about the ground. The first method for battle damage had
+    nothing to compare an image with for two months, and stored that nothing differed."""
+    return summary.get("valid_pixels") != 0
+
+
+def quiet(summary: dict) -> str | None:
+    """Why an image raised nothing."""
+    if judged(summary):
+        return summary.get("no_alert_reason_text")
+    return " ".join(summary.get("notes") or ["There was nothing to compare this image with."])

@@ -23,8 +23,9 @@ from .worker import handler
 LONGEST = timedelta(days=365)
 #: Alerts older than this are only looked into when somebody asks.
 RECENT = timedelta(days=90)
-#: Look through this many images at most, and at this many events per job.
-TRIES, EVENTS = 25, 10
+#: Look through this many images at most, which is a year of them, and at this many events per
+#: job. For most of them one small file tells that the place is hidden.
+TRIES, EVENTS = 75, 10
 RESOLUTION_M = 10.0
 #: The same radar satellite is back after this time, so at most that long passed unseen
 #: before the first image that showed a change.
@@ -133,28 +134,28 @@ def _photograph(con, project, alert) -> dict:
         list(dict.fromkeys([*json.loads(project["adapter_preference"]),
                             *adapters.SOURCES["S2"]])), sensor="S2")
 
-    def clear(start: datetime, end: datetime, newest_first: bool):
+    def taken(start: datetime, end: datetime) -> list:
         if start >= end:
-            return None
-        looks = [s for s in adapters.acquisitions(source.search(window, start, end), window)
-                 if start < s.at < end]
-        return _first_clear(source, project, window, ground,
-                            looks[::-1] if newest_first else looks)
+            return []
+        found = source.search(window, start, end, collection=adapters.COLLECTIONS["S2"])
+        return [s for s in adapters.acquisitions(found, window) if start < s.at < end]
 
     pictures, before = {}, None
     stretch = had.get("stretch")
     if "before" not in had:
         seen_without = status.not_yet(con, incident, news[0])
         end = (_at(seen_without["t"]) if seen_without
-               else _at(incident["opened_at"]) - RADAR_REVISIT)
-        before = clear(end - LONGEST, end, newest_first=True)
+               else _last_known_normal(con, incident))
+        before = _first_clear(source, project, window, ground, taken(end - LONGEST, end)[::-1])
     # What an event has grown by since was not there yet when it began.
     began = _at(max([incident["opened_at"], *(
         a["sensed_at"] for a in news if a["sensed_at"] <= alert["sensed_at"]
         and {"grew", "stronger"} & set((a["reason"] or "").split(",")))]))
-    over = _over(con, incident["id"])
-    after = clear(max(began, _at(had["looked_until"])) if had.get("looked_until") else began,
-                  over, newest_first=False)
+    since = taken(max(began, _at(had["looked_until"])) if had.get("looked_until") else began,
+                  over := _over(con, incident["id"]))
+    after = _first_clear(source, project, window, ground, since)
+    # What this job has not come to yet, the next one looks at.
+    until = since[TRIES - 1].at if len(since) > TRIES else over
     if before or after:
         stretch = stretch or chips.stretch_from((before or after)[1], chips.RGB)
         data = (before or after)[1]
@@ -176,7 +177,18 @@ def _photograph(con, project, alert) -> dict:
                               "source": source.name}
     return {"before": None, "after": None, "overlay": None, **had, **pictures,
             "stretch": stretch, "looked_at": db.now(),
-            "looked_until": over.isoformat(timespec="seconds")}
+            "looked_until": until.isoformat(timespec="seconds")}
+
+
+def _last_known_normal(con, incident) -> datetime:
+    """Where no image showed the ground without the change. The first one of all shows whatever
+    has happened since the images the method learned from: for a war, that can be years."""
+    opened = _at(incident["opened_at"])
+    learned = con.execute(
+        "SELECT baseline_end t FROM project_methodology m WHERE id=? AND NOT EXISTS (SELECT 1"
+        f" FROM run WHERE methodology_id=m.id AND {db.judged_run()} AND kind!='backtest' AND"
+        " sensed_at<?)", (incident["methodology_id"], incident["opened_at"])).fetchone()
+    return min(opened - RADAR_REVISIT, _at(learned["t"]) if learned and learned["t"] else opened)
 
 
 def _window(project, recipe, ground: dict) -> dict:

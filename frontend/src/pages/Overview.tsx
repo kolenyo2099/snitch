@@ -145,7 +145,8 @@ function Nudge({ channels }: { channels: string[] }) {
             action={<div className="row">
               <Link className="btn" to="/settings">Set up messages</Link>
               <button type="button" className="btn quiet" onClick={() => hide("yes")}>Not now</button></div>}>
-      <p>Alerts only show up here. Snitch can send them by email, Slack, Matrix or webhook.</p>
+      <p>Alerts only show up here. Snitch can send them to your phone, without an account, or by
+        email, Slack, Matrix or webhook.</p>
     </Notice>
   );
 }

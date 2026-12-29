@@ -38,7 +38,8 @@ DIAGNOSTICS = {
     "QUOTA_LOW": ("Earth Engine budget nearly used up",
                   "Raise the budget under Settings, or let the work run on this computer."),
     "QUOTA_EXHAUSTED": ("Earth Engine budget used up",
-                        "Raise the budget under Settings, or wait until it renews."),
+                        "Raise the budget under Settings, or wait until it renews. Snitch "
+                        "goes on by itself then."),
     "SOURCE_UNREACHABLE": ("Image source not reachable",
                            "Check the internet connection and the credentials under "
                            "Settings. Snitch keeps trying."),
@@ -74,8 +75,6 @@ DIAGNOSTICS = {
     "METHOD_UPDATED": ("Method improved",
                        "Nothing to do. To compare old dates with new ones, use \"Score past "
                        "images again\" in the settings of this site."),
-    "SLOW_BACKTEST": ("Looking back takes long here",
-                      "Let it finish. New images go first in the meantime."),
 }
 
 

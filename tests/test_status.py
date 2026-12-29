@@ -55,7 +55,7 @@ def test_each_way_of_not_watching_is_called_by_its_name(client, records):
     records.con.execute("UPDATE project_methodology SET baseline_error='Too few images.'"
                         " WHERE id=?", (failed["mid"],))
     blind = records.site("blind")
-    db.condition(records.con, "ACQUISITION_OVERDUE", "warning", "Not seen since May.",
+    db.condition(records.con, "ACQUISITION_OVERDUE", "error", "Not seen since May.",
                  project_id=blind["id"], key="S2")
     trying = records.site("trying", status="calibrating")
     db.enqueue(records.con, "backtest", {}, trying["id"])
@@ -63,6 +63,41 @@ def test_each_way_of_not_watching_is_called_by_its_name(client, records):
             ("draft", "paused", "learning", "failed", "blind", "trying")} == {
         "draft": "setup", "paused": "paused", "learning": "learning",
         "failed": "attention", "blind": "blind", "trying": "learning"}
+
+
+def test_nobody_can_dismiss_that_a_site_is_not_being_watched(client, records):
+    """It once made a site that nobody had seen for months one that is "being watched", on
+    the first screen and in the weekly message."""
+    from snitch import notify
+    site, con = records.site(), records.con
+    says = lambda: (state(client)[0], notify._still_watching(con, 7).title)  # noqa: E731
+    db.condition(con, "ACQUISITION_OVERDUE", "warning", "Not seen lately.", site["id"])
+    seen, = look(client)["sites"][0]["problems"]
+    dismiss = lambda: client.post(  # noqa: E731
+        f"{V1}/diagnostics/acknowledge", json={"ids": seen["ids"]}).json()["acknowledged"]
+    assert dismiss() == 1 and says() == ("watching", "Your site is being watched")
+
+    db.condition(con, "ACQUISITION_OVERDUE", "error", "Not seen since May.", site["id"])
+    assert says() == ("blind", "0 of 1 sites are being watched"), "it has become worse"
+    assert dismiss() == 0 and says()[0] == "blind"
+    r = client.post(f"{V1}/diagnostics/{seen['ids'][0]}/acknowledge")
+    assert r.status_code == 409 and "by itself" in r.json()["detail"]
+    db.resolve(con, site["id"], "ACQUISITION_OVERDUE")
+    assert says()[0] == "watching"
+
+
+def test_a_site_whose_last_method_goes_does_not_pass_for_a_watched_one(client, records):
+    """Removing the only method that was on left nothing to look with, and nothing said so."""
+    site = records.site()
+    url = f"{V1}/projects/{site['uuid']}/methodologies"
+    other = client.post(url, json={"recipe_id": "water_extent_optical"}).json()["id"]
+    assert client.patch(f"{url}/{site['mid']}", json={"on": False}).status_code == 200
+    for refused in (client.patch(f"{url}/{other}", json={"on": False}),
+                    client.delete(f"{url}/{other}")):
+        assert refused.status_code == 400 and "only method that is on" in \
+            refused.json()["detail"]
+    records.con.execute("UPDATE project_methodology SET status='off'")   # an earlier version
+    assert state(client) == ("attention", "Not being watched")
 
 
 def test_a_warning_that_blinds_nobody_does_not_raise_the_alarm(client, records):
@@ -123,7 +158,10 @@ def test_what_failed_is_called_by_its_name(client, records, monkeypatch, kind, e
     [p] = client.get(f"{V1}/projects/{site['uuid']}").json()["problems"]
     assert (p["title"], p["message"]) == (title, text) and remedy in p["remedy"]
     state = client.get(f"{V1}/projects/{site['uuid']}").json()["state"]
-    assert (state["level"], state["title"], state["text"]) == ("attention", title, text)
+    if kind == "backtest":
+        assert state["level"] == "watching", "nobody watches by looking back"
+    else:
+        assert (state["level"], state["title"], state["text"]) == ("attention", title, text)
 
 
 def test_a_job_that_waits_for_the_night_is_not_work_in_progress(client, records):

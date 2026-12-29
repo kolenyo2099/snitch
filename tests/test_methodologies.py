@@ -66,7 +66,7 @@ def test_the_last_methodology_cannot_be_removed(client):
     only = p["methodologies"][0]["id"]
     r = client.delete(f"/api/v1/projects/{p['uuid']}/methodologies/{only}")
     assert r.status_code == 400
-    assert "at least one" in r.json()["detail"]
+    assert "only method that is on" in r.json()["detail"]
 
 
 def test_radar_can_be_added_to_a_site_that_so_far_had_only_optical_images(client):

@@ -110,13 +110,13 @@ def _wrong(client) -> list[str]:
 def test_an_acknowledged_or_cleared_problem_is_no_longer_shown(client):
     from snitch import db
     con = db.connect()
-    db.diagnostic(con, "RUN_FAILED", "error", "fixture failure")
+    db.diagnostic(con, "RUN_FAILED", "warning", "fixture failure")
     diag_id = con.execute("SELECT id FROM diagnostic ORDER BY id DESC").fetchone()["id"]
     assert _wrong(client) == ["fixture failure"]
     assert client.post(f"/api/v1/diagnostics/{diag_id}/acknowledge").status_code == 200
     assert _wrong(client) == []
 
-    db.diagnostic(con, "RUN_FAILED", "error", "resolved fixture")
+    db.diagnostic(con, "RUN_FAILED", "warning", "resolved fixture")
     con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=(SELECT MAX(id) FROM"
                 " diagnostic)", (db.now(),))
     con.close()
@@ -159,9 +159,9 @@ def test_artifact_path_survives_a_moved_data_dir(client, tmp_path):
 def test_problems_of_a_deleted_site_go_with_it_and_those_of_snitch_stay(client, records):
     from snitch import db
     site = records.site()
-    db.diagnostic(records.con, "RUN_FAILED", "error", "belongs to a site",
-                  project_id=site["id"])
-    db.diagnostic(records.con, "RUN_FAILED", "error", "belongs to none")
+    db.condition(records.con, "RUN_FAILED", "error", "belongs to a site",
+                 project_id=site["id"])
+    db.condition(records.con, "RUN_FAILED", "error", "belongs to none")
     assert sorted(_wrong(client)) == ["belongs to a site", "belongs to none"]
     client.delete(f"/api/v1/projects/{site['uuid']}")
     assert _wrong(client) == ["belongs to none"]

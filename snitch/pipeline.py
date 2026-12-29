@@ -34,8 +34,6 @@ LOOK_BACK = timedelta(days=30)
 CATCH_UP = timedelta(days=90)
 #: How long to wait for the tile that covers the rest of the site.
 NEIGHBOUR_WAIT = timedelta(hours=12)
-#: A scene that failed on this many checks is broken at the source.
-MAX_FAILURES = 3
 #: A site without enough clear images to learn from is asked about again this often.
 BASELINE_RETRY = timedelta(days=7)
 #: Fewer radar images than this say too little about what is normal.
@@ -187,7 +185,8 @@ def poll(con, job, payload):
     total, first_error = 0, None
     for methodology_id in ids:
         try:
-            total += _poll_one(con, job, project["id"], methodology_id)
+            total += _poll_one(con, job, project["id"], methodology_id,
+                               patient=bool(payload.get("scheduled")))
         except Exception as e:  # noqa: BLE001 - one method's trouble is not the others'
             first_error = first_error or e
     if first_error:
@@ -197,7 +196,7 @@ def poll(con, job, payload):
     return {"enqueued": total}
 
 
-def _poll_one(con, job, project_id: int, methodology_id: int) -> int:
+def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> int:
     p, m, recipe, det, params, aoi = _ctx(con, project_id, methodology_id)
     if det.spec.needs_baseline and not m["baseline_artifact_id"]:
         _request_baseline(con, p, m)
@@ -216,7 +215,7 @@ def _poll_one(con, job, project_id: int, methodology_id: int) -> int:
     looks = _looks(p, recipe, adapter, scenes)
     _check_supply(con, p, recipe, scenes, looks, start)
     n = 0
-    for s in _admit(con, p, recipe, looks, m["id"]):
+    for s in _admit(con, p, recipe, looks, m["id"], patient):
         db.enqueue(con, "run", {"project_id": p["id"], "methodology_id": m["id"],
                                 "scene_id": s.scene_id, "adapter": adapter.name,
                                 "item": s.item, "kind": "forward"}, p["id"])
@@ -249,8 +248,17 @@ def _check_supply(con, project, recipe, scenes, looks, start) -> None:
         db.resolve(con, project["id"], "ORBIT_MISMATCH", key=sensor)
 
 
-def _admit(con, project, recipe, scenes, methodology_id: int):
-    """The looks this methodology still has to score.
+def _too_soon(failures: list[datetime]) -> bool:
+    """Whether to leave an image that could not be scored alone for now. An archive can be
+    down for a week, so no image is given up while the checks still reach back to it. But one
+    that is broken for good is tried ever less often: after 1, 2, 3, 5, 8, 12 days."""
+    return bool(failures) and \
+        _now() - max(failures) < (max(failures) - min(failures)) / 2
+
+
+def _admit(con, project, recipe, scenes, methodology_id: int, patient: bool = False):
+    """The looks this methodology still has to score. ``patient`` leaves out those that have
+    failed too often lately; somebody who asks for a check wants to see them tried.
 
     "Already done" is judged per methodology: a scene another methodology has scored
     must still be admitted here, or the second methodology would permanently miss
@@ -259,14 +267,14 @@ def _admit(con, project, recipe, scenes, methodology_id: int):
     does not count as done: it is a rehearsal on older reference years, and never
     alerts."""
     done: list[tuple[str, datetime]] = []
-    failures: Counter = Counter()
+    failures: dict[str, list[datetime]] = {}
     for r in con.execute(
-            "SELECT r.status, COALESCE(r.scene_id, o.scene_id) scene_id,"
+            "SELECT r.status, COALESCE(r.scene_id, o.scene_id) scene_id, r.finished_at,"
             " COALESCE(r.sensed_at, o.sensed_at) sensed_at FROM run r"
             " LEFT JOIN observation o ON o.id=r.target_observation_id"
             " WHERE r.methodology_id=? AND r.kind!='backtest'", (methodology_id,)):
         if r["status"] == "failed":
-            failures[r["scene_id"]] += 1
+            failures.setdefault(r["scene_id"], []).append(_dt(r["finished_at"]))
         elif r["sensed_at"]:
             done.append((r["scene_id"], _dt(r["sensed_at"])))
     for j in con.execute("SELECT payload_json FROM job WHERE project_id=? AND kind='run'"
@@ -277,7 +285,7 @@ def _admit(con, project, recipe, scenes, methodology_id: int):
                          _dt(waiting["item"]["properties"]["datetime"])))
     aoi, floor, out = json.loads(project["aoi_geojson"]), _floor(recipe), []
     for s in scenes:
-        if failures[s.scene_id] >= MAX_FAILURES or any(
+        if patient and _too_soon(failures.get(s.scene_id, [])) or any(
                 s.scene_id == name or abs(s.at - at) <= adapters.SAME_PASS
                 for name, at in done):
             continue
@@ -349,7 +357,7 @@ def _check_overdue(con, project, recipe):
                 f"{since.day} {since:%B %Y}, {days} days ago" if last else
                 f"No image has shown enough of this site in the {days} days since it was "
                 "set up")
-        db.condition(con, "ACQUISITION_OVERDUE", "warning",
+        db.condition(con, "ACQUISITION_OVERDUE", "error",
                      f"{seen}. One is expected about every {every} days, so a change now "
                      "would go unnoticed.", project_id=project["id"], key=sensor,
                      detail={"last_usable": last, "days": days})
@@ -1153,6 +1161,18 @@ class Scored:
     layers: dict = field(default_factory=dict)
 
 
+def _within_budget(con, project, recipe, estimate: float) -> None:
+    """Earth Engine is paid by the hour. An image that has to wait for the next month is
+    not a broken one, and it is taken up again then."""
+    try:
+        gee.check_budget(con, estimate, project["id"])
+    except gee.QuotaExceeded as e:
+        db.condition(con, "QUOTA_EXHAUSTED", "error", f"{e} New images wait until then.",
+                     project_id=project["id"], key=recipe["id"])
+        raise worker.Reported(str(e)) from e
+    db.resolve(con, project["id"], "QUOTA_EXHAUSTED", key=recipe["id"])
+
+
 def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Scored:
     """Align, score, and see what stands above the threshold."""
     scene, data = look.scene, look.data
@@ -1183,7 +1203,7 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
         from . import pwtt as pwtt_lane
         extra = {"_aoi": json.loads(p["aoi_geojson"]), "_sensed_at": scene.datetime,
                  "resolution_m": recipe.get("resolution_m", 10.0)}
-        gee.check_budget(con, pwtt_lane.eecu_estimate(grid, 30), p["id"])
+        _within_budget(con, p, recipe, pwtt_lane.eecu_estimate(grid, 30))
     elif det.spec.id == "radd_probabilistic":
         prior = _prior_probability(con, m["id"], scene.datetime, transform, grid,
                                    float(params.get("disturbance_prior", 0.05)))
@@ -1372,7 +1392,9 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     except Exception as e:  # noqa: BLE001
         # A gap in the history reads as quiet skies, so an attempt that failed for good
         # leaves a row saying so. While the queue will still try again, it does not.
-        if job is None or job["attempts"] >= job["max_attempts"]:
+        # Nor when what is wrong is not the image.
+        if not isinstance(e, worker.Reported) and (
+                job is None or job["attempts"] >= job["max_attempts"]):
             _insert_run(con, {**row, "status": "failed", "error_json": json.dumps(
                 {"error": str(e), "traceback": traceback.format_exc()})})
         raise

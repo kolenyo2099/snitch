@@ -240,7 +240,7 @@ def test_a_noisy_method_can_be_switched_off_without_losing_its_history(client, r
     assert r.status_code == 409 and "Switch it off" in r.json()["detail"]
     assert patch(client, p, a, on=False).json()["state"] == "off"
     r = patch(client, p, b, on=False)
-    assert r.status_code == 400 and "Pause the site" in r.json()["detail"]
+    assert r.status_code == 400 and "pause the site" in r.json()["detail"]
     assert patch(client, p, a, on=True).json()["state"] != "off"
 
 
@@ -250,7 +250,8 @@ def test_what_is_switched_off_is_not_polled(client, monkeypatch, records):
     a, b = p["methods"]
     patch(client, p, a, on=False)
     asked = []
-    monkeypatch.setattr(pipeline, "_poll_one", lambda con, job, pid, mid: asked.append(mid) or 0)
+    monkeypatch.setattr(pipeline, "_poll_one",
+                        lambda con, job, pid, mid, patient: asked.append(mid) or 0)
     pipeline.poll(records.con, None, {"project_id": 1})
     pipeline.poll(records.con, None, {"project_id": 1, "methodology_id": a["id"]})
     assert asked == [b["id"]]

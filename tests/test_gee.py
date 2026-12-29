@@ -171,8 +171,6 @@ def test_refuses_above_remaining_budget(con, enabled):
     gee.record(con, 1, "load", 99.5)
     with pytest.raises(gee.QuotaExceeded):
         gee.check_budget(con, 5.0, project_id=1)
-    codes = [r["code"] for r in con.execute("SELECT code FROM diagnostic")]
-    assert codes == ["QUOTA_EXHAUSTED"]
     assert con.execute("SELECT COUNT(*) n FROM gee_usage").fetchone()["n"] == 1
 
 
@@ -183,6 +181,9 @@ def test_quota_low_warns_but_allows(con, enabled, monkeypatch):
     gee.check_budget(con, 1.0, project_id=1)
     row = con.execute("SELECT code, severity FROM diagnostic").fetchone()
     assert (row["code"], row["severity"]) == ("QUOTA_LOW", "warning")
+    con.execute("DELETE FROM gee_usage")                # a new month
+    gee.check_budget(con, 1.0, project_id=1)
+    assert con.execute("SELECT resolved_at FROM diagnostic").fetchone()["resolved_at"]
 
 
 def test_daily_cap_refuses_before_monthly(con, enabled):
@@ -196,6 +197,18 @@ def test_adapter_for_falls_back_to_local_on_quota(con, enabled, monkeypatch):
     gee.record(con, 1, "load", 100.0)
     assert gee.adapter_for(con, {"id": 1, "params_json": '{"gee_enabled": true}',
                                  "aoi_area_km2": 4.0}, "baseline") is None
+    said = con.execute("SELECT * FROM diagnostic WHERE code='QUOTA_EXHAUSTED'").fetchone()
+    assert said["severity"] == "warning" and "other sources instead" in said["message"], \
+        "nothing waits, so nobody has to be alarmed"
+
+
+def test_learning_does_not_begin_with_what_cannot_be_paid_to_the_end(con, enabled, monkeypatch):
+    """It would stop in the middle, on every attempt, and never learn anything."""
+    _fake_ee(monkeypatch)
+    big = {"id": 1, "params_json": '{"gee_enabled": true}', "aoi_area_km2": 3000.0}
+    one_image = gee.estimate_eecu(big["aoi_area_km2"], 1, 8)
+    assert one_image < 10 < 100 * one_image, "one image is within the budget of a day"
+    assert gee.adapter_for(con, big, "baseline") is None
 
 
 # --- the bridge ------------------------------------------------------------

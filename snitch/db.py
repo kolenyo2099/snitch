@@ -484,15 +484,36 @@ def reap(con) -> int:
         " status='leased' AND lease_expires_at<? AND attempts>=max_attempts RETURNING *",
         (now(), "The worker stopped without finishing this job on every attempt; it may "
                 "have run out of memory.", now())).fetchall()
+    from .worker import doing
     for job in dead:
-        payload = json.loads(job["payload_json"])
-        condition(con, "RUN_FAILED", "error",
-                  f"A {job['kind']} job was abandoned: the worker stopped {job['attempts']}"
-                  " times while running it, which usually means it ran out of memory. Try "
-                  "a smaller area.", project_id=job["project_id"],
-                  key=work_key(job["kind"], payload),
-                  detail={"job_id": job["id"], "kind": job["kind"]})
+        what = doing(job["kind"], json.loads(job["payload_json"]))
+        gave_up(con, job, f"{what} failed: the worker stopped {job['attempts']} times while it "
+                          "was at it, which usually means that the computer ran out of memory. "
+                          "Try a smaller area.")
     return len(dead)
+
+
+#: Work that somebody asked for once. Watching goes on without it.
+ASKED_ONCE = ("backtest", "reanalyse", "photographs")
+
+
+def gave_up(con, job, message: str, detail: dict | None = None) -> None:
+    """Report a job that has failed for good. That keeps a site from being watched, unless
+    nobody watches by it, or a newer image has been scored by the same method since."""
+    payload = json.loads(job["payload_json"])
+    key, severity = work_key(job["kind"], payload), "error"
+    if job["kind"] in ASKED_ONCE:
+        severity = "warning"
+        # Whoever asks again and gets the same answer should hear it, even if the first one
+        # has been dismissed.
+        resolve(con, job["project_id"], "RUN_FAILED", key=key)
+    elif job["kind"] == "run" and con.execute(
+            "SELECT 1 FROM run WHERE methodology_id=? AND status='ok' AND kind!='backtest'"
+            " AND sensed_at>?", (payload.get("methodology_id"), payload.get("item", {}).get(
+                "properties", {}).get("datetime", "9999"))).fetchone():
+        severity = "warning"
+    condition(con, "RUN_FAILED", severity, message, project_id=job["project_id"], key=key,
+              detail={"job_id": job["id"], **(detail or {})})
 
 
 def work_key(kind: str, payload: dict) -> str:
@@ -569,18 +590,21 @@ def condition(con, code: str, severity: str, message: str, project_id: int | Non
 
     One open row per project, code and ``key``, refreshed in place, so a monitor that has
     been blind for a month reads "blind since 3 June" rather than thirty separate
-    warnings. An acknowledged condition stays acknowledged until it clears; ``resolve``
-    closes it, and only then can it be raised again. An "error" keeps a site from being
-    watched, and is what people get a message about."""
+    warnings. An "error" keeps a site from being watched. People get a message about it, and
+    nobody can wave it away: it is over when it is over (``resolve``). Anything less stays
+    out of sight once somebody has dismissed it, until it has ended and comes back, or
+    becomes an error."""
     detail = _with_remedy(code, detail)
     if key is not None:
         detail["key"] = key
     t = now()
     updated = con.execute(
         "UPDATE diagnostic SET message=?, severity=?, detail_json=?, last_seen_at=?,"
-        " occurrences=occurrences+1 WHERE project_id IS ? AND code=? AND resolved_at IS"
-        " NULL AND json_extract(detail_json, '$.key') IS ?",
-        (message, severity, json.dumps(detail), t, project_id, code, key)).rowcount
+        " occurrences=occurrences+1, acknowledged=acknowledged AND ?!='error'"
+        " WHERE project_id IS ? AND code=? AND resolved_at IS NULL"
+        " AND json_extract(detail_json, '$.key') IS ?",
+        (message, severity, json.dumps(detail), t, severity, project_id, code,
+         key)).rowcount
     if not updated:
         con.execute(
             "INSERT INTO diagnostic(project_id, code, severity, message, detail_json,"
@@ -621,8 +645,9 @@ def drop_orphans(con, project_id: int) -> None:
 
 def diagnostic(con, code: str, severity: str, message: str,
                project_id: int | None = None, detail: dict | None = None):
-    """Report something that happened once, usually to one scene. For a state that
-    persists, use ``condition``."""
+    """Report something that happened once, usually to one scene. Only somebody who
+    dismisses it ends it, so it must not be an "error". For a state that persists, use
+    ``condition``."""
     detail = _with_remedy(code, detail)
     # A scene-scoped fact is recorded once while it stays open: backtests and
     # re-analyses revisit the same scenes constantly, and without this the same

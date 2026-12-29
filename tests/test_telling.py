@@ -496,7 +496,7 @@ def test_a_draft_or_a_note_is_not_worth_a_message(con, channels):  # noqa: F811
 
 
 def test_an_upgrade_does_not_mail_years_of_old_errors(con, channels):  # noqa: F811
-    db.diagnostic(con, "RUN_FAILED", "error", "in 2024")
+    db.condition(con, "RUN_FAILED", "error", "in 2024")
     con.execute("UPDATE diagnostic SET occurred_at='2024-01-01T00:00:00+00:00',"
                 " last_seen_at=NULL")
     assert notify.problems(con) == []

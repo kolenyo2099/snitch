@@ -5,8 +5,8 @@ import { dates, relative } from "../format";
 import type { Problem } from "../types";
 import { ErrorBox, Icon, Spinner } from "./ui";
 
-/** What is wrong and what to do about it. Those that could hide a change stand out, and those
- *  that need nothing done take one quiet line. */
+/** What is wrong and what to do about it. Those that could hide a change stand out and stay
+ *  until they are over. Those that need nothing done take one quiet line. */
 export function Problems({ items, onChange, withSite }: {
   items: Problem[]; onChange: () => void; withSite?: boolean;
 }) {
@@ -27,10 +27,11 @@ export function Problems({ items, onChange, withSite }: {
                 {p.remedy && <p className="remedy"><Commands text={p.remedy} /></p>}
                 {!minor && <p className="small dim">Started {relative(p.since)}</p>}
               </div>
-              <button type="button" className="btn quiet small" disabled={busy === key}
-                      aria-label={`Dismiss: ${p.title}`}
-                      onClick={() => run(key, async () => { await api.dismiss(p.ids); onChange(); })}>
-                {busy === key && <Spinner />}Dismiss</button>
+              {!p.blocking && (
+                <button type="button" className="btn quiet small" disabled={busy === key}
+                        aria-label={`Dismiss: ${p.title}`}
+                        onClick={() => run(key, async () => { await api.dismiss(p.ids); onChange(); })}>
+                  {busy === key && <Spinner />}Dismiss</button>)}
             </li>
           );
         })}

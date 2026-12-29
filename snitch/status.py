@@ -53,8 +53,8 @@ def problems(con, project_id: int | None = None) -> list[dict]:
             g["severity"] = r["severity"]
         g["ids"].append(r["id"])
     for g in groups.values():
-        #: A change could go unnoticed because of it.
-        g["blocking"] = g["severity"] == "error" or g["code"] in notify.BLIND
+        #: A change could go unnoticed because of it, so nobody can dismiss it.
+        g["blocking"] = g["severity"] == "error"
     return sorted(groups.values(), key=lambda g: (not g["blocking"],
                                                   -_WEIGHT.get(g["severity"], 0)))
 
@@ -153,8 +153,9 @@ def _state(p, asked: list[dict], wrong: list[dict], busy: dict | None,
             return say("learning", "Looking back", "Trying the method on past images. "
                                                    "Watching has not started yet.")
         return say("setup", "Not started", "Nothing is being checked until you start it.")
-    if stopped:
-        return say("attention", "Not being watched", stopped["message"])
+    if stopped or not asked:
+        return say("attention", "Not being watched",
+                   stopped["message"] if stopped else "No method is switched on.")
     failed = [m for m in asked if m["state"] == "failed"]
     if failed:
         names = " and ".join(m["name"] for m in failed)
@@ -162,7 +163,7 @@ def _state(p, asked: list[dict], wrong: list[dict], busy: dict | None,
                    else f"{names} is not working", failed[0]["error"])
     first = next((g for g in wrong if g["blocking"]), None)
     if first:
-        return say("blind" if first["code"] in notify.BLIND else "attention",
+        return say("blind" if first["code"] == "ACQUISITION_OVERDUE" else "attention",
                    first["title"], first["message"])
     if learning and len(learning) == len(asked):
         return say("learning", "Learning what is normal here",

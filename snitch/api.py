@@ -698,11 +698,8 @@ class MethodPatchIn(BaseModel):
 def patch_methodology(uuid: str, methodology_id: int, body: MethodPatchIn, c=Depends(con)):
     p = _project(c, uuid)
     m = _methodology(c, p, methodology_id)
-    if body.on is False and not any(
-            x["id"] != m["id"] and x["status"] != db.OFF
-            for x in db.ensure_methodologies(c, p["id"])):
-        raise HTTPException(400, "This is the only method that is on. Pause the site "
-                                 "instead.")
+    if body.on is False:
+        _others_are_on(c, p, m)
     out = _change(c, p, m, body.params, body.source, body.rescore)
     if body.on is not None and body.on != (m["status"] != db.OFF):
         c.execute("UPDATE project_methodology SET status=?, updated_at=? WHERE id=?",
@@ -711,6 +708,14 @@ def patch_methodology(uuid: str, methodology_id: int, body: MethodPatchIn, c=Dep
         if body.on and p["status"] == "active":
             _check_now(c, p["id"], m["id"])
     return {**next(x for x in status.methods(c, p["id"]) if x["id"] == m["id"]), **out}
+
+
+def _others_are_on(c, p, m) -> None:
+    """A site without any method that is on looks like one where nothing happens."""
+    if not any(x["id"] != m["id"] and x["status"] != db.OFF
+               for x in db.ensure_methodologies(c, p["id"])):
+        raise HTTPException(400, "This is the only method that is on. Switch another one on "
+                                 "first, or pause the site.")
 
 
 def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
@@ -778,8 +783,7 @@ def rehearse(uuid: str, methodology_id: int, body: RehearseIn, c=Depends(con)):
 def remove_methodology(uuid: str, methodology_id: int, c=Depends(con)):
     p = _project(c, uuid)
     m = _methodology(c, p, methodology_id)
-    if len(db.ensure_methodologies(c, p["id"])) <= 1:
-        raise HTTPException(400, "A site must keep at least one method.")
+    _others_are_on(c, p, m)
     if c.execute("SELECT 1 FROM run WHERE methodology_id=? LIMIT 1", (m["id"],)).fetchone():
         raise HTTPException(409, "This method has results on record, which would be lost. "
                                  "Switch it off instead.")
@@ -827,7 +831,6 @@ def start_backtest(uuid: str, years: int = 3, methodology: int | None = None,
         warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back {years} "
                    f"years over it will take about {ground * years / 900:.0f} hours. New images "
                    "go first in the meantime.")
-        db.condition(c, "SLOW_BACKTEST", "info", warning, project_id=p["id"])
     waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
                         " status IN ('queued','leased') AND"
                         " json_extract(payload_json,'$.methodology_id')=?",
@@ -1000,10 +1003,12 @@ class AcknowledgeIn(BaseModel):
 
 @app.post(f"{V1}/diagnostics/acknowledge")
 def acknowledge_many(body: AcknowledgeIn, c=Depends(con)):
-    """Stop showing these. One that is still true comes back if it clears and returns."""
+    """Stop showing these. One that is still true comes back if it clears and returns. What
+    keeps a site from being watched is left as it is: that ends when it is over."""
     if not body.ids and not body.code:
         raise HTTPException(400, "Say which: `ids`, or a `code`.")
-    sql, args = "UPDATE diagnostic SET acknowledged=1 WHERE acknowledged=0", []
+    sql, args = ("UPDATE diagnostic SET acknowledged=1 WHERE acknowledged=0"
+                 " AND severity!='error'"), []
     if body.ids:
         sql += f" AND id IN ({','.join('?' * len(body.ids))})"
         args += body.ids
@@ -1016,9 +1021,13 @@ def acknowledge_many(body: AcknowledgeIn, c=Depends(con)):
 
 @app.post(f"{V1}/diagnostics/{{diag_id}}/acknowledge")
 def acknowledge(diag_id: int, c=Depends(con)):
-    if not c.execute("UPDATE diagnostic SET acknowledged=1 WHERE id=?",
-                     (diag_id,)).rowcount:
+    d = c.execute("SELECT severity FROM diagnostic WHERE id=?", (diag_id,)).fetchone()
+    if not d:
         raise HTTPException(404, "There is no such problem.")
+    if d["severity"] == "error":
+        raise HTTPException(409, "Because of this a change could go unnoticed. It disappears "
+                                 "by itself when it is over.")
+    c.execute("UPDATE diagnostic SET acknowledged=1 WHERE id=?", (diag_id,))
     return {"ok": True}
 
 

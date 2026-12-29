@@ -124,7 +124,8 @@ list of sources; the next one is asked when the first does not answer. Every ima
 served it. If learning used another source than the image at hand, the result carries a caveat.
 
 A server that is busy, or a connection that breaks, is no reason to lose an image (`snitch/fetch.py`).
-A catalogue request gets four attempts, a file two, the job three, and the image three nights.
+A catalogue request gets four attempts, a file two, and the job three. An image that fails all the
+same is tried again at the next checks, less and less often, for as long as they reach back to it.
 GDAL by itself keeps what it got for the life of the process, half a file or "not found"
 included, so that no second attempt would ever ask again; `CPL_VSIL_CURL_NON_CACHED` stops that.
 
@@ -206,7 +207,7 @@ Which result counts, when an image was scored more than once, is decided in one 
 |---|---|---|
 | 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90). Images are published days late | No image lately, or source not reachable |
 | 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered | Turned away with a reason |
-| 3 | **Load** the needed bands on the site's grid | Tried again (§4.1); after three checks the image is given up |
+| 3 | **Load** the needed bands on the site's grid | Tried again, also at the next checks (§4.1) |
 | 4 | **Mask** what could not be seen (§8.1). A picture of the whole site is kept either way | |
 | 5 | **Gate**: is enough of the site visible? | "Could not see". A normal result, on record |
 | 6 | **Align** with the baseline, if moving the image really improves the match | A shift, noted |
@@ -384,8 +385,8 @@ does not become a weak alert, it becomes a visible gap. What could be seen is al
 
 A problem is kept as one open record that says since when, not as one warning per cloudy day, and
 is closed when it is no longer true, or when no method that is on is affected by it any more. An
-`error` means that something is not being watched; it is what a message goes out about. Titles and
-remedies are in `explain.DIAGNOSTICS`.
+`error` means that something is not being watched. A message goes out about it, and nobody can dismiss
+it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`.
 
 | Code | |
 |---|---|
@@ -396,13 +397,13 @@ remedies are in `explain.DIAGNOSTICS`.
 | `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |
 | `RADAR_MISSING` | "Construction" has no radar images to check its finds against |
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
-| `RUN_FAILED` | A job failed for good |
+| `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
 | `NOTIFICATION_FAILED` | A channel does not deliver |
 | `WORKER_DOWN`, `WORKER_STUCK`, `SCHEDULER_DOWN`, `DISK_LOW` | Nothing is watched any more (§17) |
 | `SCHEDULE_INVALID` | The schedule cannot be read |
 | `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
-| `QUOTA_LOW`, `QUOTA_EXHAUSTED` | Earth Engine budget |
-| `METHOD_UPDATED`, `SLOW_BACKTEST`, `CLOUD_MASK_SUBSTITUTED`, `MASK_UNAVAILABLE` | Good to know |
+| `QUOTA_LOW`, `QUOTA_EXHAUSTED` | Earth Engine budget. An error if new images have to wait for the next one |
+| `METHOD_UPDATED`, `CLOUD_MASK_SUBSTITUTED`, `MASK_UNAVAILABLE` | Good to know |
 | `MISREGISTRATION`, `SATURATION`, `DETECTOR_ASSUMPTION`, `PROVENANCE_DISCONTINUITY`, `BASELINE_SPANS_CONSTELLATION_EVENT` | A result is less sure |
 
 ### 9.3 Caveats

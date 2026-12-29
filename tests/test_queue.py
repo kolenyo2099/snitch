@@ -146,6 +146,25 @@ def test_a_job_that_works_again_takes_its_complaint_back(con):
     assert attempt() == []
 
 
+def test_what_was_asked_for_again_and_failed_again_is_said_again(con):
+    """A look back that failed is no problem of the watch, so it can be dismissed. But that
+    must not swallow the answer to the next attempt."""
+    @worker.handler("backtest")
+    def _fails(c, job, payload):
+        raise RuntimeError("the archive is empty")
+    try:
+        for _ in range(2):
+            db.enqueue(con, "backtest", {"methodology_id": 1})
+            con.execute("UPDATE job SET max_attempts=1")
+            assert worker.run_one(con)
+            open_now = con.execute("SELECT severity, acknowledged FROM diagnostic WHERE"
+                                   " resolved_at IS NULL").fetchall()
+            assert [tuple(d) for d in open_now] == [("warning", 0)]
+            con.execute("UPDATE diagnostic SET acknowledged=1")
+    finally:
+        worker._load_handlers()
+
+
 @pytest.mark.parametrize("error, words", [
     (RuntimeError("The archive said no."), "failed: The archive said no."),
     (ValueError("This site is too large."), "failed: This site is too large."),
@@ -221,7 +240,7 @@ def test_scene_diagnostics_dedupe_until_acknowledged(con):
                       project_id=1, detail={"scene": "S1"})
     db.diagnostic(con, "MASK_UNAVAILABLE", "warning", "other scene",
                   project_id=1, detail={"scene": "S2"})
-    db.diagnostic(con, "RUN_FAILED", "error", "no scene key", project_id=1)
+    db.diagnostic(con, "RUN_FAILED", "warning", "no scene key", project_id=1)
     assert con.execute("SELECT COUNT(*) n FROM diagnostic").fetchone()["n"] == 3
     con.execute("UPDATE diagnostic SET acknowledged=1 WHERE code='MASK_UNAVAILABLE'")
     db.diagnostic(con, "MASK_UNAVAILABLE", "warning", "after acknowledge",

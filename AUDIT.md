@@ -12,6 +12,7 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | Installed with Docker, as the README says, Snitch could not open a single satellite image: a system library was missing. On Linux it often did not even start, because Docker creates the data folder for `root` | Both work. CI installs it that way on a fresh machine and reads a real image |
 | Passwords in `.env` never reached the containers, so email and Matrix could not work there | They do, and every channel has a test button |
 | A download that broke off once failed for ever. The library that reads images keeps the half it got and never asks again, so three attempts on three nights sent no request at all | Nothing that failed is kept, and a file is asked for twice |
+| An image that could not be read on three nights was given up, also when the whole archive was down, or the Earth Engine budget of the month used up | It is tried for as long as the checks reach back to it, which is 30 days |
 | An alert that could not be delivered was dropped after 14 hours | It is never given up, and each channel catches up by itself |
 | Two unrelated specks could confirm each other, and one cloudy image reset the count | An event is a place. It is confirmed when the same ground shows it again on the next clear image |
 | Images that were published late, or needed by a second method, were skipped. A site with too few clear images sent the queue in circles | Every check looks 30 days back, per method, and says what is missing |
@@ -19,6 +20,7 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | Direct access to Copernicus could never work: it asked an undocumented address for keys that have to be made by hand | It takes those keys, keeps to four connections, and "Check" opens a real image |
 | A frozen January opened a "flood" of 2,000 hectares, behind which the real one in March was no news | Weather that changes the whole site is taken out first |
 | A site that saw nothing but cloud, a dead worker, a full disk: the site still read "active" | Each site says whether it is being watched, and why not. Trouble that lasts an hour is a message, and so is, once a week, that all is well |
+| One click on "Dismiss" hid that a site was not being watched, and a site without any method left passed for a watched one | What could hide a change stays until it is over, and at least one method stays on |
 
 ## Alarms about nothing
 

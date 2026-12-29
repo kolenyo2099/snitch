@@ -37,8 +37,6 @@ MOST_PICTURED = 4
 PROBLEM_AFTER = timedelta(hours=1)
 #: The same kind of problem at the same site is not repeated within this time.
 PROBLEM_AGAIN = timedelta(days=7)
-#: Not an error, but a change could now go unnoticed.
-BLIND = ("ACQUISITION_OVERDUE",)
 
 #: How many messages about Snitch itself have reached nobody, in a row, and when this process
 #: may try the next. Without it a wrong password would be tried every minute, until the mail
@@ -478,9 +476,8 @@ def problems(con) -> list[str]:
         return []
     now = datetime.now(timezone.utc)
     iso = lambda d: d.isoformat(timespec="seconds")
-    due = ("notified_at IS NULL AND resolved_at IS NULL AND acknowledged=0"
+    due = ("notified_at IS NULL AND resolved_at IS NULL AND severity='error'"
            " AND occurred_at<=:before AND COALESCE(last_seen_at, occurred_at)>=:recent"
-           f" AND (severity='error' OR code IN ({','.join(repr(c) for c in BLIND)}))"
            " AND (project_id IS NULL OR project_id IN"
            "      (SELECT id FROM project WHERE status='active'))")
     args = {"now": iso(now), "before": iso(now - PROBLEM_AFTER),

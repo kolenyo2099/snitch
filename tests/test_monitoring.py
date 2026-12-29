@@ -196,10 +196,10 @@ def test_one_method_in_trouble_does_not_stop_the_other(site, monkeypatch):
     con.execute("DELETE FROM run")
     real = pipeline._poll_one
 
-    def poll_one(con, job, project_id, methodology_id):
+    def poll_one(con, job, project_id, methodology_id, **how):
         if methodology_id == first:
             raise RuntimeError("this method is broken")
-        return real(con, job, project_id, methodology_id)
+        return real(con, job, project_id, methodology_id, **how)
     monkeypatch.setattr(pipeline, "_poll_one", poll_one)
     with pytest.raises(RuntimeError):
         pipeline.poll(con, None, {"project_id": p["id"]})
@@ -401,23 +401,99 @@ def test_images_that_cannot_be_read_are_not_mistaken_for_cloudy_ones(site):
     assert method(con, p)["baseline_artifact_id"]
 
 
-def test_an_image_that_cannot_be_read_is_given_up_after_three_nights(site):
+def next_night(con, p, **asked):
+    """The check that comes by itself, a day later, with all the attempts it is allowed.
+    Returns how many images failed for good."""
+    before = len(runs(con, status="failed"))
+    for r in runs(con, status="failed"):
+        con.execute("UPDATE run SET finished_at=? WHERE id=?", ((datetime.fromisoformat(
+            r["finished_at"]) - timedelta(days=1)).isoformat(), r["id"]))
+    db.enqueue(con, "poll", {"project_id": p["id"], **(asked or {"scheduled": True})}, p["id"])
+    for _ in range(100):
+        con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
+        if not worker.run_one(con):
+            return len(runs(con, status="failed")) - before
+    raise AssertionError("the queue never emptied")
+
+
+def without(con, which: int) -> str:
+    """Forget one result, counted like a list. Returns its day."""
+    r = runs(con)[which]
+    con.execute("DELETE FROM run WHERE id=?", (r["id"],))
+    return r["sensed_at"][:10]
+
+
+def test_an_image_that_cannot_be_read_is_tried_less_and_less_often(site):
     con, sky, _ = site
     p = _project(con)
     night(con, p)
-    bad = runs(con)[-1]["sensed_at"][:10]
-    con.execute("DELETE FROM run WHERE sensed_at LIKE ?", (bad + "%",))
+    bad = without(con, -1)
     sky.broken = lambda day: day == bad
-    for _ in range(5):
-        db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
-        for _ in range(12):
-            con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
-            if not worker.run_one(con):
-                break
+    tried = [night for night in range(28) if next_night(con, p)]
+    assert tried[:3] == [0, 1, 2] and len(tried) < 10, "it may be broken for good"
+    assert tried[-1] > 14, "but nobody knows that"
     failed = runs(con, status="failed")
-    assert len(failed) == 3, "one row per night, not one per retry, and then it stops"
+    assert len(failed) == len(tried), "one row for a night, not one for every attempt"
     assert "cannot be read" in json.loads(failed[0]["error_json"])["error"]
-    assert f"Scoring the image of {bad} failed" in problems(con)["RUN_FAILED"]["message"]
+    said = problems(con)["RUN_FAILED"]
+    assert f"Scoring the image of {bad} failed" in said["message"]
+    assert next_night(con, p, by_hand=True) == 1, "whoever asks for a check gets one"
+
+
+def test_an_archive_that_is_down_for_ten_days_costs_no_image(site):
+    """Three nights without an answer were once the end of every image from that time."""
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    without(con, -1), without(con, -1)
+    sky.broken = lambda day: True
+    for _ in range(10):
+        next_night(con, p)
+    assert problems(con)["RUN_FAILED"]["severity"] == "error", "nothing new can be seen"
+    sky.broken = lambda day: False
+    for _ in range(7):
+        next_night(con, p)
+    assert len(runs(con, status="ok")) == 3 and "RUN_FAILED" not in problems(con)
+
+
+def test_one_bad_image_among_good_ones_is_no_reason_for_alarm(site):
+    """The site has been seen since. A message that it is not being watched would be
+    untrue."""
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    bad = without(con, -2)
+    sky.broken = lambda day: day == bad
+    next_night(con, p)
+    assert problems(con)["RUN_FAILED"]["severity"] == "warning"
+    newest = without(con, -1)
+    sky.broken = lambda day: day in (bad, newest)
+    next_night(con, p)
+    assert problems(con)["RUN_FAILED"]["severity"] == "error"
+
+
+def test_an_image_waits_for_the_budget_and_is_not_broken(site, monkeypatch):
+    """Earth Engine is paid by the month. Were these counted as failed images, whatever
+    came in after the money had run out would be left aside for longer and longer."""
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    without(con, -1)
+    real, out_of_money = pipeline._score, [True]
+
+    def costs(con, p, m, recipe, *args):
+        pipeline._within_budget(con, p, recipe, 1000.0 if out_of_money else 0.001)
+        return real(con, p, m, recipe, *args)
+    monkeypatch.setattr(pipeline, "_score", costs)
+    for _ in range(5):
+        next_night(con, p)
+    assert not runs(con, status="failed")
+    said = problems(con)
+    assert said["QUOTA_EXHAUSTED"]["severity"] == "error" and "RUN_FAILED" not in said
+    assert "budget of 100 EECU-hours" in said["QUOTA_EXHAUSTED"]["message"]
+    out_of_money.clear()
+    next_night(con, p)
+    assert len(runs(con, status="ok")) == 3 and "QUOTA_EXHAUSTED" not in problems(con)
 
 
 def test_a_dead_catalogue_is_replaced_and_said_so(site, monkeypatch):

@@ -22,7 +22,7 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (adapters, alerting, artifacts, auth, config, db, fetch, gee, geo, masks, notify,
+from . import (adapters, alerting, artifacts, auth, config, db, fetch, geo, masks, notify,
                photographs, recipes, scheduler, status, watchdog)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -177,13 +177,14 @@ def _cron(text: Any) -> str:
 def _sources(chosen: Any, sensors: set[str]) -> list[str]:
     """The sources to ask, in order. A list somebody chose has to serve every sensor."""
     if not chosen:
-        return [name for s in ("S2", "S1") if s in sensors for name in adapters.SOURCES[s]]
+        return list(dict.fromkeys(name for s in ("S2", "S1") if s in sensors
+                                  for name in adapters.SOURCES[s]))
     if not isinstance(chosen, list):
         raise ValueError("adapter_preference must be a list of source names")
     unknown = [n for n in chosen if n not in adapters.ENDPOINTS]
     if unknown:
         raise ValueError(f"unknown adapter {unknown[0]}")
-    served = {adapters.sensor_of(n) for n in chosen}
+    served = {s for s, names in adapters.SOURCES.items() if set(names) & set(chosen)}
     if sensors - served:
         raise ValueError(f"The chosen sources {', '.join(chosen)} have no "
                          f"{' or '.join(sorted(sensors - served))} images, which these "
@@ -369,8 +370,9 @@ def aoi_supply(body: AoiIn):
 def _optical_supply(aoi: dict) -> dict:
     end = datetime.now(timezone.utc)
     source = adapters.first_healthy(adapters.SOURCES["S2"], "S2")
-    looks = adapters.acquisitions(
-        source.search(aoi, end - timedelta(days=365), end, max_cloud=100), aoi)
+    looks = adapters.acquisitions(source.search(
+        aoi, end - timedelta(days=365), end, collection=adapters.COLLECTIONS["S2"],
+        max_cloud=100), aoi)
     # The cloud figure is for a tile of 110 km, so this is an estimate for the site.
     clear = [s for s in looks if (s.cloud_cover or 0) < 50]
     return {"source": source.name, "images_per_year": len(looks),
@@ -383,8 +385,7 @@ def _radar_supply(aoi: dict) -> dict:
     end = datetime.now(timezone.utc)
     passes = defaultdict(list)
     for s in adapters.get_adapter("planetary").search(
-            aoi, end - timedelta(days=90), end, collection=adapters.RTC_COLLECTION,
-            max_cloud=100):
+            aoi, end - timedelta(days=90), end, collection=adapters.COLLECTIONS["S1"]):
         if s.relative_orbit is not None:
             passes[s.relative_orbit, s.pass_direction].append(s)
     orbits = []
@@ -496,7 +497,6 @@ def _add_method(c, project_id: int, recipe: dict, params: dict) -> int:
 def get_project(uuid: str, c=Depends(con)):
     p = _project(c, uuid)
     d = _row(p)
-    d["gee_enabled"] = bool(d.pop("params", {}).get("gee_enabled"))
     ms = [_row(m) for m in db.ensure_methodologies(c, p["id"])]
     d["methodologies"] = ms
     # What describes one method describes the first, for clients that know only one.
@@ -561,21 +561,6 @@ def _forget_radar(c, p) -> None:
     db.resolve(c, p["id"], "ORBIT_MISMATCH")
     if p["status"] == "active":
         scheduler.check_now(c, p["id"])
-
-
-@app.post(f"{V1}/projects/{{uuid}}/gee")
-def set_gee(uuid: str, body: dict, c=Depends(con)):
-    """Whether Earth Engine may do the heavy work for this site. Off by default; every run
-    records which machine did it."""
-    p = _project(c, uuid)
-    if body.get("enabled") and not gee.configured():
-        raise HTTPException(400, "Earth Engine is not set up: it needs to be switched on "
-                                 "under Settings, with a service account and a Cloud "
-                                 "project.")
-    params = {**json.loads(p["params_json"]), "gee_enabled": bool(body.get("enabled"))}
-    c.execute("UPDATE project SET params_json=?, updated_at=? WHERE id=?",
-              (json.dumps(params), db.now(), p["id"]))
-    return {"gee_enabled": params["gee_enabled"], "quota": gee.quota(c)}
 
 
 # --- watching ----------------------------------------------------------------
@@ -1067,16 +1052,15 @@ def get_config():
     keys = {}
     for name, s in config.SETTINGS.items():
         value, env = config.get(name), config.overridden(name)
-        hidden = s.secret or s.env_only
         keys[name] = {
             # A credential is never returned, only whether there is one.
-            "value": None if hidden else value,
-            "set": value not in (None, "") if hidden else None,
-            "default": None if hidden else s.default, "type": s.type, "label": s.label,
+            "value": None if s.secret else value,
+            "set": value not in (None, "") if s.secret else None,
+            "default": None if s.secret else s.default, "type": s.type, "label": s.label,
             "help": s.help, "secret": s.secret,
             "choices": list(s.choices), "minimum": s.minimum, "maximum": s.maximum,
             "env": env,
-            "readOnly": s.env_only or s.by_hand or env is not None}
+            "readOnly": s.by_hand or env is not None}
     return {"path": config.saved_path(), "keys": keys}
 
 
@@ -1154,7 +1138,6 @@ def health(c=Depends(con), check_adapters: bool = False):
                       if config.get(f"adapters.{n}.enabled", True)]
                      if check_adapters else None),
         "credentials": config.credential_status(),
-        "gee": {"configured": gee.configured(), **gee.quota(c)},
         "storage": {**artifacts.usage(c),
                     "gc_enabled": bool(config.get("storage.gc_enabled", False))},
         "projects": c.execute("SELECT COUNT(*) n FROM project WHERE status='active'"

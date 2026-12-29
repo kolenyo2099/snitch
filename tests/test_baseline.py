@@ -120,7 +120,7 @@ def test_a_baseline_is_stored_with_the_look_of_the_site(con):
               "sky": {"coef": {"blue": np.stack([plane + 3, plane + 4, plane + 5])},
                       "sigma": {"blue": plane + 6}}}
     kept = bl.save(con, fitted, "EPSG:32631", from_origin(500000, 0, 10, 10), [1, 2],
-                   ("2021-01-01", "2022-12-31"), "harmonic_residual", "1.0", adapter="cdse")
+                   ("2021-01-01", "2022-12-31"), "harmonic_residual", "1.0", adapter="earthsearch")
     back = bl.load(con, kept)
     assert back["meta"]["detector_version"] == "1.0" and back["n_obs"] == 31
     np.testing.assert_array_equal(back["coef"]["NDVI"], fitted["coef"]["NDVI"])
@@ -129,7 +129,7 @@ def test_a_baseline_is_stored_with_the_look_of_the_site(con):
     np.testing.assert_array_equal(back["sky"]["sigma"]["blue"], fitted["sky"]["sigma"]["blue"])
     # The same numbers learned by a newer version are another baseline, and say so.
     newer = bl.save(con, fitted, "EPSG:32631", from_origin(500000, 0, 10, 10), [1, 2],
-                    ("2021-01-01", "2022-12-31"), "harmonic_residual", "2.0", adapter="cdse")
+                    ("2021-01-01", "2022-12-31"), "harmonic_residual", "2.0", adapter="earthsearch")
     assert newer != kept
     assert bl.load(con, newer)["meta"]["detector_version"] == "2.0"
     del fitted["sky"]                           # and one learned before that existed

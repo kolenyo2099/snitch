@@ -11,15 +11,13 @@ detector: seasonal_distance
 resolution_m: 10
 bands: [B02, B03, B04, B08, B11, B12, SCL]
 indices: [NDVI, NBR]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
+mask_chain: [scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: seasonal_curve
   min_years: 2            # after one year, an ordinary dry month looked like a change
   min_observations: 12
 defaults:
-  cloudscore_threshold: 0.60
-  s2cloudless_threshold: 0.40
   threshold: 3.0
   min_mapping_unit_m2: 2500
   consecutive_confirmations: 2
@@ -28,8 +26,6 @@ upgrade:
   note: "Every image is now compared with what this ground looks like at that time of year. Comparing two dates, as before, marked most of the site as changed on every image."
   reset: [threshold, min_mapping_unit_m2, consecutive_confirmations, exit_ratio]
 default_provenance:
-  cloudscore_threshold: literature
-  s2cloudless_threshold: literature
   threshold: heuristic
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic

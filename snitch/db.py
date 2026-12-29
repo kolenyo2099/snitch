@@ -137,13 +137,7 @@ CREATE TABLE IF NOT EXISTS notification (
 CREATE TABLE IF NOT EXISTS heartbeat (
   name TEXT PRIMARY KEY, at TEXT NOT NULL, detail TEXT);
 
-CREATE TABLE IF NOT EXISTS gee_usage (
-  id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES project(id),
-  kind TEXT NOT NULL, eecu REAL NOT NULL, detail_json TEXT,
-  occurred_at TEXT NOT NULL);
-
 CREATE INDEX IF NOT EXISTS ix_meth ON project_methodology(project_id);
-CREATE INDEX IF NOT EXISTS ix_gee ON gee_usage(occurred_at);
 CREATE INDEX IF NOT EXISTS ix_obs ON observation(project_id, sensed_at);
 CREATE INDEX IF NOT EXISTS ix_run ON run(project_id, started_at);
 CREATE INDEX IF NOT EXISTS ix_alert ON alert(project_id, sensed_at);
@@ -360,14 +354,35 @@ def _migrate(con) -> None:
         con.execute("INSERT OR IGNORE INTO sighting(incident_id, run_id, state, area_m2,"
                     " score) SELECT incident_id, run_id, 'seen', changed_area_m2, score"
                     " FROM alert WHERE incident_id IS NOT NULL")
-    # A problem that this version has no name for would never end.
+    # A problem that this version has no name for would never end, nor one with a mask that no
+    # method uses any more.
+    from . import masks
     from .explain import DIAGNOSTICS
-    con.execute("UPDATE diagnostic SET resolved_at=? WHERE resolved_at IS NULL AND code NOT IN"
-                f" ({','.join('?' * len(DIAGNOSTICS))})", (now(), *DIAGNOSTICS))
+    con.execute("UPDATE diagnostic SET resolved_at=:now WHERE resolved_at IS NULL AND"
+                " (code NOT IN (SELECT value FROM json_each(:codes)) OR code='MASK_UNAVAILABLE'"
+                " AND json_extract(detail_json,'$.key') NOT IN"
+                " (SELECT value FROM json_each(:masks)))",
+                {"now": now(), "codes": json.dumps(list(DIAGNOSTICS)),
+                 "masks": json.dumps(masks.KNOWN)})
     from . import recipes
-    for p in con.execute("SELECT id FROM project").fetchall():
-        ensure_methodologies(con, p["id"])
+    for p in con.execute("SELECT * FROM project").fetchall():
+        _only_open_sources(con, p, ensure_methodologies(con, p["id"]))
     recipes.upgrade(con)
+
+
+def _only_open_sources(con, project, methods) -> None:
+    """Sources that wanted an account are not asked any more. What takes their place is asked
+    after those that somebody chose."""
+    from . import adapters, recipes
+    chosen = json.loads(project["adapter_preference"])
+    if not set(chosen) & set(adapters.RETIRED):
+        return
+    sensors = {recipes.REGISTRY[m["recipe_id"]]["sensor"] for m in methods
+               if m["recipe_id"] in recipes.REGISTRY}
+    now_asked = [n for s in ("S2", "S1") if s in sensors for n in adapters.SOURCES[s]]
+    con.execute("UPDATE project SET adapter_preference=? WHERE id=?", (json.dumps(list(
+        dict.fromkeys([n for n in chosen if n not in adapters.RETIRED] + now_asked))),
+        project["id"]))
 
 
 #: Status of a methodology that was switched off: it keeps its history and looks at nothing

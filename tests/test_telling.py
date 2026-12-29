@@ -722,7 +722,7 @@ def test_the_regular_message_can_be_turned_off(client, records, channels, monkey
 
 def test_a_draft_or_a_note_is_not_worth_a_message(con, channels):
     site = Site(con)
-    db.condition(con, "CLOUD_MASK_SUBSTITUTED", "info", "a note", site.project)
+    db.condition(con, "AREA_EXCLUDED", "info", "a note", site.project)
     db.condition(con, "LOW_VALID_FRACTION", "warning", "one cloudy day", site.project)
     con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
     assert notify.problems(con) == []

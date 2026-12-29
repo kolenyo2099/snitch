@@ -136,8 +136,8 @@ def _photograph(con, project, alert) -> dict:
     def clear(start: datetime, end: datetime, newest_first: bool):
         if start >= end:
             return None
-        looks = [s for s in adapters.acquisitions(source.search(window, start, end), window)
-                 if start < s.at < end]
+        found = source.search(window, start, end, collection=adapters.COLLECTIONS["S2"])
+        looks = [s for s in adapters.acquisitions(found, window) if start < s.at < end]
         return _first_clear(source, project, window, ground,
                             looks[::-1] if newest_first else looks)
 

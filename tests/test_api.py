@@ -8,9 +8,13 @@ from conftest import AOI
 
 
 def test_health_reports_credential_presence_never_values(client, monkeypatch):
-    monkeypatch.setenv("CDSE_S3_SECRET_KEY", "hunter2")
+    from snitch import config
+    monkeypatch.setenv("SMTP_PASSWORD", "hunter2")
+    monkeypatch.setenv("SNITCH_NOTIFICATIONS__EMAIL__ENABLED", "true")
+    config.config.cache_clear()
     r = client.get("/api/v1/health").json()
     assert r["ok"] and "queue" in r and "storage" in r
+    assert r["credentials"] == {"email": {"SMTP_PASSWORD": True}}
     assert "hunter2" not in json.dumps(r)
 
 
@@ -123,20 +127,6 @@ def test_an_acknowledged_or_cleared_problem_is_no_longer_shown(client):
     con.close()
     assert _wrong(client) == []
     assert client.post("/api/v1/diagnostics/999/acknowledge").status_code == 404
-
-
-def test_gee_toggle_refuses_without_configuration_and_health_reports_quota(client):
-    r = client.get("/api/v1/health").json()
-    assert r["gee"]["configured"] is False
-    assert r["gee"]["monthly_used"] == 0 and r["gee"]["monthly_budget"] > 0
-
-    p = client.post("/api/v1/projects", json={
-        "name": "Site GEE", "aoi_geojson": AOI,
-        "recipe_id": "vegetation_loss_optical"}).json()
-    on = client.post(f"/api/v1/projects/{p['uuid']}/gee", json={"enabled": True})
-    assert on.status_code == 400          # no service account: stay on the local path
-    off = client.post(f"/api/v1/projects/{p['uuid']}/gee", json={"enabled": False})
-    assert off.json()["gee_enabled"] is False
 
 
 # --- UX audit regressions --------------------------------------------------------
@@ -407,5 +397,3 @@ def test_password_gate_loopback_trust_and_session_cookie(client, monkeypatch):
         monkeypatch.delenv("SNITCH_UI__PASSWORD")
         monkeypatch.delenv("SNITCH_UI__TRUST_LOCAL")
         cfg.config.cache_clear()
-
-

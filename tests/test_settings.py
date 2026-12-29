@@ -119,11 +119,27 @@ def test_values_that_would_break_something_are_refused(client, path):
               scheduler__poll_jitter_minutes=1.5, notifications__email__enabled="yes",
               notifications__webhook__url="http://example.org/x",
               notifications__slack__webhook_url="ftp://example.org",
-              storage__data_dir="", adapters__gee__service_account_json="{}")
+              storage__data_dir="", adapters__timeout_s=0)
     assert out["applied"] == [] and len(out["rejected"]) == 8
     assert "low, medium, high" in out["rejected"]["alerts.notify_min_severity"]
     assert "cooldown_days: 30" in path.read_text()
     assert put(client, notifications__webhook__url="http://localhost:9000/x")["rejected"] == {}
+
+
+def test_settings_of_services_that_are_no_longer_used_are_passed_over(
+        client, path, saved, monkeypatch):
+    """Files and variables of an earlier version still name Copernicus and Earth Engine."""
+    old = "adapters:\n  cdse: {enabled: true}\n  gee: {enabled: true, monthly_eecu_budget: 5}\n"
+    path.write_text(old)
+    saved.write_text(old)
+    for name, value in (("ADAPTERS__GEE__ENABLED", "true"), ("ADAPTERS__GEE__PROJECT_ID", "1:x"),
+                        ("ADAPTERS__CDSE__ENABLED", "yes")):
+        monkeypatch.setenv(f"SNITCH_{name}", value)
+    config.config.cache_clear()
+    keys = client.get(f"{V1}/config").json()["keys"]
+    assert not [k for k in keys if "gee" in k or "cdse" in k]
+    assert put(client, alerts__cooldown_days=20)["applied"] == ["alerts.cooldown_days"]
+    assert client.get(f"{V1}/health").json()["ok"]
 
 
 def test_a_password_from_the_environment_never_reaches_a_file(client, path, saved, monkeypatch):
@@ -318,5 +334,5 @@ def test_a_number_nobody_can_mean_is_refused(client, path):
     assert out["rejected"] == {"alerts.cooldown_days": "must be at most 3,650"}
     assert out["applied"] == ["alerts.sign_of_life_days"]
     for name, s in config.SETTINGS.items():
-        if s.type in ("int", "float") and not s.by_hand and not s.env_only:
+        if s.type in ("int", "float") and not s.by_hand:
             assert s.minimum is not None and s.minimum <= s.default <= s.maximum, name

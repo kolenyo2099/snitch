@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import traceback
+from bisect import bisect
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -18,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
-               fetch, gee, explain, geo, landcover, masks, notify, photographs, pwtt, scheduler,
+               explain, fetch, geo, landcover, masks, notify, photographs, pwtt, scheduler,
                seasons, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
@@ -79,33 +80,25 @@ def _of_sensor(sensor: str) -> str:
 
 # --- sources ---------------------------------------------------------------
 
-def _adapter(con, project, purpose: str = "forward", sensor: str | None = None,
-             avoid: tuple = ()):
-    # Earth Engine is optional, off unless opted in, and only wired up for Sentinel-2.
-    a = (gee.adapter_for(con, project, purpose)
-         if sensor != "S1" and "gee" not in avoid else None)
-    if a is not None:
-        return a
-    prefs = [n for n in json.loads(project["adapter_preference"]) if n not in avoid]
-    if not prefs:
-        raise RuntimeError("no other source to ask")
-    return adapters.first_healthy(prefs, sensor=sensor)
+def _on_record(project, item: dict, source: str, scene_id: str | None = None,
+               sensed_at: str | None = None):
+    """(adapter, scene) to read an image once more that was found earlier."""
+    scene = adapters.scene_ref(item, source, scene_id, sensed_at)
+    if source in adapters.RETIRED:
+        return adapters.elsewhere(scene, json.loads(project["aoi_geojson"]))
+    return adapters.get_adapter(source), scene
 
 
-def _adapter_named(con, project, name: str):
-    return (gee.GeeAdapter(con, project["id"]) if name == "gee"
-            else adapters.get_adapter(name))
-
-
-def _search(con, project, recipe, start: datetime, end: datetime,
-            purpose: str = "forward", **filters):
+def _search(con, project, recipe, start: datetime, end: datetime, **filters):
     """Ask the preferred source what it has, and the next one if it cannot answer.
     Returns (adapter, scenes)."""
     aoi, sensor = json.loads(project["aoi_geojson"]), recipe["sensor"]
-    failed: dict[str, str] = {}
-    while True:
+    left, failed, scenes = json.loads(project["adapter_preference"]), {}, None
+    while scenes is None:
         try:
-            adapter = _adapter(con, project, purpose, sensor, avoid=tuple(failed))
+            if not left:
+                raise RuntimeError("no other source to ask")
+            adapter = adapters.first_healthy(left, sensor)
         except Exception as e:  # noqa: BLE001
             why = "; ".join(f"{adapters.title(k)}: {v}" for k, v in failed.items()) or str(e)
             db.condition(con, "SOURCE_UNREACHABLE", "error",
@@ -114,10 +107,11 @@ def _search(con, project, recipe, start: datetime, end: datetime,
                          project_id=project["id"], key=sensor)
             raise worker.Reported(f"no image source answered: {why}") from e
         try:
-            scenes = adapter.search(aoi, start, end, **filters)
-            break
+            scenes = adapter.search(aoi, start, end,
+                                    collection=adapters.COLLECTIONS[sensor], **filters)
         except Exception as e:  # noqa: BLE001
             failed[adapter.name] = fetch.why(e)
+            left = [n for n in left if n != adapter.name][:len(left) - 1]
             log.warning("source failed", extra={"extra": {"adapter": adapter.name,
                                                           "error": str(e)}})
     db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key=sensor)
@@ -126,7 +120,8 @@ def _search(con, project, recipe, start: datetime, end: datetime,
     if failed:
         db.condition(con, "ADAPTER_FALLBACK", "warning",
                      f"{' and '.join(map(adapters.title, failed))} did not answer; "
-                     f"{adapters.title(adapter.name)} is standing in.", project_id=project["id"], key=sensor,
+                     f"{adapters.title(adapter.name)} is standing in.",
+                     project_id=project["id"], key=sensor,
                      detail={"used": adapter.name, "errors": failed})
     else:
         db.resolve(con, project["id"], "ADAPTER_FALLBACK", key=sensor)
@@ -154,13 +149,33 @@ def _orbit_reason(project, recipe, scene, learned: set | None = None) -> str | N
     return None
 
 
-def _looks(project, recipe, adapter, scenes, learned: set | None = None) \
+def _looks(con, project, recipe, scenes, learned: set | None = None) \
         -> list[adapters.SceneRef]:
     """From catalogue entries to looks at the ground: radar images only from where they can
     be compared, one entry per overpass, oldest first."""
-    return adapters.acquisitions(
+    return _by_known_name(con, project, recipe["sensor"], adapters.acquisitions(
         [s for s in scenes if _orbit_reason(project, recipe, s, learned) is None],
-        json.loads(project["aoi_geojson"]), join=adapter.name != "gee")
+        json.loads(project["aoi_geojson"])))
+
+
+def _by_known_name(con, project, sensor: str, looks: list[adapters.SceneRef]) \
+        -> list[adapters.SceneRef]:
+    """An overpass that this site has on record goes by that name and time. Every source has
+    names of its own, and another tile can turn out the better one a day later. Under two names
+    one image would count as two, and one of them would confirm the other."""
+    known = sorted((_dt(r["sensed_at"]), r["sensed_at"], r["scene_id"]) for r in con.execute(
+        f"SELECT sensed_at, scene_id FROM observation WHERE project_id=? AND"
+        f" {_of_sensor(sensor)}", (project["id"],)))
+    times, out = [k[0] for k in known], []
+    for s in looks:
+        i = bisect(times, s.at)
+        near = [k for k in known[max(i - 1, 0):i + 1]
+                if abs(k[0] - s.at) <= adapters.SAME_PASS]
+        if near and all(k[2] != s.scene_id for k in near):
+            _, at, name = min(near, key=lambda k: abs(k[0] - s.at))
+            s = replace(s, scene_id=name, datetime=at)
+        out.append(s)
+    return out
 
 
 def _learned_orbits(con, det, baseline_id: int | None) -> set | None:
@@ -232,13 +247,14 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
     # Every scene, however cloudy the whole tile: the cloud may be elsewhere, and a week
     # of cloud over the site is something to report, not something to filter out.
     adapter, scenes = _search(con, p, recipe, start, end, max_cloud=100)
-    looks = _looks(p, recipe, adapter, scenes, learned)
+    looks = _looks(con, p, recipe, scenes, learned)
     _check_supply(con, p, recipe, scenes, looks, start, learned)
     n = 0
     for s in _admit(con, p, recipe, looks, m["id"], patient):
         db.enqueue(con, "run", {"project_id": p["id"], "methodology_id": m["id"],
-                                "scene_id": s.scene_id, "adapter": adapter.name,
-                                "item": s.item, "kind": "forward"}, p["id"])
+                                "scene_id": s.scene_id, "sensed_at": s.datetime,
+                                "adapter": adapter.name, "item": s.item,
+                                "kind": "forward"}, p["id"])
         n += 1
     _check_visibility(con, p, recipe, m["id"])
     if recipe["sensor"] == "S1" and (n or photographs.wanted(con, p["id"])):
@@ -306,8 +322,8 @@ def _admit(con, project, recipe, scenes, methodology_id: int, patient: bool = Fa
                          " AND status IN ('queued','leased')", (project["id"],)):
         waiting = json.loads(j["payload_json"])
         if waiting.get("methodology_id") == methodology_id:
-            done.append((waiting["scene_id"],
-                         _dt(waiting["item"]["properties"]["datetime"])))
+            done.append((waiting["scene_id"], _dt(
+                waiting.get("sensed_at") or waiting["item"]["properties"]["datetime"])))
     aoi, floor, out = json.loads(project["aoi_geojson"]), _floor(recipe), []
     for s in scenes:
         if patient and _too_soon(failures.get(s.scene_id, [])) or any(
@@ -359,6 +375,11 @@ def _write_observation(con, project, scene, valid_fraction, mask_summary, status
     obs_id = (row or con.execute(
         "SELECT id FROM observation WHERE project_id=? AND scene_id=?",
         (project["id"], scene.scene_id)).fetchone())["id"]
+    con.execute(        # where it is to be found from now on
+        "UPDATE observation SET adapter=?, source_uri=?, stac_item_json=? WHERE id=?"
+        " AND adapter IN (SELECT value FROM json_each(?))",
+        (adapter_name or scene.adapter, scene.source_uri, json.dumps(scene.item), obs_id,
+         json.dumps(list(adapters.RETIRED))))
     if picture:
         con.execute("UPDATE observation SET picture_json=? WHERE id=?",
                     (json.dumps(picture), obs_id))
@@ -457,19 +478,7 @@ def _load(project, recipe, adapter, scene, bands) -> dict:
 
 def _read(project, recipe, adapter, scene) -> Look:
     """Read one scene. Touches no database, so several can run side by side."""
-    bands = list(recipe["bands"])
-    assets = scene.item.get("assets", {})
-    for optional in ("cs", "cloud_probability", "SCL"):
-        if optional in bands:
-            continue
-        try:
-            present = optional in assets or (
-                hasattr(adapter, "_href") and bool(adapter._href(scene, optional)))
-        except KeyError:
-            present = False
-        if present:
-            bands.append(optional)
-    data = _load(project, recipe, adapter, scene, bands)
+    data = _load(project, recipe, adapter, scene, recipe["bands"])
     return Look(scene, adapter.name, data,
                 shown={b: data[b] for b in chips.display_bands(recipe) if b in data})
 
@@ -514,18 +523,17 @@ def _earlier_looks(con, project, recipe, look: Look) -> list[dict]:
             " sensed_at>=? ORDER BY sensed_at DESC LIMIT 3",
             (project["id"], look.scene.datetime,
              _iso(look.scene.at - timedelta(days=60)))).fetchall():
-        scene = adapters.scene_ref(json.loads(r["stac_item_json"]), r["adapter"],
-                                   scene_id=r["scene_id"])
-        key = (project["uuid"], scene.scene_id)
+        key = (project["uuid"], r["scene_id"])
         if key not in _LOOKS:
             bands = [next(b for b in clearsky.BANDS[part] if b in recipe["bands"])
                      for part in ("blue", "red", "swir")]
             try:
-                data = _load(project, recipe, _adapter_named(con, project, r["adapter"]),
-                             scene, bands)
+                adapter, scene = _on_record(project, json.loads(r["stac_item_json"]),
+                                            r["adapter"], r["scene_id"])
+                data = _load(project, recipe, adapter, scene, bands)
             except Exception as e:  # noqa: BLE001
                 log.warning("earlier image could not be read", extra={"extra": {
-                    "scene": scene.scene_id, "error": str(e)}})
+                    "scene": r["scene_id"], "error": str(e)}})
                 continue
             _remember(project, scene, dict(zip(("blue", "red", "swir"),
                                                (data[b] for b in bands))))
@@ -564,8 +572,7 @@ def _ahead(items, read, readers: int = 1):
 
 
 def _readers(adapter) -> int:
-    """Earth Engine keeps its budget in the database, one caller at a time."""
-    return adapter.images_at_once if isinstance(adapter, adapters.StacAdapter) else 1
+    return getattr(adapter, "images_at_once", 1)
 
 
 def _report_masks(con, project, recipe, look: Look) -> None:
@@ -580,14 +587,6 @@ def _report_masks(con, project, recipe, look: Look) -> None:
                          project_id=pid, key=name)
         else:
             db.resolve(con, pid, "MASK_UNAVAILABLE", key=name)
-    substitutes = sorted(look.data.get("_mask_substitutes") or {})
-    if substitutes and look.masked.get("clear_sky") is None:
-        db.condition(con, "CLOUD_MASK_SUBSTITUTED", "info",
-                     f"{look.adapter} does not publish the {' or '.join(substitutes)} "
-                     "cloud layer, so clouds are masked with Sentinel-2's own scene "
-                     "classification.", project_id=pid, key=recipe["sensor"])
-    elif recipe["sensor"] == "S2":
-        db.resolve(con, pid, "CLOUD_MASK_SUBSTITUTED", key=recipe["sensor"])
     key, left = recipe["id"], look.data.get("_scoreable_fraction", 1.0)
     if left >= 0.5:
         db.resolve(con, pid, "AREA_EXCLUDED", key=key)
@@ -828,6 +827,13 @@ def _lacks_sky(recipe, meta: dict) -> bool:
         not any(name.startswith(bl.SKY) for name in meta["bands"])
 
 
+def _from_a_stand_in(project, recipe, meta: dict, look: Look) -> bool:
+    """Learned while another source stood in for the usual one, or from one that is no longer
+    asked. The same photographs differ a little from source to source."""
+    usual = adapters.usable(json.loads(project["adapter_preference"]), recipe["sensor"])
+    return meta.get("adapter") not in (None, look.adapter) and usual[:1] == [look.adapter]
+
+
 def _outdated(det, meta: dict) -> bool:
     """Learned by an earlier version of the method, which described normal in other terms."""
     return (meta.get("detector_id"), meta.get("detector_version")) != \
@@ -951,11 +957,11 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
         for n in range(2)]
     for since, until in windows:
         db.progress(con, job, 0, None, "Looking up which images exist…")
-        used, scenes = _search(con, p, recipe, since, until, "baseline", max_cloud=60)
+        used, scenes = _search(con, p, recipe, since, until, max_cloud=60)
         if adapter is not None and used.name != adapter.name:
             break                       # never one baseline from two sources
         adapter = used
-        looks = [s for s in _looks(p, recipe, adapter, scenes) if _covers(p, recipe, s)]
+        looks = [s for s in _looks(con, p, recipe, scenes) if _covers(p, recipe, s)]
         found, matched = found + len(scenes), matched + len(looks)
         for i, (s, look, error) in enumerate(_ahead(
                 looks, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
@@ -1028,13 +1034,6 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
                           det.spec.version, adapter=adapter.name,
                           settings=_shaping(det, params))
     notes = {"_stretch": stretch}
-    if adapter.name == "gee":
-        notes["_gee_sidecar_artifact_id"] = gee.sidecar(
-            con, p["id"], "baseline",
-            {"script": f"{det.spec.id} v{det.spec.version} baseline fit over "
-                       f"{fitted_on} GEE-served scenes",
-             "asset_ids": [s.item["id"] for s in items], "dates": list(dates),
-             "baseline_artifact_id": artifact_id, "observation_ids": obs_ids})
     if live:
         _report_learned(con, p, recipe, fitted_on, need, dates)
     return {"fitted": True, "observations": fitted_on, "artifact_id": artifact_id,
@@ -1055,8 +1054,8 @@ def _learn_undamaged(con, job, p, recipe, det, params, live: bool) -> dict:
                          key=recipe["id"], detail={"remedy": remedy} if remedy else None)
         return {"fitted": False, "observations": 0, "reason": reason}
     db.progress(con, job, 0, None, "Looking up which images exist…")
-    adapter, scenes = _search(con, p, recipe, since, war, "baseline")
-    looks = [s for s in adapters.acquisitions(scenes, aoi)
+    adapter, scenes = _search(con, p, recipe, since, war)
+    looks = [s for s in _by_known_name(con, p, "S1", adapters.acquisitions(scenes, aoi))
              if since <= s.at < war and _covers(p, recipe, s)]
     per_orbit = Counter(s.relative_orbit for s in looks)
     enough = [s for s in looks if per_orbit[s.relative_orbit] >= fewest]
@@ -1174,13 +1173,13 @@ def _learn_sky(stack, looks: list[Look], last: Look) -> dict:
 
 # --- the radar half of the construction method -------------------------------
 
-def _radar_scenes(project, aoi: dict, start: datetime, end: datetime):
+def _radar_scenes(con, project, start: datetime, end: datetime):
     if not config.get("adapters.planetary.enabled", True):
         raise RuntimeError("the only source of radar images is switched off under Settings")
     adapter = adapters.get_adapter("planetary")
-    scenes = adapter.search(aoi, start, end, collection=adapters.RTC_COLLECTION,
-                            max_cloud=100)
-    return adapter, _looks(project, {"sensor": "S1"}, adapter, scenes)
+    scenes = adapter.search(json.loads(project["aoi_geojson"]), start, end,
+                            collection=adapters.COLLECTIONS["S1"])
+    return adapter, _looks(con, project, {"sensor": "S1"}, scenes)
 
 
 def _radar_on_grid(adapter, scene, project, like: Look) -> tuple[dict, float]:
@@ -1201,8 +1200,7 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
     ids: list[int] = []
     stack, unread = bl.Stack(["VV", "VH"]), None
     try:
-        adapter, scenes = _radar_scenes(project, json.loads(project["aoi_geojson"]),
-                                        start, end)
+        adapter, scenes = _radar_scenes(con, project, start, end)
         for s, got, error in _ahead(
                 scenes, lambda s: _radar_on_grid(adapter, s, project, like),
                 _readers(adapter)):
@@ -1245,13 +1243,13 @@ def _report_radar(con, project, recipe, without: tuple | None) -> None:
                  detail={"remedy": remedy} if remedy else None)
 
 
-def _radar_is_back(project, m, det, base) -> bool:
+def _radar_is_back(con, project, m, det, base) -> bool:
     """Learned while radar images were missing, and by now there are enough of them."""
     if det.spec.id != "builtup_dual" or _knows_radar(base) or _just_learned(m):
         return False
     learned = (_dt(base["meta"][k]) for k in ("fitted_from", "fitted_to"))
     try:
-        scenes = _radar_scenes(project, json.loads(project["aoi_geojson"]), *learned)[1]
+        scenes = _radar_scenes(con, project, *learned)[1]
     except Exception:  # noqa: BLE001 - not yet
         return False
     return len(scenes) >= MIN_RADAR
@@ -1265,8 +1263,8 @@ def _pair_radar(con, project, recipe, look: Look) -> dict | None:
     """Add the radar image nearest in time to ``look``. Returns where it came from."""
     at = look.scene.at
     try:
-        adapter, scenes = _radar_scenes(project, json.loads(project["aoi_geojson"]),
-                                        at - timedelta(days=6), at + timedelta(days=6))
+        adapter, scenes = _radar_scenes(con, project, at - timedelta(days=6),
+                                        at + timedelta(days=6))
         if not scenes:
             return None
         scene = min(scenes, key=lambda s: abs(s.at - at))
@@ -1307,18 +1305,6 @@ class Scored:
     notes: list[str]
     caveats: list[str]
     layers: dict = field(default_factory=dict)
-
-
-def _within_budget(con, project, recipe, estimate: float) -> None:
-    """Earth Engine is paid by the hour. An image that has to wait for the next month is
-    not a broken one, and it is taken up again then."""
-    try:
-        gee.check_budget(con, estimate, project["id"])
-    except gee.QuotaExceeded as e:
-        db.condition(con, "QUOTA_EXHAUSTED", "error", f"{e} New images wait until then.",
-                     project_id=project["id"], key=recipe["id"])
-        raise worker.Reported(str(e)) from e
-    db.resolve(con, project["id"], "QUOTA_EXHAUSTED", key=recipe["id"])
 
 
 def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Scored:
@@ -1486,8 +1472,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     params = payload.get("params") or params
     if p["status"] == "deleted":
         return {"skipped": "deleted"}
-    scene = adapters.scene_ref(payload["item"], payload["adapter"],
-                               scene_id=payload["scene_id"])
+    scene = adapters.scene_ref(payload["item"], payload["adapter"], payload["scene_id"],
+                               payload.get("sensed_at"))
     kind, supersedes = payload.get("kind", "forward"), payload.get("supersedes")
     if kind == "forward" and m["status"] == db.OFF:
         return {"skipped": "switched off"}
@@ -1498,15 +1484,12 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     if det.spec.needs_baseline and baseline_id is None:
         _request_baseline(con, p, m)
         return {"deferred": "baseline"}
-    # Reproducibility-relevant: a GEE-served run is marked as one everywhere.
-    backend = "gee" if payload["adapter"] == "gee" else "local"
     row = {"uuid": db.new_uuid(), "project_id": p["id"], "methodology_id": m["id"],
            "kind": kind, "detector_id": det.spec.id, "detector_version": det.spec.version,
            "params_json": json.dumps(params), "started_at": db.now(),
            "scene_id": scene.scene_id, "sensed_at": scene.datetime,
-           "supersedes_run_id": supersedes, "compute_backend": backend}
+           "supersedes_run_id": supersedes, "compute_backend": "local"}
     try:
-        adapter = _adapter_named(con, p, payload["adapter"])
         base = bl.load(con, baseline_id) if baseline_id else None
         if base and _outdated(det, base["meta"]):
             if kind != "forward":
@@ -1517,7 +1500,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
         # Until it has learned again, what is compared with it goes by what shaped it.
         params = {**params, **(base["meta"].get("settings") or {} if base else {})}
         row["params_json"] = json.dumps(params)
-        look = look or _read(p, recipe, adapter, scene)
+        look = look or _read(p, recipe, *_on_record(
+            p, scene.item, scene.adapter, scene.scene_id, scene.datetime))
         if base and "BUILT" in base["coef"]:
             look.data["_built"] = base["coef"]["BUILT"][0] > 0.5
         recorded = clearsky.planes(look.data)
@@ -1527,7 +1511,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
         if kind == "forward":
             _report_masks(con, p, recipe, look)
             if base and (_lacks_sky(recipe, base["meta"])
-                         or _radar_is_back(p, m, det, base)):
+                         or _from_a_stand_in(p, recipe, base["meta"], look)
+                         or _radar_is_back(con, p, m, det, base)):
                 _request_baseline(con, p, m, before=base["meta"]["fitted_to"],
                                   blocked=False)
         look.picture = _site_picture(con, p, recipe, params, look)
@@ -1746,9 +1731,8 @@ def _before_frame(con, project, recipe, bands, methodology_id: int, base, before
     clear = {r["scene_id"] for r in clear}
     for r in sorted(rows, key=lambda r: r["scene_id"] not in clear)[:3]:
         try:
-            data = _load(project, recipe, _adapter_named(con, project, r["adapter"]),
-                         adapters.scene_ref(json.loads(r["stac_item_json"]), r["adapter"]),
-                         bands)
+            data = _load(project, recipe, *_on_record(
+                project, json.loads(r["stac_item_json"]), r["adapter"]), bands)
             found = next(v.shape for k, v in data.items() if not k.startswith("_"))
             if found != shape:
                 raise ValueError(f"its grid is {found}, not {shape}")
@@ -1885,7 +1869,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
             db.progress(con, job, 1, 1, f"Stopped: {params}")
             return {"fitted": False, "reason": params}
     db.progress(con, job, 0, None, "Looking up which images exist…")
-    adapter, scenes = _search(con, p, recipe, split, end, "backtest")
+    adapter, scenes = _search(con, p, recipe, split, end)
     settled = {}
     for r in con.execute("SELECT scene_id, kind, params_json, summary_json FROM run WHERE"
                          " methodology_id=? AND status IN ('ok','skipped') AND"
@@ -1896,7 +1880,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
             _comparable(r["params_json"]) == _comparable(params)
             and json.loads(r["summary_json"] or "{}").get("baseline_artifact_id",
                                                           baseline_id) == baseline_id)
-    todo = [s for s in _looks(p, recipe, adapter, scenes,
+    todo = [s for s in _looks(con, p, recipe, scenes,
                               _learned_orbits(con, det, baseline_id))
             if _covers(p, recipe, s) and not settled.get(s.scene_id)]
     counts, last_error, recent = Counter(), None, []
@@ -1909,7 +1893,8 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
                 raise error
             out = run_scene(con, None, {
                 "project_id": p["id"], "methodology_id": m["id"], "scene_id": s.scene_id,
-                "adapter": adapter.name, "item": s.item, "kind": "backtest",
+                "sensed_at": s.datetime, "adapter": adapter.name, "item": s.item,
+                "kind": "backtest",
                 "params": params, "baseline_artifact_id": baseline_id},
                 look=look, recent=recent)
             counts["hidden" if out.get("gated") else "scored"] += 1
@@ -1972,8 +1957,9 @@ def reanalyse(con, job, payload):
         try:
             run_scene(con, None, {
                 "project_id": p["id"], "methodology_id": m["id"],
-                "scene_id": r["scene_id"], "adapter": r["adapter"],
-                "item": json.loads(r["stac_item_json"]), "supersedes": r["id"],
+                "scene_id": r["scene_id"], "sensed_at": r["sensed_at"],
+                "adapter": r["adapter"], "item": json.loads(r["stac_item_json"]),
+                "supersedes": r["id"],
                 "kind": "backtest" if r["kind"] == "backtest" else "reanalysis",
                 "params": params, "baseline_artifact_id": learned_from(used, r["kind"])})
             n += 1

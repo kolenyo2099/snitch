@@ -45,12 +45,6 @@ PARAMS: dict[str, Param] = {
     "exit_ratio": Param(
         "Closing level", "An event stays open while its ground still scores above this share "
         "of the threshold. Lower keeps events open longer.", least=0.05, most=1),
-    "cloudscore_threshold": Param(
-        "Cloud Score+ cutoff", "Pixels less clear than this are hidden. Used only when images "
-        "come from Google Earth Engine.", least=0, most=1),
-    "s2cloudless_threshold": Param(
-        "s2cloudless cutoff", "Pixels more likely to be cloud than this are hidden. Used only "
-        "when images come from Google Earth Engine.", least=0, most=1),
     "harmonics": Param(
         "Seasonal detail", "How closely the seasonal curve follows the ground: 1 is a plain "
         "yearly wave, 3 follows two harvests a year.", "integer", least=1, most=3),
@@ -239,16 +233,17 @@ REGISTRY = load()
 def upgrade(con) -> int:
     """Move monitors that were set up with another version of a recipe to this one.
 
-    Settings that somebody chose are kept, except those whose numbers mean something else now
-    (``upgrade: reset`` in the recipe). Scores already on record stay as they are, with the
-    version that produced them. Returns how many monitors moved."""
+    Settings that somebody chose are kept, except those that are gone, and those whose numbers
+    mean something else now (``upgrade: reset`` in the recipe). Scores already on record stay
+    as they are, with the version that produced them. Returns how many monitors moved."""
     from . import db
     moved = 0
     for m in con.execute("SELECT * FROM project_methodology").fetchall():
         recipe = REGISTRY.get(m["recipe_id"])
-        if recipe is None or m["recipe_version"] == recipe["version"]:
+        if recipe is None:
             continue
-        reset = set(recipe.get("upgrade", {}).get("reset", ()))
+        newer = m["recipe_version"] != recipe["version"]
+        reset = set(recipe.get("upgrade", {}).get("reset", ())) if newer else set()
         if "threshold" in reset:
             reset.add("threshold_provenance")
         old = json.loads(m["params_json"])
@@ -256,9 +251,13 @@ def upgrade(con) -> int:
             k: v for k, v in old.items() if k not in reset
             and (k in recipe["defaults"] or k.startswith("_")
                  or k == "threshold_provenance")}}
+        if not newer and params == old:
+            continue
         con.execute("UPDATE project_methodology SET recipe_version=?, params_json=?,"
                     " updated_at=? WHERE id=?",
                     (recipe["version"], json.dumps(params), db.now(), m["id"]))
+        if not newer:
+            continue
         moved += 1
         note = recipe.get("upgrade", {}).get("note")
         if note:

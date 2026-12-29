@@ -22,8 +22,6 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import cdse
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -66,7 +64,6 @@ class Setting:
     maximum: float | None = None
     #: Alert data and sometimes credentials are sent here, so it must be https.
     outbound: bool = False
-    env_only: bool = False
     #: Shown on the page, but changed in config.yaml or by the environment only.
     by_hand: bool = False
 
@@ -151,44 +148,19 @@ SETTINGS: dict[str, Setting] = {
         "Added to each scheduled check, so that installations do not all ask the image "
         "sources in the same minute.", minimum=0, maximum=240),
 
-    "adapters.cdse.enabled": Setting(
-        "Copernicus Data Space", True, "Optical images from the source, if you have keys to it. "
-                                       "Without it Earth Search is used."),
     "adapters.earthsearch.enabled": Setting(
-        "Earth Search", True, "The open archive of optical Sentinel-2 images. No account "
-                              "needed."),
+        "Earth Search", True, "Photographs by Sentinel-2, from the open archive on Amazon's "
+                              "servers. Asked first."),
     "adapters.planetary.enabled": Setting(
-        "Planetary Computer", True, "The only source of radar images here. No account needed."),
+        "Planetary Computer", True,
+        "Radar images by Sentinel-1, from Microsoft's open archive, which nobody else offers "
+        "ready to use. It also has the photographs, for when Earth Search does not answer."),
     "adapters.timeout_s": Setting("Seconds to wait for a source", 60,
                                   "Then the next source is asked.", minimum=1, maximum=3600),
     "adapters.max_pixels": Setting(
         "Largest site, in pixels", 50_000_000,
         "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
         "memory.", minimum=1, maximum=1000000000),
-    "adapters.gee.enabled": Setting(
-        "Google Earth Engine", False,
-        "Let sites learn and look back in Earth Engine. Each site has a switch of its own too. "
-        "The battle damage method works without this one."),
-    "adapters.gee.project_id": Setting("Cloud project", None, "The one that is billed.", "str"),
-    "adapters.gee.service_account_json": Setting(
-        "Service account", None, "Read from the environment variable "
-                                 "GEE_SERVICE_ACCOUNT_JSON.", "str",
-        secret=True, env_only=True),
-    "adapters.gee.monthly_eecu_budget": Setting(
-        "Monthly budget", 100, "In EECU-hours. Beyond it jobs are refused.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.daily_eecu_cap": Setting(
-        "Daily budget", 10, "In EECU-hours. Match the cap in your Cloud console.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.batch_export_eecu": Setting(
-        "Batch export from", 1.0, "Jobs estimated at this many EECU-hours or more go through a "
-                                  "batch export, which needs the bucket below.",
-        minimum=0, maximum=1000000),
-    "adapters.gee.export_bucket": Setting("Export bucket", None,
-                                          "Cloud Storage bucket for batch exports.", "str"),
-    "adapters.gee.eecu_per_megapixel": Setting(
-        "Estimated cost per megapixel", 0.0008,
-        "In EECU-hours, to estimate a job before it is submitted.", minimum=0, maximum=10000),
 
     "explanations.vlm_enabled": Setting(
         "Describe pictures with a vision model", False,
@@ -432,8 +404,6 @@ def check(dotted: str, value: Any) -> Any:
     s = SETTINGS.get(dotted)
     if s is None:
         raise ValueError("unknown setting")
-    if s.env_only:
-        raise ValueError("this is read from the environment, never from the settings file")
     if overridden(dotted):
         raise ValueError(f"overridden by the environment variable {overridden(dotted)}")
     if s.by_hand:
@@ -503,9 +473,7 @@ _saving = threading.Lock()
 
 def credential_status() -> dict:
     """Presence only. Never values — see spec §16."""
-    wanted = {"cdse": cdse.KEYS}
-    if get("adapters.gee.enabled"):
-        wanted["gee"] = ["GEE_SERVICE_ACCOUNT_JSON"]
+    wanted = {}
     if get("notifications.email.enabled"):
         wanted["email"] = ["SMTP_PASSWORD"]
     if get("notifications.matrix.enabled"):

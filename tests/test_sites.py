@@ -165,7 +165,7 @@ def test_the_supply_of_images_counts_looks_not_files(client, monkeypatch):
         name = "earthsearch"
 
         def search(self, aoi, start, end, collection=None, max_cloud=100):
-            if collection:
+            if collection == "sentinel-1-rtc":
                 return [scene(f"2025-05-{d:02d}", 15, west=0.01) for d in range(1, 9)] + \
                        [scene(f"2025-05-{d:02d}", 88, west=-1) for d in (10, 22)]
             return [scene("2025-05-01"), scene("2025-05-01", west=-1),

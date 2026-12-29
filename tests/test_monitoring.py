@@ -4,6 +4,7 @@ through the job queue exactly as the worker does it.
 Most of these began as a reproduced failure: an endless loop of jobs, a second method that
 never saw an image, a cloudy month that looked like a quiet one."""
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -14,6 +15,7 @@ from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
 NOW = datetime.now(timezone.utc)
+FIRST_HEALTHY = adapters.first_healthy          # before the fixtures put another in its place
 
 
 def ago(days: float) -> datetime:
@@ -112,11 +114,9 @@ def runs(con, kind="forward", **where):
 
 
 def problems(con, open_only=True):
-    """What is wrong right now. That a source lacks a cloud layer is a standing fact about
-    it, not something that is wrong."""
+    """What is wrong right now."""
     return {r["code"]: r for r in con.execute(
-        "SELECT * FROM diagnostic WHERE code!='CLOUD_MASK_SUBSTITUTED'"
-        + (" AND resolved_at IS NULL" if open_only else ""))}
+        "SELECT * FROM diagnostic" + " WHERE resolved_at IS NULL" * open_only)}
 
 
 def method(con, project):
@@ -545,30 +545,6 @@ def test_one_bad_image_among_good_ones_is_no_reason_for_alarm(site):
     assert problems(con)["RUN_FAILED"]["severity"] == "error"
 
 
-def test_an_image_waits_for_the_budget_and_is_not_broken(site, monkeypatch):
-    """Earth Engine is paid by the month. Were these counted as failed images, whatever
-    came in after the money had run out would be left aside for longer and longer."""
-    con, sky, pipeline = site
-    p = _project(con)
-    night(con, p)
-    without(con, -1)
-    real, out_of_money = pipeline._score, [True]
-
-    def costs(con, p, m, recipe, *args):
-        pipeline._within_budget(con, p, recipe, 1000.0 if out_of_money else 0.001)
-        return real(con, p, m, recipe, *args)
-    monkeypatch.setattr(pipeline, "_score", costs)
-    for _ in range(5):
-        next_night(con, p)
-    assert not runs(con, status="failed")
-    said = problems(con)
-    assert said["QUOTA_EXHAUSTED"]["severity"] == "error" and "RUN_FAILED" not in said
-    assert "budget of 100 EECU-hours" in said["QUOTA_EXHAUSTED"]["message"]
-    out_of_money.clear()
-    next_night(con, p)
-    assert len(runs(con, status="ok")) == 3 and "QUOTA_EXHAUSTED" not in problems(con)
-
-
 def test_a_dead_catalogue_is_replaced_and_said_so(site, monkeypatch):
     con, sky, pipeline = site
     spare = Sky("spare")
@@ -600,6 +576,147 @@ def test_a_dead_catalogue_is_replaced_and_said_so(site, monkeypatch):
     assert not problems(con)
 
 
+class Copy(Sky):
+    """One of two archives of the same photographs. Each has its own names for them. One dates
+    them by when the satellite began to record, the other up to half an hour ``later``."""
+
+    def __init__(self, name, later=0):
+        super().__init__(name)
+        self.later = timedelta(minutes=later)
+
+    def passes(self):
+        return [d + self.later for d in super().passes()]
+
+    def _scene(self, d):
+        s = super()._scene(d)
+        name = f"{self.name}_{s.datetime[:10]}"
+        return replace(s, scene_id=name, item={**s.item, "id": name})
+
+    def health(self):
+        return {"adapter": self.name, "ok": not self.down}
+
+
+@pytest.fixture
+def two_archives(site, monkeypatch):
+    con, _, _ = site
+    first, second = Copy("earthsearch", later=34), Copy("planetary")
+    monkeypatch.setattr(adapters, "first_healthy", FIRST_HEALTHY)
+    monkeypatch.setattr(adapters, "get_adapter",
+                        {"earthsearch": first, "planetary": second}.__getitem__)
+    p = _project(con)
+    con.execute("UPDATE project SET adapter_preference='[\"earthsearch\",\"planetary\"]'")
+    return con, first, second, p
+
+
+def _names(rows):
+    return [(r["scene_id"], r["sensed_at"]) for r in rows]
+
+
+@pytest.mark.parametrize("missing", ["earthsearch", "planetary"])
+def test_an_image_is_scored_once_whichever_archive_it_comes_from(two_archives, missing):
+    """Scored again under its other name, an image would confirm what it had shown itself."""
+    con, first, second, p = two_archives
+    first.down = missing == "earthsearch"
+    night(con, p)
+    had = _names(runs(con, status="ok"))
+    used = "planetary" if first.down else "earthsearch"
+    assert len(had) == 3 and all(name.startswith(used) for name, _ in had)
+    first.down = not first.down
+    night(con, p)
+    assert _names(runs(con)) == had
+
+    # A method that joins now has yet to see them, and calls them what the site calls them.
+    joined = con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) SELECT id, 'burn_severity_optical', 'x', '{}', 'on',"
+        " created_at, updated_at FROM project").lastrowid
+    night(con, p)
+    assert _names(runs(con, methodology_id=joined)) == had
+    assert con.execute("SELECT COUNT(*) n FROM observation GROUP BY substr(sensed_at,1,10)"
+                       " ORDER BY n DESC").fetchone()["n"] == 1
+
+
+def test_what_was_learned_from_the_second_archive_is_learned_again_from_the_first(two_archives):
+    """The same photographs differ a little from one to the other. That is fine for a while,
+    but not for years."""
+    con, first, second, p = two_archives
+
+    def learned():
+        return json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?", (method(
+            con, p)["baseline_artifact_id"],)).fetchone()["meta_json"])
+    first.down = True
+    night(con, p)
+    before = learned()
+    first.down = False
+    without(con, -1)
+    night(con, p)
+    assert learned()["adapter"] == before["adapter"] == "planetary", "not in the same week"
+    con.execute("UPDATE project_methodology SET baseline_attempted_at=?",
+                (ago(8).isoformat(),))
+    without(con, -1)
+    night(con, p)
+    now = learned()
+    assert now["adapter"] == "earthsearch" and len(runs(con, status="ok")) == 3
+    assert abs(datetime.fromisoformat(now["fitted_to"]) - datetime.fromisoformat(
+        before["fitted_to"])) < timedelta(days=11), "from the same time as before"
+    first.down = True
+    without(con, -1)
+    con.execute("UPDATE project_methodology SET baseline_attempted_at=?",
+                (ago(8).isoformat(),))
+    night(con, p)
+    assert learned()["adapter"] == "earthsearch", "and never from the stand-in once more"
+
+
+def test_images_from_a_source_that_is_gone_stay_what_they_are_on_record(two_archives):
+    """An earlier version read them from Copernicus with somebody's keys. They are the same
+    overpass in the open archives, under another name and address."""
+    con, first, second, p = two_archives
+    night(con, p)
+    con.execute("UPDATE observation SET adapter='cdse', scene_id='SAFE_'||scene_id,"
+                " stac_item_json=json_set(stac_item_json, '$.id', 'SAFE_'||scene_id,"
+                " '$.properties.datetime', substr(sensed_at,1,10)||'T00:00:09Z')")
+    con.execute("UPDATE run SET scene_id='SAFE_'||scene_id")
+    had = _names(runs(con))
+    night(con, p)
+    assert _names(runs(con)) == had, "none of them is new"
+
+    first.shown = lambda day: day != had[1][1][:10]     # the second archive has that one
+    db.enqueue(con, "reanalyse", {"project_id": p["id"]}, p["id"])
+    _drain(con)
+    assert _names(runs(con, kind="reanalysis")) == had
+    now = {r["scene_id"]: r for r in con.execute("SELECT * FROM observation")}
+    assert [now[name]["adapter"] for name, _ in had] == ["earthsearch", "planetary",
+                                                         "earthsearch"]
+    assert all(now[name]["stac_item_json"].count("SAFE_") == 0 for name, _ in had)
+
+    # One that was waiting to be scored when Snitch was updated.
+    name = had[-1][0]
+    con.execute("DELETE FROM run WHERE scene_id=? AND supersedes_run_id NOT NULL", (name,))
+    con.execute("DELETE FROM run WHERE scene_id=?", (name,))
+    db.enqueue(con, "run", {
+        "project_id": p["id"], "scene_id": name, "adapter": "cdse", "kind": "forward",
+        "item": {"id": name, "properties": {"datetime": f"{had[-1][1][:10]}T00:00:09Z"}}},
+        p["id"])
+    _drain(con)
+    assert [r["scene_id"] for r in runs(con, status="ok")][-1] == name
+
+
+def test_an_image_that_no_archive_has_any_more_keeps_its_result(two_archives):
+    con, first, second, p = two_archives
+    night(con, p)
+    con.execute("UPDATE observation SET adapter='gee'")
+    gone = runs(con)[0]["sensed_at"][:10]
+    first.shown = second.shown = lambda day: day != gone
+    db.enqueue(con, "reanalyse", {"project_id": p["id"]}, p["id"])
+    _drain(con)
+    assert len(runs(con, kind="reanalysis", status="ok")) == 2
+    said, = [r["error_json"] for r in runs(con, status="failed", kind="reanalysis")]
+    assert "came from Google Earth Engine, which is no longer asked" in said
+    assert "1 of 3 dates could not be scored" in problems(con)["RUN_FAILED"]["message"]
+    assert [r["sensed_at"][:10] for r in runs(con, status="ok") if con.execute(
+        f"SELECT 1 FROM run WHERE id=? AND {db.live_run()}", (r["id"],)).fetchone()] == [gone]
+
+
 def test_radar_from_another_orbit_is_never_compared(site):
     con, sky, pipeline = site
     sky.orbits = (110, 37)
@@ -623,9 +740,10 @@ class BothEyes(Sky):
     radar_down = False
 
     def search(self, aoi, start, end, collection=None, **asked):
-        if collection and self.radar_down:
+        radar = collection == "sentinel-1-rtc"
+        if radar and self.radar_down:
             raise ConnectionError("the radar archive did not answer")
-        self.orbits = (110,) if collection else (None,)
+        self.orbits = (110,) if radar else (None,)
         return super().search(aoi, start, end, collection, **asked)
 
 

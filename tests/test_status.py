@@ -536,10 +536,10 @@ def test_an_image_says_what_hid_the_ground_and_how_much_of_it(client, records):
     seen. A mask that removed nothing, or could not run, is no cause."""
     site = records.site()
     records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
-        "cloudscore_plus": 300, "snow": 100, "nodata": 0, "s2cloudless": None})
+        "scl_shadow": 300, "snow": 100, "nodata": 0, "clear_sky": None})
     records.run(site, "2025-05-06", valid_fraction=1.0, mask_summary={"nodata": 0})
     cloudy, clear = (client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
                      records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
     assert [(h["label"], round(h["share"], 3)) for h in cloudy] == [
-        ("Cloud, by Cloud Score+", 0.45), ("Snow or ice", 0.15)]
+        ("Cloud or shadow, by Sentinel-2's own map", 0.45), ("Snow or ice", 0.15)]
     assert clear == []

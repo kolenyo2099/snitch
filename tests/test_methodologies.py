@@ -81,8 +81,7 @@ def test_radar_can_be_added_to_a_site_that_so_far_had_only_optical_images(client
     assert r.status_code == 201, r.text
     p = client.get(f"/api/v1/projects/{p['uuid']}").json()
     assert p["s1_relative_orbit"] == 88 and p["s1_pass_direction"] == "ASCENDING"
-    assert p["adapter_preference"] == ["cdse", "earthsearch", "planetary"], \
-        "the source list Snitch chose has to grow with the site"
+    assert p["adapter_preference"] == ["earthsearch", "planetary"]
 
 
 def test_what_was_wrong_with_a_method_ends_when_it_is_switched_off(client, records):
@@ -96,7 +95,7 @@ def test_what_was_wrong_with_a_method_ends_when_it_is_switched_off(client, recor
                                    "s1_relative_orbit": 110}).json()["id"]
     for code, key in (("BASELINE_TOO_SHORT", "vegetation_loss_optical"),
                       ("PERSISTENT_OCCLUSION", "S2"), ("ORBIT_MISMATCH", "S1"),
-                      ("MASK_UNAVAILABLE", "s2cloudless"),
+                      ("MASK_UNAVAILABLE", "scl_shadow"),
                       ("RUN_FAILED", f"baseline:{s['mid']}"), ("RUN_FAILED", f"run:{radar}")):
         db.condition(con, code, "error", "...", project_id=s["id"], key=key)
     assert client.patch(f"{url}/{s['mid']}", json={"on": False}).json()["state"] == "off"

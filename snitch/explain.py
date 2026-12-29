@@ -26,8 +26,7 @@ DIAGNOSTICS = {
         "Learned from images of different satellites",
         "Learn again once a full year has passed since the change."),
     "ADAPTER_FALLBACK": ("Images came from the second source",
-                         "Nothing to do. If this keeps happening, check the image sources "
-                         "under Settings."),
+                         "Nothing to do. Archives have a bad day now and then."),
     "PROVENANCE_DISCONTINUITY": ("Images now come from another source",
                                  "Learn again what is normal here before trusting small "
                                  "changes."),
@@ -35,14 +34,9 @@ DIAGNOSTICS = {
                    "Check the change on the next image before relying on it."),
     "DETECTOR_ASSUMPTION": ("The method is less sure than usual",
                             "Read the note before relying on this result."),
-    "QUOTA_LOW": ("Earth Engine budget nearly used up",
-                  "Raise the budget under Settings, or let the work run on this computer."),
-    "QUOTA_EXHAUSTED": ("Earth Engine budget used up",
-                        "Raise the budget under Settings, or wait until it renews. Snitch "
-                        "goes on by itself then."),
     "SOURCE_UNREACHABLE": ("Image source not reachable",
-                           "Check the internet connection and the credentials under "
-                           "Settings. Snitch keeps trying."),
+                           "Check the internet connection of the computer Snitch runs on. If "
+                           "that works, the archive itself is down. Snitch keeps trying."),
     "RADAR_MISSING": ("Radar images are missing",
                       "Nothing to do. Snitch tries again by itself."),
     "RUN_FAILED": ("An image could not be scored",
@@ -69,10 +63,6 @@ DIAGNOSTICS = {
                  "stops."),
     "MASK_UNAVAILABLE": ("A cloud mask is missing",
                          "Look at the image itself before relying on a change near clouds."),
-    "CLOUD_MASK_SUBSTITUTED": ("Simpler cloud mask in use",
-                               "Sentinel-2's own scene classification masks clouds, shadows "
-                               "and cirrus, but misses thin haze and small clouds more often "
-                               "than the layers this method prefers."),
     "METHOD_UPDATED": ("Method improved",
                        "Nothing to do. To compare old dates with new ones, use \"Score past "
                        "images again\" in the settings of this site."),
@@ -110,6 +100,7 @@ CAVEATS = {
     "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "
                      "change on that date. A thin edge the cloud mask missed can look like a "
                      "change."),
+    # Only on alerts from earlier versions.
     "CLOUD_MASK_SUBSTITUTED": ("Simpler cloud mask", "The preferred cloud layer was not "
                                "available, so clouds were masked with Sentinel-2's coarser "
                                "scene classification; a thin cloud may still be in the "

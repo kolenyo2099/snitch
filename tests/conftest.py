@@ -3,7 +3,6 @@ import os
 import re
 import tempfile
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -156,11 +155,9 @@ def tif(values, crs, transform) -> bytes:
 @pytest.fixture
 def image_server(monkeypatch):
     """Somewhere to read images from. Serves ``files`` by path; ``bad`` is what is wrong with
-    it at the moment; whoever comes without ``key`` is turned away. Nobody really waits."""
+    it at the moment. Nobody really waits."""
     from snitch import fetch
-    state = SimpleNamespace(files={}, bad=None, key=None, asked=[], waited=[], now=0, most=0,
-                            pause=0.0)
-    counting, sleep = threading.Lock(), time.sleep
+    state = SimpleNamespace(files={}, bad=None, asked=[], waited=[])
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -169,23 +166,12 @@ def image_server(monkeypatch):
             self.answer(send=False)
 
         def do_GET(self):
-            with counting:
-                state.now += 1
-                state.most = max(state.most, state.now)
-            sleep(state.pause)
-            try:
-                self.answer(send=True)
-            finally:
-                with counting:
-                    state.now -= 1
+            self.answer(send=True)
 
         def answer(self, send):
             state.asked.append((self.command, self.path))
             body = state.files.get(self.path)
             code = {"not found": 404, "busy": 503}.get(state.bad, 200 if body else 404)
-            if state.key and f"Credential={state.key}/" not in self.headers.get(
-                    "Authorization", ""):
-                code = 403
             if state.bad == "hangs up":
                 self.close_connection = True
                 return
@@ -218,8 +204,7 @@ def image_server(monkeypatch):
 
     http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=http.serve_forever, daemon=True).start()
-    state.host = f"127.0.0.1:{http.server_port}"
-    state.url = f"http://{state.host}"
+    state.url = f"http://127.0.0.1:{http.server_port}"
     for name in ("no_proxy", "NO_PROXY"):
         monkeypatch.setenv(name, "127.0.0.1")
     monkeypatch.setattr(fetch, "time", SimpleNamespace(sleep=state.waited.append))

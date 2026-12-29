@@ -23,8 +23,6 @@ MASK_SOURCES = {
                  "<https://doi.org/10.1016/j.rse.2010.03.002>.",
     "scl_shadow": "Sentinel-2's own scene classification (ESA Sen2Cor) marks clouds, "
                   "shadows and snow.",
-    "cloudscore_plus": "Cloud Score+ (Google), where the image source provides it.",
-    "s2cloudless": "s2cloudless (Sentinel Hub), where the image source provides it.",
     "snow": "Snow is left out.",
     "slope": "Steep ground is left out, from the Copernicus elevation model.",
     "hand": "Ground too high above the nearest stream to flood is left out, from the "

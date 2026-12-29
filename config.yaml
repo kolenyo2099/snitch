@@ -31,17 +31,12 @@ alerts:
   sign_of_life_days: 7
   cooldown_days: 45
 
+# Where the images come from. Both archives are open to anybody, without an account.
 adapters:
-  cdse: {enabled: true}         # Copernicus; used when there are keys to it, see .env.example
-  earthsearch: {enabled: true}  # open Sentinel-2 archive, no account
-  planetary: {enabled: true}    # Sentinel-1 radar, no account
+  earthsearch: {enabled: true}  # photographs by Sentinel-2
+  planetary: {enabled: true}    # radar by Sentinel-1, and photographs when the first is down
   # Largest site, in 10 m pixels: about 5,000 km². Beyond it the worker runs out of memory.
   max_pixels: 50000000
-  gee:
-    enabled: false
-    project_id: null
-    monthly_eecu_budget: 100
-    daily_eecu_cap: 10
 
 explanations:
   vlm_enabled: false

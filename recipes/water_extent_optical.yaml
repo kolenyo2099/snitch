@@ -11,15 +11,13 @@ detector: mndwi_extent
 resolution_m: 10
 bands: [B02, B03, B04, B08, B11, SCL]
 indices: [MNDWI]
-mask_chain: [cloudscore_plus, s2cloudless, scl_shadow, clear_sky, snow]
+mask_chain: [scl_shadow, clear_sky, snow]
 min_valid_fraction: 0.70
 baseline:
   strategy: seasonal_curve
   min_years: 2
   min_observations: 12
 defaults:
-  cloudscore_threshold: 0.60
-  s2cloudless_threshold: 0.40
   threshold: 0.10
   water_index: 0.0
   min_mapping_unit_m2: 2500
@@ -29,8 +27,6 @@ upgrade:
   note: "Water is told from land by the published cut instead of one drawn anew from every image, which made lakes appear to double and halve. Shores that always move no longer count."
   reset: [threshold]
 default_provenance:
-  cloudscore_threshold: literature
-  s2cloudless_threshold: literature
   threshold: heuristic
   water_index: literature
   min_mapping_unit_m2: heuristic

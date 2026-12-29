@@ -614,17 +614,18 @@ roof that was taken off and put on again between the two days.
 ## 9. Does an image show the site at all?
 
 **Why.** In three forests far apart, the images with the most places for nothing were taken within three
-days, by the same satellite: 30 May 2026 in Peru, 31 May in Bolivia, 1 June in Cambodia, all by
-Sentinel-1D. Next to its neighbours such an image is as sharp as any, but it shows other ground. ESA has
+days: on 30 May 2026 in Peru, on 31 May in Bolivia and on 1 June in Cambodia, all by Sentinel-1D. Such an
+image is as sharp as any, but laid next to its neighbours it shows other ground. ESA has
 described the fault (technical note ESA-EOPG-EOPGMQ-TN-2026-91, of which only excerpts could be read from
 here): from 29 May, 16:03 UTC, the clock of the satellite was wrong. After a fifth of a second it is
 1.2 km further on.
 
 **How many are there?** Experiment 5 had looked for images that lie up to 80 m off. `other_ground.py
-search` looks up to 1.5 km around. Of 6,919 images of 33 places, only those with this fault lie more than 70 m
-off, seven in all ([results/far_search.json](results/far_search.json)). (One of the Platte, frozen in January
-2018, fits as well 130 m away as in its place. That is chance.) In 46 cities the last image with the fault was taken at
-16:19 UTC on 1 June, and the first one that is right again at 21:45. The ground lies 1.21 to 1.23 km too
+search` looks up to 1.5 km around. Of 6,919 images of 33 places, only the seven with this fault lie more
+than 70 m off ([results/far_search.json](results/far_search.json)). (One of the Platte, frozen in January
+2018, fits as well 130 m away as in its place. That is chance.) When the fault ended was looked up in 46
+cities all over the world: the last image with it was taken at 16:19 UTC on 1 June, and the first one that is
+right again at 21:45. The ground lies 1.21 to 1.23 km too
 far south on the way south, as far north on the way north, and 170 to 350 m too far east. Nothing in the
 file says so. In mountains the image can look as if it were in place, because the archive has worked the
 slopes of the right place into it.

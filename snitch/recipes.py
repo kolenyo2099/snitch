@@ -191,6 +191,13 @@ class _Registry(dict):
                        "switch the method off.")
 
 
+def needs_orbit(recipe: dict) -> bool:
+    """Whether it compares radar images of the one orbit that was chosen for the site."""
+    from .detectors import REGISTRY as DETECTORS
+    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
+        not DETECTORS[recipe["detector"]].spec.every_orbit
+
+
 def margin(recipe: dict, project) -> int:
     """How many pixels are read around this site. A method may look at the surroundings too, and
     a radar image may have to be moved."""

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from snitch import (
-    adapters, baseline, db, geo, landcover, pipeline, pwtt, scheduler, worker)
+    adapters, baseline, dating, db, geo, landcover, pipeline, pwtt, scheduler, worker)
 from snitch.adapters import SceneRef
 from snitch.detectors import REGISTRY
 from snitch.recipes import REGISTRY as RECIPES
@@ -895,6 +895,48 @@ def test_the_first_check_looks_further_back_and_tells_nobody(town, monkeypatch):
     assert [r["kind"] for r in new] == ["forward"] * 2, "once is enough"
 
 
+@pytest.mark.parametrize("updated", [False, True])
+def test_images_judged_together_are_asked_for_until_they_are_there(town, monkeypatch, updated):
+    """The archive was away for an hour, just when they were to be read. Without them shelling
+    was noticed four weeks later."""
+    con, radar = town
+    if updated:
+        m, det = _watched_by_version_2(con, radar, monkeypatch)
+        _later(radar, monkeypatch)
+    else:
+        _shelled(radar, radar.now - timedelta(days=60))
+        radar.destroyed = radar.now + timedelta(days=400)
+        m = _site(con, radar, war_start=_day(radar, 300))
+    learned = pipeline._go_by
+
+    def then_it_hangs_up(*a):
+        learned(*a)
+        radar.broken = True
+    with monkeypatch.context() as outage:
+        outage.setattr(pipeline, "_go_by", then_it_hangs_up)
+        m = _night(con, m)
+
+    def company(status):
+        return {r["scene_id"] for r in con.execute(
+            "SELECT scene_id FROM run WHERE kind='backtest' AND status=?", (status,))}
+    missing = company("failed")
+    assert len(missing) > 10 and not company("ok")
+
+    radar.broken = False
+    con.execute("DELETE FROM job")
+    db.enqueue(con, "poll", {"project_id": m["project_id"], "scheduled": True}, m["project_id"])
+    m = _work(con, m)
+    assert company("ok") == missing, "the next check on the schedule has them all"
+    _later(radar, monkeypatch)
+    _night(con, m)
+    last = json.loads(_counting(con)[-1]["summary_json"])["aux"]["together_with"]
+    assert last["images"] == 15
+    n = len(company("ok"))
+    _later(radar, monkeypatch)
+    _night(con, m)
+    assert len(company("ok")) == n, "once is enough"
+
+
 def _watched_by_version_2(con, radar, monkeypatch):
     """A shelled town, and what it had on record before the update: nothing that a new image
     could be judged together with."""
@@ -1136,6 +1178,27 @@ def test_an_orbit_is_not_given_up_because_two_images_could_not_be_read(town, mon
     assert _known(con, m) == {64, 137} and not _problems(con)
     _night(con, m)                  # and from now on it is watched from both sides again
     assert {r["scene_id"].split("_")[1] for r in _counting(con)[-2:]} == {"64", "137"}
+
+
+def test_an_orbit_learned_after_an_event_does_not_close_its_page(town, monkeypatch, client):
+    """It is asked about the images since then, but knows nothing of the time before."""
+    con, radar = town
+    radar.orbits = {64: (2, 900), 137: (7, 180)}
+    radar.unreadable = set(_before_the_war(radar, 137)[:2])
+    m = _work(con, _night(con, _site(con, radar)))
+    assert _known(con, m) == {64}
+    first = con.execute("SELECT * FROM alert ORDER BY id").fetchone()
+    said = dating.dated(con, first)
+    assert said["likely"] and said["by"]
+
+    radar.unreadable = set()
+    for _ in range(2):
+        _later(radar, monkeypatch)
+        m = _night(con, m)
+    assert _known(con, m) == {64, 137}
+    assert {r["scene_id"].split("_")[1] for r in _counting(con)} == {"64", "137"}
+    assert dating.dated(con, first) == said
+    assert client.get(f"/api/v1/alerts/{first['uuid']}").status_code == 200
 
 
 def test_an_orbit_that_knows_too_little_of_the_town_is_not_used(town):

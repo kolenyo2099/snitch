@@ -195,7 +195,7 @@ def _sources(chosen: Any, sensors: set[str]) -> list[str]:
 def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, str | None]:
     """Radar images may only be compared with others from the same orbit."""
     if orbit is None:
-        if any(_needs_orbit(r) for r in chosen):
+        if any(recipes.needs_orbit(r) for r in chosen):
             raise ValueError("A radar method needs one relative orbit (s1_relative_orbit): "
                              "images from different orbits look at the ground from "
                              "different sides and cannot be compared.")
@@ -206,11 +206,6 @@ def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, 
     if direction not in (None, "ASCENDING", "DESCENDING"):
         raise ValueError("s1_pass_direction must be ASCENDING or DESCENDING")
     return orbit, direction
-
-
-def _needs_orbit(recipe: dict) -> bool:
-    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
-        not DETECTORS[recipe["detector"]].spec.every_orbit
 
 
 def _recipe(recipe_id: Any) -> dict:
@@ -553,7 +548,7 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
 def _forget_radar(c, p) -> None:
     """What was normal seen from the old orbit says nothing about the new one."""
     for m in db.ensure_methodologies(c, p["id"]):
-        if m["recipe_id"] in RECIPES and _needs_orbit(RECIPES[m["recipe_id"]]):
+        if m["recipe_id"] in RECIPES and recipes.needs_orbit(RECIPES[m["recipe_id"]]):
             c.execute("UPDATE project_methodology SET baseline_artifact_id=NULL,"
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
@@ -1062,7 +1057,7 @@ def _described(recipe: dict | None) -> dict | None:
     spec = DETECTORS[recipe["detector"]].spec
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe),
+            "needs_baseline": spec.needs_baseline, "needs_orbit": recipes.needs_orbit(recipe),
             "days_apart": alerting.apart(spec.id).days, "proof": spec.proof}
 
 

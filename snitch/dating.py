@@ -192,11 +192,12 @@ def _by_echo(con, first) -> tuple | None:
 
     def stored(rows):
         return tuple((artifacts.local_path(con, r["echo"]), r["weather"]) for r in rows)
+    bands = tuple(json.loads(learned["meta_json"])["bands"])
+    # An orbit that was learned only since then has nothing to say about the time before.
+    known = [o for o in since if o in pwtt.orbits(bands)]
     try:
-        ground = _Ground(artifacts.path_for(learned["sha256"]),
-                         tuple(json.loads(learned["meta_json"])["bands"]),
-                         first["geometry_geojson"])
-        clearest = max(since, key=lambda o: _strength(ground, o, stored(since[o])))
+        ground = _Ground(artifacts.path_for(learned["sha256"]), bands, first["geometry_geojson"])
+        clearest = max(known, key=lambda o: _strength(ground, o, stored(since[o])))
         looks = _looks(con, first, "run.sensed_at<:t ORDER BY run.sensed_at DESC", clearest,
                        echoes=True)
         turn = _turn(ground, clearest, stored(since[clearest]), stored(looks))

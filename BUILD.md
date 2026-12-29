@@ -78,7 +78,9 @@ There is no broker and no database server. The queue is a table in SQLite:
   works. If the worker dies, the lease runs out and somebody else takes the job.
 - **One job per site at a time, in order.** A date is judged by what the date before it showed.
 - Checks, new images and messages go first, then photographs for what radar found (§13.3), then
-  looks at the past. A long look at the past lets the others through between two images.
+  looks at the past. A long look at the past lets the others through between two images. If it is a
+  look back, which opens no events, that includes the new images of its own site. If it scores past
+  images again, they wait: the events of the site are being built anew.
 - A job that fails is tried again after 30 seconds, 1, 15 and 40 minutes (`db.PAUSES`), and then
   given up and reported. A look at the past is given up after three tries, because somebody is
   waiting for the answer. A check is never given up: it is made again every four hours until it
@@ -184,6 +186,8 @@ What the archives do, and Snitch has to undo:
    Backscatter depends on the viewing angle, and mixing orbits is the commonest source of radar
    changes that never happened. One predicate (`pipeline._orbit_reason`) guards every path. The
    orbit is chosen when the site is set up; when the satellites stop using it, that is reported.
+   If somebody chooses another one, everything is learned anew, also if a job was just learning or
+   an image waiting. Results from the old orbit stay as they are when past images are scored again.
    Battle damage (R9) uses every orbit it knows from before the fighting, each compared with
    itself.
 3. **Every radar image is put in its place before anything is learned from it or compared with it**
@@ -354,8 +358,9 @@ of a version goes up when scores come to mean something else (`db.comparable`). 
 - What the new version reports may have been there for years, and the one before it saw it less well
   or not at all. So its alerts say that, until it has confirmed the event.
 
-Battle damage judges an image together with those of the last 100 days. If another version had judged
-them, they are read once more, as company for the next one, and raise no alerts.
+Battle damage judges an image together with those of the last 100 days. Those that another version had
+judged, or that the archive did not hand out at the time, are read once more, as company for the next
+one, and raise no alerts.
 
 All optical methods and most radar ones share one idea: **compare a pixel with what this very
 pixel normally looks like at this time of year, in units of how much it normally varies.**

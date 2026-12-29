@@ -512,12 +512,14 @@ LIVE_KINDS = ("notify", "run", "poll", "baseline")
 SOON_KINDS = (*LIVE_KINDS, "photographs")
 
 
-def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None):
+def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None,
+          within=None):
     """Atomically claim one due job. Returns a Row or None.
 
     A project's jobs run one at a time, in order. Confirmation, hysteresis and incident
     grouping all read the previous date's result, so two workers scoring two dates of one
-    site at once would each decide without the other."""
+    site at once would each decide without the other. Only a job that pauses for this one
+    (``within``) does not stand in its way."""
     t = now()
     expires = _lease_expires(lease_seconds)
     only = f" AND j.kind IN ({','.join('?' * len(kinds))})" if kinds else ""
@@ -530,12 +532,14 @@ def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None
             "    j.status='queued' OR (j.status='leased' AND j.lease_expires_at<?"
             "                          AND j.attempts<j.max_attempts))"
             "  AND NOT EXISTS (SELECT 1 FROM job busy WHERE busy.project_id=j.project_id"
-            "    AND busy.id!=j.id AND busy.status='leased' AND busy.lease_expires_at>=?)"
+            "    AND busy.id NOT IN (j.id, ?) AND busy.status='leased'"
+            "    AND busy.lease_expires_at>=?)"
             + only +
             f"  ORDER BY j.kind NOT IN ({','.join('?' * len(LIVE_KINDS))}),"
             f"  j.kind NOT IN ({','.join('?' * len(SOON_KINDS))}),"
             "  j.available_at, j.id LIMIT 1) RETURNING *",
-            (expires, t, t, t, t, *(kinds or ()), *LIVE_KINDS, *SOON_KINDS)).fetchone()
+            (expires, t, t, t, within["id"] if within else 0, t, *(kinds or ()), *LIVE_KINDS,
+             *SOON_KINDS)).fetchone()
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")

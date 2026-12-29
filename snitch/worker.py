@@ -70,9 +70,10 @@ def _load_handlers():
     })
 
 
-def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
-    """Lease and execute a single job. Returns False when nothing is due."""
-    job = db.lease(con, kinds=kinds)
+def run_one(con, kinds: tuple[str, ...] | None = None, within=None) -> bool:
+    """Lease and execute a single job. Returns False when nothing is due. ``within`` is the job
+    that lets others through."""
+    job = db.lease(con, kinds=kinds, within=within)
     if job is None:
         return False
     payload = json.loads(job["payload_json"])

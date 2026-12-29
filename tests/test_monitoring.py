@@ -14,7 +14,7 @@ import pytest
 from affine import Affine
 
 from snitch import (
-    adapters, alerting, baseline, db, dem, explain, geo, pipeline, registration, scheduler,
+    adapters, alerting, api, baseline, db, dem, explain, geo, pipeline, registration, scheduler,
     worker)
 from snitch.recipes import REGISTRY as RECIPES
 from test_battle_damage import moved_down
@@ -66,13 +66,15 @@ class Sky(FakeAdapter):
             east = 0.01 if self.partial(s.datetime[:10]) else self.around + 1
             s.item["geometry"]["coordinates"] = [
                 [[-1, -1], [east, -1], [east, 1], [-1, 1], [-1, -1]]]
-            for orbit in self.orbits:
+            for n, orbit in enumerate(self.orbits):
                 if orbit is None:
                     out.append(s)
                     continue
+                at = datetime.fromisoformat(s.datetime.replace("Z", "+00:00"))
                 item = {**s.item, "id": f"S1_{orbit}_{s.datetime[:10]}",
                         "collection": "sentinel-1-rtc",
                         "properties": {**s.item["properties"],
+                                       "datetime": (at + timedelta(hours=12 * n)).isoformat(),
                                        "sat:relative_orbit": orbit,
                                        "sat:orbit_state": "descending"}}
                 from snitch import adapters
@@ -797,6 +799,101 @@ def test_radar_from_another_orbit_is_never_compared(site):
     assert "now pass this site on 37" in problems(con)["ORBIT_MISMATCH"]["message"]
 
 
+@pytest.fixture
+def radar_site(site, monkeypatch):
+    """Watched by radar from orbit 110. The satellites also come by on 37."""
+    con, sky, pipeline = site
+    # 400 m of speckle is too little to tell by what place it shows.
+    monkeypatch.setattr(registration, "displaced", lambda *a: None)
+    sky.orbits = (110, 37)
+    p = _project(con)
+    con.execute("UPDATE project SET recipe_id='site_activity_radar', s1_relative_orbit=110,"
+                " params_json='{\"min_mapping_unit_m2\":2000}'")
+    return con, sky, p
+
+
+def _choose_orbit(con, project, orbit):
+    """As the page with the settings does it."""
+    con.execute("UPDATE project SET s1_relative_orbit=?", (orbit,))
+    api._forget_radar(con, con.execute("SELECT * FROM project WHERE id=?",
+                                       (project["id"],)).fetchone())
+
+
+def _compared(con):
+    """(orbit of an image, orbit of the images that it was compared with) of every result."""
+    return {tuple(r) for r in con.execute(
+        "SELECT seen.relative_orbit, usual.relative_orbit FROM run JOIN observation seen ON"
+        " seen.id=run.target_observation_id JOIN artifact a ON"
+        " a.id=json_extract(run.summary_json, '$.baseline_artifact_id'),"
+        " json_each(a.meta_json, '$.observation_ids') one JOIN observation usual ON"
+        " usual.id=one.value")}
+
+
+@pytest.mark.parametrize("during", ["learning", "backtest", "reanalyse"])
+def test_an_orbit_chosen_while_it_learns_is_the_one_it_goes_by(radar_site, during):
+    """Learning takes minutes. Afterwards every image would have looked like a change."""
+    con, sky, p = radar_site
+    if during != "learning":
+        night(con, p)
+        _save(con, p, enl=5.0)
+        db.enqueue(con, during, {"project_id": p["id"], "years": 1}, p["id"])
+    sky.loads.clear()
+
+    def meanwhile(scene):
+        if len(sky.loads) == 10:
+            _choose_orbit(con, p, 37)
+    sky.on_load = meanwhile
+    night(con, p)
+    assert _compared(con) == {(37, 37)} | ({(110, 110)} if during != "learning" else set())
+    if during == "backtest":
+        note = con.execute("SELECT progress_note FROM job WHERE kind='backtest'").fetchone()[0]
+        assert note == ("Stopped: Another radar orbit was chosen for this site while it was "
+                        "learning.")
+        db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
+        night(con, p)
+    assert _compared(con) <= {(110, 110), (37, 37)}
+    assert len(runs(con, status="ok")) == (3 if during == "learning" else 6)
+    assert not {"RUN_FAILED", "BASELINE_TOO_SHORT"} & set(problems(con))
+
+
+def test_an_image_that_waited_while_another_orbit_was_chosen_is_left_alone(radar_site):
+    con, sky, p = radar_site
+    night(con, p)
+    late = runs(con)[-1]
+    con.execute("DELETE FROM run WHERE id=?", (late["id"],))
+    db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+    worker.run_one(con)
+    con.execute("UPDATE job SET available_at='2999' WHERE kind='run' AND status='queued'")
+    _choose_orbit(con, p, 37)
+    night(con, p)
+    con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
+    assert late["scene_id"] in {w["scene_id"] for w in pipeline._waiting(con, p["id"])}
+    _drain(con)
+    assert not pipeline._waiting(con, p["id"])
+    assert _compared(con) == {(110, 110), (37, 37)}
+
+
+def test_scoring_again_does_not_compare_images_of_an_orbit_given_up(radar_site, monkeypatch):
+    """After an update every image is scored anew, with what the method learned anew. From the
+    old orbit there is nothing of the kind."""
+    con, sky, p = radar_site
+    det = pipeline.DETECTORS["wishart_omnibus"]
+    with monkeypatch.context() as before:
+        before.setattr(type(det), "spec", replace(det.spec, version="2.0"))
+        night(con, p)
+        _choose_orbit(con, p, 37)
+        night(con, p)
+    assert _compared(con) == {(110, 110), (37, 37)}
+    _again(con, p)
+    assert _compared(con) == {(110, 110), (37, 37)}
+    counting = con.execute(
+        "SELECT run.detector_version, o.relative_orbit FROM run JOIN observation o ON"
+        f" o.id=run.target_observation_id WHERE {db.live_run()}").fetchall()
+    assert sorted(map(tuple, counting)) == [("2.0", 110)] * 3 + [(det.spec.version, 37)] * 3
+    note = con.execute("SELECT progress_note FROM job WHERE kind='reanalyse'").fetchone()[0]
+    assert note == "Done: 3 dates scored again; 3 from another orbit keep their old result"
+
+
 def _drawn_to_fit(con, sky):
     """A site where its images are here, and as large: 400 m, too little to see by itself where a
     radar image lies."""
@@ -1317,6 +1414,46 @@ def test_tonights_images_do_not_wait_for_another_sites_rehearsal(site):
     assert len(runs(con, "forward", project_id=watched["id"])) == 3
 
 
+def test_nor_for_the_rehearsal_of_their_own_site(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    last = runs(con)[-1]
+    con.execute("DELETE FROM run WHERE id=?", (last["id"],))
+
+    def meanwhile(scene):
+        if len(runs(con, "backtest")) == 5:
+            scheduler.check_now(con, p["id"])
+    sky.on_load = meanwhile
+    db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
+    _drain(con)
+    new, = con.execute("SELECT * FROM run WHERE kind='forward' AND id>?", (last["id"],))
+    assert new["scene_id"] == last["scene_id"]
+    assert 5 <= len([r for r in runs(con, "backtest") if r["id"] < new["id"]]) <= 7
+    past = {r["scene_id"] for r in runs(con, "backtest")}
+    assert len(past) > 30 and new["scene_id"] not in past, "monitoring has judged that one"
+
+
+def test_what_scores_the_past_again_is_not_disturbed_by_new_images(site):
+    """It builds the events of the site anew. A new image would add to one that is about to go."""
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(22).date())
+    night(con, p)
+    last = runs(con)[-1]
+    con.execute("DELETE FROM sighting WHERE run_id=?", (last["id"],))
+    con.execute("DELETE FROM notification")
+    con.execute("DELETE FROM alert WHERE run_id=?", (last["id"],))
+    con.execute("DELETE FROM run WHERE id=?", (last["id"],))
+    sky.on_load = lambda scene: scheduler.check_now(con, p["id"])
+    _again(con, p)
+    order = [r["kind"] for r in con.execute("SELECT kind FROM run WHERE id>? ORDER BY id",
+                                            (runs(con)[0]["id"],))]
+    assert order[-3:] == ["reanalysis", "reanalysis", "forward"]
+    assert [r["state"] for r in con.execute("SELECT state FROM incident ORDER BY id")] == [
+        "superseded", "open"]
+
+
 def _save(con, project, **params):
     for name, value in params.items():
         con.execute("UPDATE project_methodology SET params_json=json_set(params_json, ?, ?)"
@@ -1401,18 +1538,31 @@ def test_learning_does_not_take_back_what_was_saved_meanwhile(site):
     assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["settings"] == {"harmonics": 1}
 
 
-def test_a_verdict_given_while_the_past_is_scored_again_is_not_lost(site):
+@pytest.mark.parametrize("alerts, restarted", [(1, False), (2, False), (2, True)])
+def test_a_verdict_given_while_the_past_is_scored_again_is_not_lost(site, monkeypatch, alerts,
+                                                                    restarted):
     con, sky, pipeline = site
-    p = _project(con)
+    p = _project(con, consecutive_confirmations=alerts)
     sky.changed = str(ago(22).date())
     night(con, p)
-    old = con.execute("SELECT uuid FROM alert ORDER BY id DESC").fetchone()["uuid"]
+    told = [r["uuid"] for r in con.execute("SELECT uuid FROM alert ORDER BY id")]
+    assert len(told) == alerts
 
     def meanwhile(scene):
         if con.execute("SELECT COUNT(*) FROM incident").fetchone()[0] == 2:
-            alerting.decide(con, [old], "false", "Planned felling")     # too late to inherit
+            alerting.decide(con, told[-1:], "false", "Planned felling")     # too late to inherit
+            sky.on_load = lambda scene: None
+            if restarted:
+                raise worker.StopWorker("SIGTERM")
     sky.on_load = meanwhile
-    _again(con, p)
+    if restarted:
+        with pytest.raises(worker.StopWorker):
+            _again(con, p)
+        later = (datetime.now(timezone.utc) + timedelta(seconds=9)).isoformat(timespec="seconds")
+        monkeypatch.setattr(db, "now", lambda: later)
+        _drain(con)
+    else:
+        _again(con, p)
     assert [tuple(r) for r in con.execute(
         "SELECT state, user_status, user_note FROM incident ORDER BY id")] == [
             ("superseded", "false", "Planned felling"), ("open", "false", "Planned felling")]

@@ -224,8 +224,7 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
                                 "scene_id": s.scene_id, "adapter": adapter.name,
                                 "item": s.item, "kind": "forward"}, p["id"])
         n += 1
-    if not n:           # otherwise the new images answer the question themselves
-        _check_overdue(con, p, recipe)
+    _check_visibility(con, p, recipe, m["id"])
     if recipe["sensor"] == "S1" and (n or photographs.wanted(con, p["id"])):
         photographs.queue(con, p["id"])     # its turn comes when they have been scored
     return n
@@ -369,8 +368,14 @@ def _check_overdue(con, project, recipe):
         db.resolve(con, project["id"], "ACQUISITION_OVERDUE", key=sensor)
 
 
-def _check_visibility(con, project, recipe):
+def _check_visibility(con, project, recipe, methodology_id):
     """Kept as open records that say since when, not as one warning per cloudy day."""
+    # Images are looked at from the oldest to the newest. While there are newer ones to come,
+    # they will answer this. One that could not be read is not waited for.
+    if con.execute("SELECT 1 FROM job WHERE kind='run' AND status='queued' AND attempts=0"
+                   " AND json_extract(payload_json, '$.methodology_id')=?",
+                   (methodology_id,)).fetchone():
+        return
     # However many images come in: if they all show cloud, nobody would notice a change.
     _check_overdue(con, project, recipe)
     sensor, blind = recipe["sensor"], []
@@ -1435,6 +1440,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
                 job is None or job["attempts"] >= job["max_attempts"]):
             _insert_run(con, {**row, "status": "failed", "error_json": json.dumps(
                 {"error": str(e), "traceback": traceback.format_exc()})})
+        if kind == "forward":       # the images before it may have been waiting for this one
+            _check_visibility(con, p, recipe, m["id"])
         raise
 
 
@@ -1472,7 +1479,7 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
                           "target_observation_id": obs_id, "mask_raster_id": mask_id,
                           "summary_json": json.dumps(summary)})
         if row["kind"] == "forward":
-            _check_visibility(con, p, recipe)
+            _check_visibility(con, p, recipe, m["id"])
     return {"run": row["uuid"], "gated": True, "alert": None, "alerts": []}
 
 
@@ -1581,7 +1588,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
         if kind == "forward":
             if raised:
                 notify.queue(con, p["id"], [r["incident_id"] for r in raised])
-            _check_visibility(con, p, recipe)
+            _check_visibility(con, p, recipe, m["id"])
     if recent is not None:
         recent.append(look)
         del recent[:-3]

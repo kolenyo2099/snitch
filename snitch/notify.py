@@ -650,6 +650,32 @@ def _untold(con) -> list:
     ).fetchall()
 
 
+def off_the_record(code: str, message: str) -> list[str]:
+    """Say something that cannot be written down, because there is no room left to write. Only
+    this process knows that it has been said, so after a restart it is said again."""
+    if time.monotonic() < _said.get(code, 0.0):
+        return []
+    m = Message(id=f"problem-{code}-{db.now()[:10]}", title="Snitch needs attention",
+                text=f"{message} Nothing can be recorded any more, so no site is being watched. "
+                     f"{explain.DIAGNOSTICS[code][1]}", url=_base_url() + "/",
+                data={"type": "problem", "problems": [
+                    {"code": code, "message": message, "since": None, "project": None}]})
+    sent = []
+    for name, cfg in enabled().items():
+        try:
+            CHANNELS[name](m, cfg)
+            sent.append(name)
+        except Exception as e:  # noqa: BLE001
+            log.warning("message about Snitch failed", extra={"extra": {
+                "channel": name, "error": _why(e)}})
+    _said[code] = time.monotonic() + (PROBLEM_AGAIN.total_seconds() if sent else RETRY_AFTER[2])
+    return sent
+
+
+#: When each of these may be said again.
+_said: dict[str, float] = {}
+
+
 @contextlib.contextmanager
 def _my_turn(con):
     """Both processes want to speak about Snitch, and one message is enough. Whoever has the

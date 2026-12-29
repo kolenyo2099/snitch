@@ -329,7 +329,6 @@ def test_a_blind_spell_is_one_open_record_until_it_clears(site):
         runs(con)[0]["summary_json"])["no_alert_reason_text"]
     blind = problems(con)
     assert {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION"} <= blind.keys()
-    assert blind["LOW_VALID_FRACTION"]["occurrences"] == 3
     assert "None of the last 3 images" in blind["PERSISTENT_OCCLUSION"]["message"]
     assert "ACQUISITION_OVERDUE" in blind, "though this very check brought three new images"
 
@@ -340,6 +339,28 @@ def test_a_blind_spell_is_one_open_record_until_it_clears(site):
     assert len(problems(con, open_only=False)) >= 2, "but it stays on record"
 
 
+def test_a_site_is_not_called_unseen_while_newer_images_are_waiting(site, monkeypatch):
+    """The first thing a new site said was that nobody had seen it for a while. After an outage
+    with many images to catch up on, that could have become a message."""
+    con, sky, pipeline = site
+    p = _project(con)
+    said, condition = [], db.condition
+    monkeypatch.setattr(db, "condition", lambda con, code, *a, **k: (
+        said.append(code), condition(con, code, *a, **k))[1])
+    passes = [str(ago(d).date()) for d in (23, 13, 3)]
+    sky.cloudy = lambda day: day in passes[:2]
+    night(con, p)
+    assert [r["status"] for r in runs(con)] == ["skipped", "skipped", "ok"] and said == []
+
+    # If the newest one cannot be read, what the others showed counts, and not only a week later.
+    con.execute("DELETE FROM run")
+    con.execute("DELETE FROM observation WHERE sensed_at>?", (ago(30).isoformat(),))
+    sky.cloudy, sky.broken = lambda day: True, lambda day: day == passes[2]
+    night(con, p)
+    assert [r["status"] for r in runs(con)] == ["skipped", "skipped"], "the third is tried again"
+    assert "ACQUISITION_OVERDUE" in problems(con)
+
+
 def test_one_cloudy_image_is_weather_and_one_that_ends_inside_the_site_is_not_even_that(site):
     con, sky, pipeline = site
     p = _project(con)
@@ -347,7 +368,7 @@ def test_one_cloudy_image_is_weather_and_one_that_ends_inside_the_site_is_not_ev
 
     def after(days, share, status, why=None):
         pipeline._write_observation(con, p, sky._scene(ago(days)), share, {}, status, why)
-        pipeline._check_visibility(con, p, REGISTRY["vegetation_loss_optical"])
+        pipeline._check_visibility(con, p, REGISTRY["vegetation_loss_optical"], 1)
         return set(problems(con))
     assert after(14, 1.0, "usable") == set()
     assert after(13, 0.1, "partial") == {"LOW_VALID_FRACTION"}

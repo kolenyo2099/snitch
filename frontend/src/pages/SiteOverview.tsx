@@ -39,7 +39,8 @@ function GoingOn({ events, uuid, s }: { events: SiteEvent[]; uuid: string; s: Si
   if (!events.length)
     return <p className="dim">{s.last_seen_at
       ? `Nothing differs from normal. The last clear image is from ${day(s.last_seen_at)}.`
-      : "Nothing to show yet. The first images are still being checked."}</p>;
+      : s.state.level === "learning" ? "Nothing to show yet. The first images are still being checked."
+      : "No image has shown enough of this site yet."}</p>;      // why not, it says at the top
   const by = { high: 0, medium: 1, low: 2 };
   const list = [...events].sort((a, b) => by[a.severity] - by[b.severity] || b.area_m2 - a.area_m2);
   return (

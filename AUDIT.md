@@ -75,7 +75,7 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- About 600 tests, without network, which give the same answer on every day of the year. The rules
+- More than 600 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.

@@ -801,6 +801,48 @@ def test_a_full_disk_and_a_hung_job_are_noticed(con, monkeypatch):
     assert "Looking back at past images" in found["WORKER_STUCK"]
 
 
+def test_a_disk_without_any_room_is_told_without_a_record(con, channels, monkeypatch):
+    """Not even that can be written down then, and the message waited for its record."""
+    import shutil
+    import sqlite3
+    from collections import namedtuple
+    from types import SimpleNamespace
+    sent, broken = channels
+    clock, room = [10_000.0], [0]
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: usage(10**12, 10**12, room[0]))
+    monkeypatch.setattr(watchdog, "_full_since", None)
+    monkeypatch.setattr(notify, "_said", {})
+    for module in (watchdog, notify):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    con.execute("PRAGMA query_only=ON")         # every attempt to write fails, as it does then
+
+    def after(minutes, me="worker"):
+        clock[0] += minutes * 60
+        with pytest.raises(sqlite3.OperationalError):
+            watchdog.tick(con, me)
+        return [name for name, _ in sent]
+    assert after(0) == after(50) == [], "it may be over in a moment"
+    assert after(20, me="api") == [], "one of the two is enough"
+    broken["slack"] = broken["email"] = OSError("no way out")
+    assert after(0) == []
+    del broken["slack"]
+    assert after(10) == [] and after(30) == ["slack"], "tried again after half an hour"
+    text = sent[0][1].text
+    assert "Only 0.0 GB" in text and "no site is being watched" in text and "Free" in text
+    del broken["email"]
+    assert after(60 * 24) == ["slack"], "once is enough"
+    assert after(60 * 24 * 7) == ["slack", "slack", "email"], "but not for ever"
+
+    # The database can be busy for other reasons, and there is room now.
+    room[0] = 10**12
+    monkeypatch.setattr(notify, "_said", {})
+    assert len(after(60 * 24)) == 3
+    con.execute("PRAGMA query_only=OFF")
+    watchdog.tick(con, "worker")
+    assert watchdog._full_since is None
+
+
 # --- the calendar -----------------------------------------------------------------
 
 @pytest.mark.parametrize("field,days", [

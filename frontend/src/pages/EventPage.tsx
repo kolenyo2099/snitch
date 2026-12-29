@@ -276,7 +276,7 @@ function Story({ e }: { e: Event }) {
   return (
     <section>
       <h2>How it went</h2>
-      <div className="scroll">
+      <div className="scroll history">
         <table>
           <thead><tr><th>Image</th><th>What it showed</th><th className="num">Size</th><th>News</th></tr></thead>
           <tbody>{shown.map((r) => (

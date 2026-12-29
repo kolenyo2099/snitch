@@ -10,11 +10,15 @@ from PIL import Image
 
 from snitch import adapters, artifacts, db, geo, photographs, status, worker
 
-TODAY = datetime.now(timezone.utc).replace(hour=10, minute=0, second=0, microsecond=0)
+NOW = datetime.now(timezone.utc)
+#: The satellite comes by at ten in the morning. This was the last time.
+LAST = NOW.replace(hour=10, minute=0, second=0, microsecond=0)
+if LAST > NOW:
+    LAST -= timedelta(days=1)
 
 
 def ago(days: float) -> str:
-    return str((TODAY - timedelta(days=days)).date())
+    return str((LAST - timedelta(days=days)).date())
 
 
 class Archive:
@@ -32,7 +36,7 @@ class Archive:
     def search(self, aoi, start, end, collection=None, limit=500, max_cloud=90.0):
         self.asked.append((str(start.date()), str(end.date())))
         self.area = aoi
-        days = [TODAY - timedelta(days=5 * n) for n in range(150)]
+        days = [LAST - timedelta(days=5 * n) for n in range(150)]
         return [adapters.scene_ref(
             {"id": f"S2_{d.date()}", "collection": "sentinel-2-l2a",
              "geometry": {"type": "Polygon", "coordinates":
@@ -190,7 +194,7 @@ def test_the_photograph_from_after_follows_when_the_sky_clears(records, archive,
     look(con, site)
     p = shown(con, event)
     assert p["before"]["id"] == first and p["after"]["taken"] == p["outlined"]["taken"] == ago(0)
-    assert archive.asked == [(ago(2), ago(0))], "what was looked through is not read again"
+    assert [start for start, _ in archive.asked] == [ago(2)], "nothing is looked through twice"
     assert len(stretches(con)) == 1
     assert photographs.wanted(con, site["id"]) == []
 

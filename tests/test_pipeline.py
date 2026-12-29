@@ -35,14 +35,19 @@ class FakeAdapter:
     def health(self):
         return {"adapter": self.name, "ok": True}
 
+    def passes(self):
+        """When the satellite came by."""
+        first = datetime(2023, 1, 5, tzinfo=timezone.utc)
+        n = (datetime.now(timezone.utc) - first).days // 10
+        return [first + timedelta(days=10 * k) for k in range(n + 1)]
+
     def search(self, aoi, start, end, collection=None, limit=500, max_cloud=90.0):
-        out = []
-        d = datetime(2023, 1, 5, tzinfo=timezone.utc)
-        while d < datetime.now(timezone.utc):
-            if start <= d <= end:
-                out.append(self._scene(d))
-            d += timedelta(days=10)
-        return out[:limit]
+        return [self._scene(d) for d in self.passes() if start <= d <= end][:limit]
+
+    def day(self, scene) -> int:
+        """What the season and the noise of an image follow from."""
+        return (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
+                - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
 
     def _scene(self, d):
         iso = d.isoformat().replace("+00:00", "Z")
@@ -60,8 +65,7 @@ class FakeAdapter:
                               "assets": {}})
 
     def load(self, scene, aoi, bands):
-        day = (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
-               - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
+        day = self.day(scene)
         rng = np.random.default_rng(day)
         ndvi = np.full(SHAPE, 0.7 + 0.15 * np.sin(2 * np.pi * day / 365.25)) \
             + rng.normal(0, 0.01, SHAPE)

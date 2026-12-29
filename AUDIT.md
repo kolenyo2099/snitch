@@ -15,6 +15,7 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | An alert that could not be delivered was dropped after 14 hours | It is never given up, and each channel catches up by itself |
 | Two unrelated specks could confirm each other, and one cloudy image reset the count | An event is a place. It is confirmed when the same ground shows it again on the next clear image |
 | Images that were published late, or needed by a second method, were skipped. A site with too few clear images sent the queue in circles | Every check looks 30 days back, per method, and says what is missing |
+| A pipeline of 200 km, or two parks far apart, was accepted as a site for its small area. Images are read for the whole rectangle around it, so every single one failed, on a page that said "Being watched" | What could never be read is refused when the site is made, with the reason |
 | Direct access to Copernicus could never work: it asked an undocumented address for keys that have to be made by hand | It takes those keys, keeps to four connections, and "Check" opens a real image |
 | A frozen January opened a "flood" of 2,000 hectares, behind which the real one in March was no news | Weather that changes the whole site is taken out first |
 | A site that saw nothing but cloud, a dead worker, a full disk: the site still read "active" | Each site says whether it is being watched, and why not. Trouble that lasts an hour is a message, and so is, once a week, that all is well |
@@ -57,7 +58,8 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- 460 tests, without network. For the rules that matter each was broken on purpose to see a test fail.
+- About 500 tests, without network, which give the same answer on every day of the year. The rules
+  that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
 - All screens were used in a browser on that data, from 320 to 1,360 pixels wide.
@@ -72,4 +74,5 @@ opening it. What changed, is it real, and is anything being missed?
 - **Looking back** with a radar method shows radar pictures only.
 - **Narrow valleys:** where most ground is steep, floods are looked for only on the flat part. The site
   says how much is left out.
+- **An area across the 180° line** has to be drawn as two sites.
 - **An event at a brand-new site** cannot say when it began, only that it is older than the first image.

@@ -21,7 +21,9 @@ def ago(days: float) -> datetime:
 
 
 class Sky(FakeAdapter):
-    """The fake satellite, with weather, breakdowns and a calendar of its own."""
+    """The fake satellite, with weather, breakdowns and a calendar of its own: it came by
+    every ten days, the last time three days ago, and what it saw follows from how long ago
+    that was. So these tests give the same answer on every day of the year."""
 
     def __init__(self, name="fake"):
         super().__init__(name)
@@ -34,6 +36,14 @@ class Sky(FakeAdapter):
         self.shown = lambda day: True
         self.searches, self.loads = [], []
         self.on_load = lambda scene: None
+
+    def passes(self):
+        midnight = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+        return [midnight - timedelta(days=3 + 10 * n) for n in reversed(range(145))]
+
+    def day(self, scene):
+        return 5000 - (NOW - datetime.fromisoformat(
+            scene.datetime.replace("Z", "+00:00"))).days
 
     def search(self, aoi, start, end, collection=None, limit=500, max_cloud=100.0):
         if self.down:
@@ -68,7 +78,7 @@ class Sky(FakeAdapter):
         self.event_date = self.changed
         self.cloudy_date = day if self.cloudy(day) else None
         if "VV" in bands:
-            rng = np.random.default_rng(int(day.replace("-", "")))
+            rng = np.random.default_rng(self.day(scene))
             looks = rng.gamma(4.4, 1 / 4.4, (2, *SHAPE)).astype("float32")
             return {"VV": 0.10 * looks[0], "VH": 0.02 * looks[1],
                     "_crs": "EPSG:32631", "_transform": TRANSFORM}

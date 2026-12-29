@@ -27,6 +27,7 @@ from typing import Callable, Iterable
 import numpy as np
 
 from . import config, db, geo
+from .explain import area, share_of
 
 LOWER = "lower_is_more_change"
 LEVELS = {"low": 0, "medium": 1, "high": 2}
@@ -167,13 +168,15 @@ def severity(score: float, area_m2: float, aoi_area_m2: float, past: list[dict],
         level = "high" if share >= 0.10 else "medium" if share >= 0.02 else "low"
         dates = "no earlier dates" if not n else f"only {n} earlier date{'s' * (n > 1)}"
         return level, (f"With {dates} to compare with, this is judged by size alone: "
-                       f"{share:.1%} of the area.")
+                       f"{share_of(area_m2, aoi_area_m2)} of the site.")
     weaker = sum(1 for h in past
                  if (h["score"] > score if polarity == LOWER else h["score"] < score))
     smaller = sum(1 for h in past if h["area_m2"] < area_m2)
     rank = max(weaker, smaller) / n
     level = "high" if rank >= 0.99 else "medium" if rank >= 0.90 else "low"
     word = "Stronger" if weaker >= smaller else "Larger"
+    if rank == 0:
+        return level, f"Neither stronger nor larger than on any of the {n} earlier dates here."
     if rank == 1:
         return level, f"{word} than anything on the {n} earlier dates at this site."
     return level, f"{word} than {int(rank * 100)}% of the {n} earlier dates at this site."
@@ -499,7 +502,6 @@ def quiet_reason(sightings: list[Sighting], any_crossing: bool) -> str | None:
 def lead(s: Sighting, needed: int) -> str | None:
     """The opening line of an alert: what is new about this event."""
     if "grew" in s.reasons:
-        from .explain import area
         known = " and is now confirmed" if "confirmed" in s.reasons else ""
         once = ("" if s.confidence == "confirmed" else
                 " The new part has been seen once so far.")

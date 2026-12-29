@@ -408,13 +408,15 @@ def test_severity_ranks_the_strongest_change_highest(polarity, strong, weak):
     level, why = alerting.severity(strong, 50.0, AOI_M2, past, polarity)
     assert level == "high" and "Stronger than anything on the 20 earlier dates" in why
     past = [{"score": strong, "area_m2": 100.0}] * 20
-    assert alerting.severity(weak, 50.0, AOI_M2, past, polarity)[0] == "low"
+    level, why = alerting.severity(weak, 50.0, AOI_M2, past, polarity)
+    assert level == "low" and why.startswith("Neither stronger nor larger than on any")
 
 
 def test_severity_without_history_is_judged_by_size_and_says_so():
     level, why = alerting.severity(4.0, AOI_M2 * 0.2, AOI_M2, [], HIGHER)
     assert level == "high" and "no earlier dates" in why and "20.0%" in why
-    assert alerting.severity(4.0, AOI_M2 * 0.001, AOI_M2, [], HIGHER)[0] == "low"
+    level, why = alerting.severity(4.0, AOI_M2 * 0.0001, AOI_M2, [], HIGHER)
+    assert level == "low" and why.endswith("less than 0.1% of the site.")
 
 
 # --- re-scoring -----------------------------------------------------------------------

@@ -153,7 +153,7 @@ def percent(share: float) -> str:
     return "under 1%" if 0 < share < 0.01 else f"{math.floor(share * 100 + 1e-9)}%"
 
 
-def _share(part: float, whole: float) -> str:
+def share_of(part: float, whole: float) -> str:
     pct = 100 * part / whole if whole else 0.0
     return "less than 0.1%" if 0 < pct < 0.1 else f"{pct:.1f}%"
 
@@ -234,7 +234,7 @@ def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_comp
     where = ("in a single patch" if n_components == 1 else
              f"in {n_components} patches, the largest {area(largest_component_m2)}")
     parts = [lead] if lead else []
-    parts.append(f"{area(changed_area_m2)} ({_share(changed_area_m2, aoi_area_m2)} of the "
+    parts.append(f"{area(changed_area_m2)} ({share_of(changed_area_m2, aoi_area_m2)} of the "
                  f"site) changed, {where}.")
     if direction:
         parts.append(_direction(direction))

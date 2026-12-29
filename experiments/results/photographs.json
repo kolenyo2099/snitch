@@ -971,9 +971,9 @@
   ]
  },
  "look uzhnow 2024-09-22 2025-09-20": {
-  "places": 30,
-  "more_than_80_percent": 13,
-  "more_than_95_percent": 5,
+  "places": 31,
+  "more_than_80_percent": 15,
+  "more_than_95_percent": 6,
   "each": [
    {
     "first": "2026-01-06",
@@ -1007,8 +1007,8 @@
    },
    {
     "first": "2026-01-13",
-    "ha": 46.02,
-    "more_than_percent": 93
+    "ha": 17.3,
+    "more_than_percent": 96
    },
    {
     "first": "2026-01-19",
@@ -1017,28 +1017,28 @@
    },
    {
     "first": "2026-04-10",
-    "ha": 0.22,
-    "more_than_percent": 71
+    "ha": 7.67,
+    "more_than_percent": 94
    },
    {
     "first": "2026-05-18",
     "ha": 0.21,
-    "more_than_percent": 38
-   },
-   {
-    "first": "2026-05-22",
-    "ha": 3.23,
-    "more_than_percent": 80
+    "more_than_percent": 40
    },
    {
     "first": "2026-05-25",
-    "ha": 17.03,
+    "ha": 18.72,
     "more_than_percent": 100
    },
    {
     "first": "2026-05-31",
-    "ha": 0.22,
-    "more_than_percent": 99
+    "ha": 3.76,
+    "more_than_percent": 87
+   },
+   {
+    "first": "2026-07-01",
+    "ha": 7.62,
+    "more_than_percent": 98
    },
    {
     "first": "2026-07-29",
@@ -1053,22 +1053,22 @@
    {
     "first": "2026-08-28",
     "ha": 1.65,
-    "more_than_percent": 97
+    "more_than_percent": 98
    },
    {
     "first": "2026-09-05",
     "ha": 1.09,
-    "more_than_percent": 64
+    "more_than_percent": 66
    },
    {
     "first": "2026-09-11",
     "ha": 0.4,
-    "more_than_percent": 81
+    "more_than_percent": 80
    },
    {
     "first": "2026-09-11",
     "ha": 1.15,
-    "more_than_percent": 52
+    "more_than_percent": 51
    },
    {
     "first": "2026-09-14",
@@ -1081,6 +1081,11 @@
     "more_than_percent": 95
    },
    {
+    "first": "2026-09-15",
+    "ha": 3.23,
+    "more_than_percent": 82
+   },
+   {
     "first": "2026-09-21",
     "ha": 2.06,
     "more_than_percent": 100
@@ -1088,49 +1093,49 @@
    {
     "first": "2026-09-21",
     "ha": 0.52,
-    "more_than_percent": 76
+    "more_than_percent": 78
    },
    {
     "first": "2026-09-21",
     "ha": 0.22,
-    "more_than_percent": 95
+    "more_than_percent": 92
    },
    {
     "first": "2026-10-05",
     "ha": 0.4,
-    "more_than_percent": 68
+    "more_than_percent": 73
    },
    {
     "first": "2026-10-11",
     "ha": 0.21,
-    "more_than_percent": 43
+    "more_than_percent": 39
    },
    {
     "first": "2026-11-13",
     "ha": 0.21,
-    "more_than_percent": 15
+    "more_than_percent": 9
    },
    {
     "first": "2026-11-13",
     "ha": 0.32,
-    "more_than_percent": 87
+    "more_than_percent": 89
    },
    {
     "first": "2026-11-14",
-    "ha": 1.65,
-    "more_than_percent": 75
+    "ha": 1.43,
+    "more_than_percent": 78
    },
    {
     "first": "2026-12-10",
     "ha": 1.97,
-    "more_than_percent": 33
+    "more_than_percent": 36
    }
   ]
  },
  "look uzhnow 2025-09-20 2026-09-30": {
-  "places": 30,
-  "more_than_80_percent": 21,
-  "more_than_95_percent": 10,
+  "places": 31,
+  "more_than_80_percent": 23,
+  "more_than_95_percent": 12,
   "each": [
    {
     "first": "2026-01-06",
@@ -1164,8 +1169,8 @@
    },
    {
     "first": "2026-01-13",
-    "ha": 46.02,
-    "more_than_percent": 93
+    "ha": 17.3,
+    "more_than_percent": 98
    },
    {
     "first": "2026-01-19",
@@ -1174,28 +1179,28 @@
    },
    {
     "first": "2026-04-10",
-    "ha": 0.22,
-    "more_than_percent": 99
+    "ha": 7.67,
+    "more_than_percent": 100
    },
    {
     "first": "2026-05-18",
     "ha": 0.21,
-    "more_than_percent": 85
-   },
-   {
-    "first": "2026-05-22",
-    "ha": 3.23,
-    "more_than_percent": 97
+    "more_than_percent": 86
    },
    {
     "first": "2026-05-25",
-    "ha": 17.03,
+    "ha": 18.72,
     "more_than_percent": 100
    },
    {
     "first": "2026-05-31",
-    "ha": 0.22,
-    "more_than_percent": 90
+    "ha": 3.76,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-07-01",
+    "ha": 7.62,
+    "more_than_percent": 99
    },
    {
     "first": "2026-07-29",
@@ -1205,7 +1210,7 @@
    {
     "first": "2026-08-03",
     "ha": 9.19,
-    "more_than_percent": 55
+    "more_than_percent": 53
    },
    {
     "first": "2026-08-28",
@@ -1220,7 +1225,7 @@
    {
     "first": "2026-09-11",
     "ha": 0.4,
-    "more_than_percent": 74
+    "more_than_percent": 76
    },
    {
     "first": "2026-09-11",
@@ -1230,17 +1235,22 @@
    {
     "first": "2026-09-14",
     "ha": 8.02,
-    "more_than_percent": 100
+    "more_than_percent": 99
    },
    {
     "first": "2026-09-14",
     "ha": 0.83,
-    "more_than_percent": 87
+    "more_than_percent": 88
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 3.23,
+    "more_than_percent": 100
    },
    {
     "first": "2026-09-21",
     "ha": 2.06,
-    "more_than_percent": 98
+    "more_than_percent": 99
    },
    {
     "first": "2026-09-21",
@@ -1255,17 +1265,17 @@
    {
     "first": "2026-10-05",
     "ha": 0.4,
-    "more_than_percent": 76
+    "more_than_percent": 82
    },
    {
     "first": "2026-10-11",
     "ha": 0.21,
-    "more_than_percent": 100
+    "more_than_percent": 99
    },
    {
     "first": "2026-11-13",
     "ha": 0.21,
-    "more_than_percent": 65
+    "more_than_percent": 70
    },
    {
     "first": "2026-11-13",
@@ -1274,8 +1284,8 @@
    },
    {
     "first": "2026-11-14",
-    "ha": 1.65,
-    "more_than_percent": 49
+    "ha": 1.43,
+    "more_than_percent": 57
    },
    {
     "first": "2026-12-10",

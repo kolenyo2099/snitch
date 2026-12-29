@@ -542,7 +542,7 @@ And what it marks where nothing was destroyed:
 | Uzhhorod 2022–23 | 13 km² | 8 | 60 of 179 |
 | Suceava 2022–23 | 10 km² | 9 | 54 of 177 |
 | Uzhhorod 2020–21 | 21 km² | 10 | 113 of 359 |
-| Uzhhorod 2026 | 21 km² | 14 | 65 of 233 |
+| Uzhhorod 2026 | 21 km² | 15 | 68 of 232 |
 | Louisville 2019 | 15 km² | 8 | 19 of 25 |
 | Denver 2019 | 16 km² | 10 | 20 of 44 |
 | Minneapolis 2019 | 16 km² | 10 | 17 of 27 |
@@ -552,7 +552,8 @@ The newest image alone comes to 3 to 10 places, 6 on average. Both tests togethe
 
 In two of these towns the places were held against photographs. At about half of them something had
 been built or cleared. At the others nothing stood out, and some were winter weather
-([experiments/](experiments/README.md#8-what-does-battle-damage-mark-in-a-quiet-town)). The test sees
+([experiments/](experiments/README.md#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town)).
+The test sees
 that something changed, and not what. And what changes in a town adds up over the years. So this is a
 method for a town where there is fighting, not for one that might see some.
 
@@ -592,9 +593,9 @@ Built-up ground and forest come from the yearly land cover maps by Impact Observ
 Microsoft (`snitch/landcover.py`): 10 m, since 2017, public files on AWS. Where a map for the year is
 not out yet, the last one before it counts. A site without any built-up ground cannot be watched for
 battle damage, nor one without trees for forest disturbance by radar, and both say so. The map takes
-young growth and plantations for forest too, and is slow to see that a forest has gone. Of the ground
-cleared half a year before or longer it still called a third "trees" at the middle one of seven of the
-places above, and all of it at the worst.
+young growth for forest too, some plantations for forest and others for fields, and is slow to see that
+a forest has gone. Of the ground cleared half a year before or longer it still called a third "trees" at
+the middle one of seven of the places above, and all of it at the worst.
 
 Every image keeps how much of the site each mask took away, and the interface shows it.
 
@@ -1061,9 +1062,9 @@ from the image or when the data folder cannot be written to.
 ## 20. Open
 
 - **No real scenes in the repository.** The methods were tried on real images of places with a
-  known history: clearings in Bolivia, Paraguay and Brazil, the floods on the Platte River in 2019 and
-  below the Kakhovka dam in 2023, the 2020 fires in Napa Valley, the building of a factory in Texas,
-  and seven towns that burnt or were shelled. These are too large to ship, so the tests use synthetic
+  known history: clearings on three continents, the floods on the Platte River in 2019 and below the
+  Kakhovka dam in 2023, the 2020 fires in Napa Valley, the building of a factory in Texas, and seven
+  towns that burnt or were shelled. These are too large to ship, so the tests use synthetic
   scenes, and [experiments/](experiments/README.md) says how to fetch some of them again. The terrain
   rules were tried on the elevation of 13 places, from the Dutch lowland to the Matterhorn.
 - **Radar depends on one archive.** If the Planetary Computer closed, or asked for an account after
@@ -1076,8 +1077,10 @@ from the image or when the data folder cannot be written to.
 - **Where the radar images really belong** nobody knows. They are moved to where the first one lies (§4.3).
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.
-- **R2 was tried in South America only,** at nine places. In the dry forest it finds little that
-  photographs do not show better.
+- **R2 can miss a clearing for weeks.** Stems that are left lying, and soil soaked by rain, can return as
+  much as the forest did (Reiche et al. 2021). Of 410 hectares that were cleared in Velasco, Bolivia, in
+  November and December 2026 it had reported 14 by the end of the year, and the photographs all. Nor does
+  it watch a plantation that the land cover map takes for fields.
 - **Looking back with a radar method** still shows radar pictures only. Photographs (§13.3) are
   looked for when there is an event, and looking back opens none.
 - **Sentinel-2 L1C and Sentinel-1 GRD** are not read.

@@ -24,7 +24,7 @@ import numpy as np
 from scipy import ndimage
 
 import forest
-from places import BANDS, DATA, NOTHING, RESULTS, Place, fault, write_result
+from places import BANDS, NOTHING, RESULTS, Place, fault, write_result
 from snitch import registration
 
 warnings.filterwarnings("ignore")
@@ -88,14 +88,16 @@ def _linear(stored: dict, i: int) -> dict:
 
 def search(name: str) -> dict:
     """How far away the ground of an image lies: where it fits best, up to 1.5 km around, against
-    the twelve images of its orbit that are nearest in time."""
+    the twelve images of its orbit that are nearest in time. Images that show less than half of
+    the ground are left out."""
     fits, far = [], []
     for view in views(name):
-        pictures = [_standing_out(view.picture(i)) for i in range(len(view.at))]
-        h, w = pictures[0].shape
+        whole = {i: view.picture(i).copy() for i in range(len(view.at))}
+        pictures = {i: _standing_out(p) for i, p in whole.items() if np.isfinite(p).mean() > 0.5}
+        h, w = whole[0].shape
         rim, reach = np.outer(np.hanning(h), np.hanning(w)), min(150, h // 2 - 5, w // 2 - 5)
-        for i, picture in enumerate(pictures):
-            near = sorted(range(len(pictures)), key=lambda j: abs(view.at[j] - view.at[i]))[1:13]
+        for i, picture in pictures.items():
+            near = sorted(pictures, key=lambda j: abs(view.at[j] - view.at[i]))[1:13]
             a, b = picture * rim, np.median([pictures[j] for j in near], axis=0) * rim
             fit = np.fft.irfft2(np.fft.rfft2(a) * np.conj(np.fft.rfft2(b)), (h, w))
             fit = np.roll(fit / max(np.sqrt((a ** 2).sum() * (b ** 2).sum()), 1e-9),
@@ -168,7 +170,8 @@ def attempt(name: str, strangers: list[View]) -> dict:
 
 def table() -> None:
     known = json.loads((RESULTS / "other_ground.json").read_text())
-    towns = [n for n in known if (DATA / f"{n}.npz").exists()]
+    squares = {n for names in forest.GROUPS.values() for n in names}
+    towns = [n for n in known if n not in squares]
     for what, names in (("Towns", towns), ("Forest", [n for n in known if n not in towns]),
                         ("All", list(known))):
         print(f"\n{what} ({len(names)} places)")

@@ -73,15 +73,15 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 At first the two catalogues could not be reached from where this was made. Once they could, three
 sites were watched live: a forest in Bolivia, once with photographs and once by radar, and the town of
 Bakhmut. They have about 1,000 images since 2022. What that turned up led to 4,400 radar images of
-twelve places: towns that were shelled, quiet ones, and two floods. What was tried on them, with the
-numbers and what did not work, is in [experiments/](experiments/README.md). Every fault below had passed
-all tests.
+twelve places: towns that were shelled, quiet ones, and two floods. Another 2,500 are of forests on three
+continents. What was tried on them, with the numbers and what did not work, is in
+[experiments/](experiments/README.md). Every fault below had passed all tests.
 
 | What was wrong | Now |
 |---|---|
 | Since 2022 ESA stores photographs with 1,000 added to every value. One archive has taken that off and notes so with each image. On about a million images the note is wrong, and Snitch took it off once more. The forest turned black: 1,800 to 2,400 hectares of "loss" on three dates. This fault came in with the rework described here | The note is held against the darkest ground in the image, and against the date and version of its processing |
 | Some entries of that catalogue lead to files that only paying customers can open, and the image counted as unreadable | The same image is taken from the other archive |
-| Forest disturbance by radar had been tried on invented images only. Held against 553 real clearings it did report the large ones, but also more than a hundred places a year on 10 km² of forest that still stands, nearly all of them "confirmed" | A new version reports about three such places a year and confirms one in ten years. Of the clearings over 10 hectares it reports 89 in 100 on the first image, where it used to be 64. What it misses is said in the description of the method |
+| Forest disturbance by radar had been tried on invented images only. Held against 553 real clearings it did report the large ones, but also more than a hundred places a year on 10 km² of forest that still stands, nearly all of them "confirmed" | A new version reports two to four such places a year, in swamp forest seven, and most of them are never confirmed. It was held against the published method on the same clearings, which found no more and reported three to five times as many places for nothing. What it misses is said in its description |
 | A tile of 110 km can be "0.4% cloud" with that cloud right over the site. On such days clouds passed for new roofs, and while the method learned, for normal ground | A patch of more than ten hectares is not a roof |
 | In the drought of 2024 the whole forest turned pale and red, and the smoke of its fires looked red too. On one day 313 hectares, most of them under smoke, passed for lost forest | What the drought did to the site as a whole is taken out before smoke is looked for |
 | ESA takes the haze off every photograph. On a day of dense smoke it took off more blue than there was, on two thirds of the site, and what was left counted as ground | Ground without any blue in the light of day was not seen. The same rule stands behind the note about the 1,000: should another wrong one slip through, the forest is "not visible" and not gone |
@@ -134,6 +134,9 @@ opening it. What changed, is it real, and is anything being missed?
 - Battle damage was replayed on real radar images: two towns that burnt down, five that were shelled, and
   nine towns and cities in which nothing happened. BUILD.md §8 has what it found, and what it marked for
   nothing.
+- Forest disturbance by radar was tried on 19 squares of forest in South America, Africa and Asia. The
+  published method was rebuilt from its two papers and followed through the same images, step by step, to
+  see what each step of Snitch's own is worth.
 - Alerts were sent to a real ntfy server, with pictures and without, and looked at in its web app.
 - Three installations that the first version had run itself were taken over: verdicts and notes are
   still there, old problems are closed, and the work it had queued up a dozen times over is done once.
@@ -153,8 +156,8 @@ opening it. What changed, is it real, and is anything being missed?
   test message" tries both.
 - **Radar has one source.** If the Planetary Computer closed, five of the nine methods would have
   nothing to compare, or nothing to check their finds against. They would say so.
-- **Forest disturbance by radar** was tried in South America only. In the dry forest there it finds
-  little that photographs do not show better.
+- **Forest disturbance by radar** can miss a clearing for weeks, while the felled trees lie there or rain
+  has soaked the ground. Where the sky allows it, photographs should watch as well.
 - **Browsers:** the page was used in Chromium only, not in Firefox or Safari, nor with a screen reader.
 - **Two methods, one clearing** makes two events.
 - **Looking back** with a radar method shows radar pictures only.

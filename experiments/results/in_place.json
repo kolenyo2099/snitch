@@ -93,8 +93,8 @@
  },
  "edges uzhnow": {
   "orbit 29": {
-   "as they lie, dB": 2.06,
-   "in place, dB": 1.91
+   "as they lie, dB": 1.91,
+   "in place, dB": 1.6
   },
   "orbit 80": {
    "as they lie, dB": 4.57,
@@ -417,21 +417,21 @@
   "orbit 29": {
    "images": [
     51,
-    60
+    59
    ],
    "usual spread, as they lie and in place, dB": [
     1.27,
     1.22
    ],
    "differs, as they lie and in place": [
-    1.32,
-    1.34
+    1.27,
+    1.28
    ],
    "left of the noise": [
     0.59,
     1.0
    ],
-   "differs more, the more is left": 0.1
+   "differs more, the more is left": -0.21
   },
   "orbit 80": {
    "images": [

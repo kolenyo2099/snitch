@@ -17,6 +17,7 @@ in the repository; `fetch.py` reads them again.
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about three quarters |
 | [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Site activity: nearly always a building site. Battle damage: at about half of the places something new was built or cleared, at the others photographs show nothing | Nothing was changed. The methods say so |
+| [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -96,14 +97,14 @@ confirmed alert:
 |---|---|---|---|---|---|
 | Gaza City | 2.7 % | 94.6 % | Uzhhorod 2022–23 | 0.3 % | 2.6 % |
 | Bakhmut | 5.3 % | 65.6 % | Uzhhorod 2020–21 | 3.1 % | 6.4 % |
-| Marinka | 11.0 % | 63.8 % | Uzhhorod 2026 | 0.6 % | 7.9 % |
+| Marinka | 11.0 % | 63.8 % | Uzhhorod 2026 | 0.6 % | 7.4 % |
 | Popasna | 2.9 % | 36.8 % | Ternopil | 0.6 % | 1.7 % |
 | Rubizhne | 3.1 % | 38.3 % | Chernivtsi | 0.2 % | 1.4 % |
 | | | | Suceava | 0.3 % | 3.9 % |
 | | | | Amman | 0.4 % | 3.0 % |
 
 What is found has its price in the quiet towns. The confirmed places there went from 2.7–8.2 to
-3.8–14.4 a year on 10 km², and the dates with a message from 14–25 % to 22–34 % of all.
+3.8–14.9 a year on 10 km², and the dates with a message from 14–25 % to 22–34 % of all.
 
 The share that is marked follows the fighting, some weeks behind:
 
@@ -261,8 +262,8 @@ banks. This is the usual difference from the average there, for each orbit (`in_
 | in place | 1.6 dB | 1.7 dB | 1.7 dB | 1.5 dB |
 | Uzhhorod 2022–23, as they lie | 3.8 dB | 1.9 dB | 3.3 dB | 1.7 dB |
 | in place | 1.6 dB | 1.6 dB | 1.6 dB | 1.5 dB |
-| Uzhhorod 2026, as they lie | 2.1 dB | 4.6 dB | 4.2 dB | 2.5 dB |
-| in place | 1.9 dB | 1.6 dB | 1.7 dB | 1.5 dB |
+| Uzhhorod 2026, as they lie | 1.9 dB | 4.6 dB | 4.2 dB | 2.5 dB |
+| in place | 1.6 dB | 1.6 dB | 1.7 dB | 1.5 dB |
 
 **What it changes for the methods.**
 
@@ -278,7 +279,7 @@ banks. This is the usual difference from the average there, for each orbit (`in_
   | Rubizhne | 36.0 % | 38.3 % | | |
   | Uzhhorod 2020–21 (quiet) | 14.3 % | 6.4 % | 8.7 | 10.0 |
   | Uzhhorod 2022–23 (quiet) | 1.9 % | 2.6 % | 7.5 | 8.5 |
-  | Uzhhorod 2026 (quiet) | 4.5 % | 7.9 % | 14.9 | 14.4 |
+  | Uzhhorod 2026 (quiet) | 4.7 % | 7.4 % | 14.9 | 14.9 |
   | Suceava (quiet) | 2.7 % | 3.9 % | 4.5 | 9.1 |
   | Ternopil (quiet) | 1.4 % | 1.7 % | 6.0 | 7.1 |
   | Chernivtsi (quiet) | 1.5 % | 1.4 % | 4.3 | 4.3 |
@@ -400,7 +401,7 @@ The result says so when much was taken for the weather.
 
 ## 8. What do battle damage and site activity mark in a quiet town?
 
-**Why.** Battle damage confirms 4 to 14 places a year on 10 km² in towns where nobody fights, site activity
+**Why.** Battle damage confirms 4 to 15 places a year on 10 km² in towns where nobody fights, site activity
 9 to 16. Whoever gets such a message wants to know whether anything is there.
 
 **Method.** `photographs.py` takes two clear photographs (Sentinel-2) of the same season, one from before
@@ -417,16 +418,17 @@ year. So the same places were also compared between two photographs from before 
 |---|---|---|---|---|
 | Uzhhorod 2022–23 | 17 | 3 and 1 | 6 and 3 | 12 and 9 |
 | Suceava 2022–23 | 14 | 3 and 1 | 5 and 3 | 8 and 4 |
-| Uzhhorod 2026 | 30 | 6 and 2 | 13 and 5 | 21 and 10 |
-| together | 61 | 12 and 3 | 24 and 11 | 41 and 23 |
+| Uzhhorod 2026 | 31 | 6 and 2 | 15 and 6 | 23 and 12 |
+| together | 62 | 12 and 3 | 26 and 12 | 43 and 25 |
 
-- At about half of the places something had really changed. That is what it takes to get from 24 to 41,
+- At about half of the places something had really changed. That is what it takes to get from 26 to 43,
   if such a change always comes out above the 80 %.
 - What it was can be seen in the pictures that the script writes: new blocks of flats, halls, a sports
   ground, a yard cleared next to a shopping centre.
 - The doubt was right. Held against chance alone, six in ten would have passed for real.
 - At the others nothing stands out in the photographs. Eight of the places in Uzhhorod in 2026 were first
-  seen between 6 and 19 January, among them four of 6 to 46 ha, scattered over town: winter weather.
+  seen between 6 and 19 January. Four of those cover 6 to 36 ha each, in patches scattered over the whole
+  town, which is what winter weather does.
 - With the images where the archive put them (experiment 5), Suceava had 7 confirmed places and 6 of them
   above 80 %. The 7 that came with moving them add only 2.
 
@@ -448,6 +450,71 @@ their marks in a quiet town.
 **Not settled.** A photograph has pixels of 10 m and does not show everything that radar does, such as a
 roof that was taken off and put on again between the two days.
 
+## 9. Does an image show the site at all?
+
+**Why.** In three forests far apart, the images with the most places for nothing were taken within three
+days, by the same satellite: 30 May 2026 in Peru, 31 May in Bolivia, 1 June in Cambodia, all by
+Sentinel-1D. Next to its neighbours such an image is as sharp as any, but it shows other ground. ESA has
+described the fault (technical note ESA-EOPG-EOPGMQ-TN-2026-91, of which only excerpts could be read from
+here): from 29 May, 16:03 UTC, the clock of the satellite was wrong. After a fifth of a second it is
+1.2 km further on.
+
+**How many are there?** Experiment 5 had looked for images that lie up to 80 m off. `other_ground.py
+search` looks up to 1.5 km around. Of 6,919 images of 33 places, only those with this fault lie more than 70 m
+off, seven in all ([results/far_search.json](results/far_search.json)). (One of the Platte, frozen in January
+2018, fits as well 130 m away as in its place. That is chance.) In 46 cities the last image with the fault was taken at
+16:19 UTC on 1 June, and the first one that is right again at 21:45. The ground lies 1.21 to 1.23 km too
+far south on the way south, as far north on the way north, and 170 to 350 m too far east. Nothing in the
+file says so. In mountains the image can look as if it were in place, because the archive has worked the
+slopes of the right place into it.
+
+**What it does.** Quiet Uzhhorod for 40 days around 1 June, with that image and without it (`replay.py
+uzhnow 2026-05-22 40`, `clock-fault-used-…` and `clock-fault-left-out-…` in
+[results/replays.json](results/replays.json)). On that day:
+
+| | with it | without it |
+|---|---|---|
+| Battle damage | 8 alerts, 1,369 ha | nothing |
+| Site activity | 2 alerts, 609 ha | nothing |
+| Flooding | nothing | nothing |
+
+None of it was confirmed, because the next image showed the town again.
+
+**A rule for the next time.** A list of known faults only helps after the fact. So Snitch compares
+pictures, as somebody would who lays two photographs on top of each other: what stands out from the 200 m
+around it, in the new image and in the average of the last three. An image is refused if it fits clearly
+better (by 0.15, as a correlation) in one other place than in its own, and than in any third.
+
+**Result.** `other_ground.py try` cuts windows out of the images of 27 places and shows each to Snitch
+three times: as it is; with the ground that lies 1.2 km further along the flight; and as if everything on
+the ground were new since the last image, for which it is held against another place. Only the second may
+be refused. The rule was chosen by windows in the middle. What it is worth shows in the corners
+([results/other_ground.json](results/other_ground.json)):
+
+| Window | as it is: refused | all new: refused | 1.2 km further: recognised | images with the fault: recognised |
+|---|---|---|---|---|
+| 2 km, corners | 0 of 7,452 | 2 of 6,071 | 98.0 % | 24 of 28 |
+| 2 km, middle | 0 of 1,863 | 1 of 1,600 | 94.5 % | 6 of 7 |
+| 3.5 km | 0 of 983 | 0 of 618 | 98.3 % | 7 of 7 |
+| 5 km | 0 of 1,863 | 0 of 1,188 |  | 7 of 7 |
+
+**What was tried:**
+
+- *Comparing with what was learned* instead of the last images. After some years much has been felled or
+  built, and 1 to 2 % of the good images of 2 km fit better elsewhere. So that only raises the suspicion.
+- *Better elsewhere than in place, and nothing else.* Right for all 4,372 real windows. But where everything
+  on the ground is new, an image fits nowhere, and by chance a little better in some places than in others.
+  Up to 62 in 100 such images of 2 km were refused. After a flood or a battle that would be the one image
+  that matters. Asking for one place that stands out ended it.
+- *Searching only along the flight.* No safer, and near the poles the satellites do not fly north to south.
+
+**Decision.** The known fault is in `snitch/constellation_events.json`, the rule is `displaced` in
+`snitch/registration.py`. Such an image is neither judged nor learned from. It stays on record with its
+picture and the reason.
+
+**Not settled.** On 2 km of forest without fields, roads or rivers there is little to go by, and on frozen
+fields half of the displaced images were not recognised. Nor would one be that lies more than 1.7 km off.
+
 ## Running them
 
 ```bash
@@ -462,6 +529,9 @@ roof that was taken off and put on again between the two days.
 .venv/bin/python experiments/fetch.py platte -95.8900 41.0600 2018-12-01 2019-06-30 --km 8
 .venv/bin/python experiments/flood.py platte --wet 2019-03-14 2019-06-30
 .venv/bin/python experiments/flood.py oleshky8 --wet 2023-06-06 2023-06-20
+.venv/bin/python experiments/other_ground.py search marinka
+.venv/bin/python experiments/other_ground.py try marinka               # needs bakhmut, K1 and platte
+.venv/bin/python experiments/other_ground.py table
 ```
 
 `--code PATH` lets `replay.py` and `flood.py` run another copy of Snitch, for example an older version

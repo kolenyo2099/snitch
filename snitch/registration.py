@@ -30,7 +30,7 @@ from scipy import fft, ndimage
 
 BANDS = ("VV", "VH")
 #: An image is read so many pixels beyond the site, or moving it would leave a gap at the edge.
-#: Further than that no image is moved. Among 6,900 images of 27 places, none lay between 7 pixels
+#: Further than that no image is moved. Among 6,900 images of 33 places, none lay between 7 pixels
 #: and the 120 of a wrong clock. So where the search ends beyond ``DOUBT_PX``, the place the image
 #: belongs to may well be out of reach.
 REACH_PX, DOUBT_PX = 8, 6.5

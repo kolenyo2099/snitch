@@ -1,6 +1,6 @@
 """Live smoke test against the public Earth Search catalogue. No credentials.
 
-Run with:  pytest tests/test_real_data.py -m live -v --no-header
+Run with:  SNITCH_LIVE=1 python -m pytest tests/test_real_data.py -v
 Skipped by default so CI stays offline.
 """
 import os
@@ -11,7 +11,7 @@ import pytest
 
 from snitch import adapters
 
-pytestmark = pytest.mark.skipif(
+live = pytest.mark.skipif(
     os.environ.get("SNITCH_LIVE") != "1",
     reason="live network test; set SNITCH_LIVE=1 to run")
 
@@ -29,12 +29,14 @@ def scene():
     return a, scenes[0]
 
 
+@live
 def test_search_returns_optical_scenes(scene):
     _, s = scene
     assert s.collection == "sentinel-2-l2a"
     assert s.collection not in adapters.SAR_COLLECTIONS
 
 
+@live
 def test_windowed_load_returns_real_reflectance(scene):
     """The regression that broke production: unsigned S3 reads and band lookup."""
     a, s = scene
@@ -57,6 +59,7 @@ def test_optical_project_never_selects_a_radar_adapter():
     assert adapters.sensor_of("earthsearch") == "S2"
 
 
+@live
 def test_pagination_never_leaks_another_collection():
     """Root cause of the production failure: the STAC `next` link is method=POST with
     the filters in its body. Re-issuing it without that body returns the unfiltered

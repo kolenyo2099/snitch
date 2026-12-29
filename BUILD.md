@@ -755,7 +755,7 @@ therefore measured up to the last time the process that asks was itself awake, n
   images, dead sources, killed workers.
 - **Messages**: every way a channel can fail, against a clock that can be moved.
 
-`SNITCH_LIVE=1` adds four tests against the real Earth Search catalogue. Those that compare R9 with
+`SNITCH_LIVE=1` adds three tests against the real Earth Search catalogue. Those that compare R9 with
 the reference package run where that package and an Earth Engine account are.
 
 When a rule is added, break it on purpose and see a test fail. A rule that can be removed without

@@ -1,11 +1,13 @@
 """A monitor that was set up with an earlier version of a method keeps working, keeps what
 its owner chose, and says what is different."""
 import json
+import sqlite3
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from snitch import db, recipes
+from snitch import db, recipes, status
 from test_monitoring import method, night, problems, runs, site  # noqa: F401
 from test_pipeline import _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
@@ -61,6 +63,64 @@ def test_opening_an_old_database_upgrades_it(env):  # noqa: F811
     params = json.loads(method(again, p)["params_json"])
     again.close()
     assert params["threshold"] == 3.0 and "max_iterations" not in params
+
+
+@pytest.fixture
+def taken_over(tmp_path, monkeypatch):
+    """A database the first version wrote, opened by this one."""
+    path = str(tmp_path / "t.db")
+    old = sqlite3.connect(path)
+    old.executescript(Path(__file__).with_name("old_installation.sql").read_text())
+    old.close()
+    monkeypatch.setattr(db, "DB_PATH", path)
+    con = db.connect()
+    yield con
+    con.close()
+
+
+def test_the_problems_of_the_old_version_do_not_stay_for_ever(taken_over):
+    """It never closed one when it was over. A site that was fine opened with "No radar
+    images from the chosen orbit", and an hour later that went out as a message."""
+    con = taken_over
+    assert con.execute("SELECT COUNT(*) FROM diagnostic WHERE code='ORBIT_MISMATCH'"
+                       ).fetchone()[0], "it is still there to look up"
+    assert problems(con).keys() <= {"METHOD_UPDATED"}
+    assert status.overview(con)["sites"][0]["state"]["level"] != "attention"
+
+
+def test_verdicts_and_notes_on_alerts_become_those_of_the_event(taken_over):
+    events = {e["id"]: e for e in status.events(taken_over)["items"]}
+    assert [events[n]["user_status"] for n in (1, 2)] == ["true", "true"], \
+        "a later alert that nobody judged does not undo the verdict on the first"
+    assert events[1]["user_note"] == "Seen from the road.\nThe dam is open."
+    assert events[2]["user_note"] is None
+
+
+def test_an_old_event_is_no_larger_than_its_site_and_new_only_once(taken_over):
+    """Areas were added up over all dates, and every date raised an alert."""
+    e = status.event(taken_over, 1)
+    assert e["area_m2"] < e["largest_area_m2"] == 12465700 < 16e6
+    assert [a["headline"].split(",")[0] for a in e["alerts"]] == [
+        "new change", "change still there", "change still there"]
+
+
+def test_every_page_of_an_old_installation_opens(taken_over, client):
+    v1 = "/api/v1"
+    p, *_ = client.get(f"{v1}/projects").json()["items"]
+    runs, alerts = (client.get(f"{v1}/projects/{p['uuid']}/{what}").json()["items"]
+                    for what in ("runs", "alerts"))
+    assert (len(runs), len(alerts)) == (4, 4)
+    pages = ["/overview", "/events", "/health", "/config", f"/projects/{p['uuid']}",
+             *(f"/runs/{r['uuid']}" for r in runs), *(f"/alerts/{a['uuid']}" for a in alerts),
+             f"/projects/{p['uuid']}/history", f"/alerts/{alerts[0]['uuid']}/export"]
+    assert {page: client.get(v1 + page).status_code for page in pages} == {
+        page: 200 for page in pages}
+
+
+def test_a_new_version_names_settings_as_the_form_does(taken_over):
+    said = taken_over.execute("SELECT message FROM diagnostic WHERE code='METHOD_UPDATED' AND"
+                              " message LIKE 'Site activity%'").fetchone()["message"]
+    assert said.endswith("start again from the new default: Smallest change to report.")
 
 
 @pytest.fixture

@@ -248,14 +248,14 @@ def upgrade(con) -> int:
         moved += 1
         note = recipe.get("upgrade", {}).get("note")
         if note:
-            lost = [k for k in sorted(reset & set(old)) if old[k] != params.get(k)
-                    and k != "threshold_provenance"]
+            lost = [k for k in PARAMS if k in reset & set(old) and old[k] != params.get(k)]
             db.diagnostic(
                 con, "METHOD_UPDATED", "info",
                 f"{recipe['display_name']} works differently since version "
                 f"{recipe['version']}. {note} Scores from before the update are not "
                 "comparable with new ones."
-                + (f" Set back to the new default: {', '.join(lost)}." if lost else ""),
+                + (" These settings start again from the new default: "
+                   f"{', '.join(PARAMS[k].label for k in lost)}." if lost else ""),
                 project_id=m["project_id"],
                 detail={"recipe": recipe["id"], "from": m["recipe_version"],
                         "to": recipe["version"], "before": {k: old[k] for k in lost}})

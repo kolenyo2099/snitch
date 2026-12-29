@@ -290,7 +290,7 @@ def headline(a: dict, told: str | None = None) -> str:
         return f"change confirmed, {size}"
     if "stronger" in reasons:
         return f"change is now {a['severity']} severity"
-    return f"new change, {size}"
+    return f"change still there, {size}" if "seen" in reasons else f"new change, {size}"
 
 
 def queue(con, project_id: int, incident_ids: list[int], attempt: int = 0,

@@ -271,7 +271,8 @@ _ADDED_COLUMNS = {
     # the computer got round to it.
     "run": (("scene_id", "TEXT"), ("sensed_at", "TEXT")),
     # Ground this alert covers that no earlier alert of its event did, why it was raised
-    # (opened, confirmed, grew, stronger), and what its severity was judged against.
+    # (opened, confirmed, grew, stronger; "seen" for those of the first version, which
+    # raised one on every date), and what its severity was judged against.
     # Photographs for an alert that came from radar (see ``photographs``).
     "alert": (("new_area_m2", "REAL"), ("severity_basis", "TEXT"), ("reason", "TEXT"),
               ("photographs_json", "TEXT")),
@@ -294,11 +295,29 @@ _BACKFILL = {
                          " WHERE o.id=run.target_observation_id)",
     ("run", "sensed_at"): "UPDATE run SET sensed_at=(SELECT sensed_at FROM observation o"
                           " WHERE o.id=run.target_observation_id)",
-    # The event's verdict starts as whatever was last said about it.
+    # Verdicts and notes used to belong to single alerts. The event takes over the last
+    # verdict anybody gave, and every note.
     ("incident", "user_status"):
         "UPDATE incident SET user_status=COALESCE((SELECT user_status FROM alert a"
-        " WHERE a.incident_id=incident.id ORDER BY a.sensed_at DESC, a.id DESC LIMIT 1),"
-        " 'new')",
+        " WHERE a.incident_id=incident.id AND a.user_status!='new'"
+        " ORDER BY a.sensed_at DESC, a.id DESC LIMIT 1), 'new')",
+    ("incident", "user_note"):
+        "UPDATE incident SET user_note=(SELECT group_concat(user_note, char(10)) FROM"
+        " (SELECT user_note FROM alert a WHERE a.incident_id=incident.id AND"
+        " TRIM(user_note)!='' GROUP BY user_note ORDER BY MIN(a.sensed_at)))",
+    # Areas used to be added up over all dates, so an event could be larger than its site.
+    ("incident", "told_json"):
+        "UPDATE incident SET cumulative_area_m2=COALESCE((SELECT MAX(changed_area_m2) FROM"
+        " alert a WHERE a.incident_id=incident.id), cumulative_area_m2)",
+    ("alert", "reason"):
+        "UPDATE alert SET reason=CASE WHEN EXISTS (SELECT 1 FROM alert e WHERE"
+        " e.incident_id=alert.incident_id AND (e.sensed_at, e.id)<(alert.sensed_at, alert.id))"
+        " THEN 'seen' ELSE 'opened' END",
+    # Problems were never closed when they were over, so a site that is fine would open
+    # with a list of old ones for ever. What still holds is reported again at the next check.
+    ("diagnostic", "last_seen_at"):
+        "UPDATE diagnostic SET resolved_at=strftime('%Y-%m-%dT%H:%M:%S+00:00','now')"
+        " WHERE resolved_at IS NULL",
 }
 
 

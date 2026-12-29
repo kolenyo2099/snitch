@@ -538,11 +538,17 @@ def test_an_image_says_what_hid_the_ground_and_how_much_of_it(client, records):
     records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
         "scl_shadow": 300, "snow": 100, "nodata": 0, "clear_sky": None})
     records.run(site, "2025-05-06", valid_fraction=1.0, mask_summary={"nodata": 0})
-    cloudy, clear = (client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
-                     records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
+    # A quarter of what is built up was under cloud, and a fifth of the site is fields.
+    records.run(site, "2025-05-11", valid_fraction=0.75, scoreable_fraction=0.8,
+                mask_summary={"scl_shadow": 200, "built_up": 200})
+    cloudy, clear, town = (
+        client.get(f"{V1}/runs/{r['uuid']}").json()["hidden"] for r in
+        records.con.execute("SELECT uuid FROM run ORDER BY sensed_at").fetchall())
     assert [(h["label"], round(h["share"], 3)) for h in cloudy] == [
         ("Cloud or shadow, by Sentinel-2's own map", 0.45), ("Snow or ice", 0.15)]
     assert clear == []
+    assert {h["label"]: round(h["share"], 3) for h in town} == {
+        "Cloud or shadow, by Sentinel-2's own map": 0.2, "Not built up before the fighting": 0.2}
 
 
 def test_a_result_of_an_earlier_version_reads_like_any_other(client, records):

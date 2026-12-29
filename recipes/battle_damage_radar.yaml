@@ -38,7 +38,7 @@ reference:
   url: "https://doi.org/10.1016/j.rse.2025.115025"
   note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far; here every image is tested by itself, and the next one has to confirm. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are close to those of the author's own application, but not the same."
 limitations:
-  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it found nearly every destroyed area above 10 hectares, one in two of 2 to 10 hectares, and few smaller ones. A single destroyed house does not show."
+  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it confirmed 6 of 7 destroyed areas above 10 hectares, 6 of 8 of 2 to 10 hectares, and 3 of 22 smaller ones. A single destroyed house does not show."
   - "It also reports what is no damage: in four American cities where nothing had happened, 3 to 10 confirmed places a year for every 10 km² of town. Building sites are among them."
   - "It sees that something changed, not why. Rubble, clearing up and new buildings look alike."
   - "Rain, frost or wet snow can mark a large part of a town on one image. The next one does not confirm that."

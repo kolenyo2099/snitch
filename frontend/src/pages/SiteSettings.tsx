@@ -315,22 +315,25 @@ function Verdict({ got, isNew, stricter }: {
 function LookBack({ s, m, reload, fixed, found }: {
   s: SiteDetail; m: Method; reload: () => void; fixed: boolean; found: number;
 }) {
-  const [years, setYears] = useState(2);
+  // 0 stands for all of it, where that has a beginning.
+  const [years, setYears] = useState(fixed ? 0 : 2);
   const [note, setNote] = useState<string>();
   const { busy, error, run } = useAction();
   const at = s.work?.kind === "backtest" && s.work.methodology_id === m.id;
+  const most = fixed ? (Date.now() - Date.parse(String(m.params.war_start))) / (365 * 864e5) : 9;
   return (
     <Fold title="Look back at earlier years" count={found || undefined}>
       <p>Snitch scores the images of past years as if it had been watching then. The results show
-        up in the chart above and count as images scored so far. Nobody is notified.
-        {fixed && " It goes back to the start of the fighting at most."}</p>
+        up in the chart above and count as images scored so far. Nobody is notified.</p>
       <div className="row wrap end">
         <label className="pickone"><span>Look back</span>
           <select value={years} onChange={(e) => setYears(+e.target.value)}>
-            {[1, 2, 3, 5].map((n) => <option key={n} value={n}>{plural(n, "year")}</option>)}
+            {fixed && <option value={0}>to the start of the fighting</option>}
+            {[1, 2, 3, 5].filter((n) => n < most)
+              .map((n) => <option key={n} value={n}>{plural(n, "year")}</option>)}
           </select></label>
         <button type="button" className="btn" disabled={!!busy || at} onClick={() => run("back", async () => {
-          const got = await api.lookBack(s.uuid, m.id, years);
+          const got = await api.lookBack(s.uuid, m.id, years || undefined);
           setNote(got.warning ?? "Started. New images go first in the meantime.");
           reload();
         })}>{(busy || at) && <Spinner />}{at ? "Looking back" : "Start"}</button>

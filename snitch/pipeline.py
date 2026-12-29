@@ -388,6 +388,13 @@ def _write_observation(con, project, scene, valid_fraction, mask_summary, status
 
 # --- can the site be seen? ---------------------------------------------------
 
+def _not_clouds(sensor: str) -> dict:
+    """The usual advice for a site that cannot be seen is to add a method that uses radar."""
+    return {"remedy": "Radar sees through clouds, so the weather is not the cause. Either no "
+                      "satellite passed or the archive is behind: check the image sources "
+                      "under Settings."} if sensor == "S1" else {}
+
+
 def _check_overdue(con, project, recipe):
     sensor = recipe["sensor"]
     last = con.execute("SELECT MAX(sensed_at) t FROM observation WHERE project_id=?"
@@ -406,7 +413,7 @@ def _check_overdue(con, project, recipe):
         db.condition(con, "ACQUISITION_OVERDUE", "error",
                      f"{seen}. One is expected about every {every} days, so a change now "
                      "would go unnoticed.", project_id=project["id"], key=sensor,
-                     detail={"last_usable": last, "days": days})
+                     detail={"last_usable": last, "days": days, **_not_clouds(sensor)})
     else:
         db.resolve(con, project["id"], "ACQUISITION_OVERDUE", key=sensor)
 
@@ -445,7 +452,7 @@ def _check_visibility(con, project, recipe, methodology_id):
         db.condition(con, "PERSISTENT_OCCLUSION", "warning",
                      f"None of the last {len(blind)} images, since "
                      f"{blind[-1]['sensed_at'][:10]}, showed enough of this site.",
-                     project_id=project["id"], key=sensor)
+                     project_id=project["id"], key=sensor, detail=_not_clouds(sensor))
     else:
         db.resolve(con, project["id"], "PERSISTENT_OCCLUSION", key=sensor)
 
@@ -1393,6 +1400,24 @@ def _bars(threshold: float, params: dict, polarity: str, px_area: float) -> dict
             "smallest": alerting.min_pixels(params.get("min_mapping_unit_m2", 0), px_area)}
 
 
+def changed_ground(con, run) -> dict | None:
+    """The outline of all ground that differed from normal on one image, whether it was news
+    or not. An alert only has its own event, and a look back has none at all."""
+    import rasterio
+    summary = json.loads(run["summary_json"] or "{}")
+    path = summary.get("changed_area_m2") and artifacts.local_path(con, run["score_raster_id"])
+    # Results of the first version do not say what they were judged by.
+    if not path or not os.path.exists(path) or "threshold" not in summary:
+        return None
+    with rasterio.open(path) as src:
+        score, transform, crs = src.read(1), src.transform, str(src.crs)
+    polarity = summary.get("polarity", "")
+    bars = _bars(summary["threshold"], json.loads(run["params_json"]), polarity,
+                 geo.pixel_area_m2(transform))
+    crossing = alerting.strength(score, polarity) >= bars["level"]
+    return geo.vectorise(alerting.patches(crossing, bars["smallest"])[0] > 0, transform, crs)
+
+
 def _share_of(layer: np.ndarray, mask: np.ndarray) -> float:
     return float((layer & mask).sum()) / max(int(mask.sum()), 1)
 
@@ -1553,6 +1578,7 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
         con, (~look.invalid).astype("float32"), look.data["_crs"], look.data["_transform"],
         meta={"kind": "valid_mask", "run": row["uuid"], "masks": look.masked}))
     summary = {"valid_fraction": vf, "mask_summary": look.masked,
+               "scoreable_fraction": look.data.get("_scoreable_fraction", 1.0),
                "threshold": params.get("threshold", det.spec.default_threshold),
                "units": det.spec.score_units, "polarity": det.spec.score_polarity,
                "no_alert_reason": "gated", "no_alert_reason_text":
@@ -1857,11 +1883,11 @@ def _yield_to_live_work(con) -> None:
 
 
 def _backtest(con, job, p, m, recipe, det, params, payload):
-    years = payload.get("years", 3)
-    end = _now()
-    split = end - timedelta(days=365 * years)
-    if params.get("war_start"):
-        split = max(split, _dt(params["war_start"]))
+    years, end = payload.get("years"), _now()
+    split = end - timedelta(days=365 * (years or 3))
+    if params.get("war_start"):         # before that there was no destruction to look for
+        war = _dt(params["war_start"])
+        split = max(split, war) if years else war
     baseline_id = None
     if det.spec.needs_baseline:
         baseline_id, params = _backtest_baseline(con, job, p, m, recipe, det, params, split)

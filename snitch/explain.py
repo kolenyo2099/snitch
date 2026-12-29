@@ -255,9 +255,9 @@ NO_ALERT_REASONS = {
                  "change to report.",
     "awaiting_confirmation": "A change is visible, but this method asks to see it on more "
                              "dates in a row before calling it confirmed.",
-    "continuing": "The change that was already reported is still there, with little or no "
+    "continuing": "The change that was known already is still there, with little or no "
                   "new ground.",
-    "hysteresis": "The change that was already reported is still faintly visible, below the "
+    "hysteresis": "The change that was known already is still faintly visible, below the "
                   "threshold.",
     "gated": "Not scored: too much of the site was hidden on this date.",
     "baseline_missing": "Not scored: this method had not learned yet what is normal here.",

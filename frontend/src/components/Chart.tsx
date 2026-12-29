@@ -18,7 +18,10 @@ export function outcome(r: Result): string {
   if (r.status === "skipped") return "Not scored, too much was hidden";
   if (r.alerts.length > 1) return `${r.alerts.length} alerts`;
   if (r.alerts.length) return "1 alert";
-  return r.reason_text ?? (r.new_area ? "Would have been reported" : "Nothing new");
+  // Only a look back has new ground without an alert. Whether it would have been reported is
+  // for the images after it to say.
+  return r.reason_text ?? (r.new_area ? `${area(r.new_area)} changed for the first time`
+    : "Nothing new");
 }
 
 /** Which part of the time line is on show, and the buttons to choose it. Charts that share one

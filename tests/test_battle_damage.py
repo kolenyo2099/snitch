@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import adapters, baseline, db, geo, landcover, pwtt, worker
+from snitch import adapters, baseline, db, geo, landcover, pipeline, pwtt, worker
 from snitch.adapters import SceneRef
 from snitch.detectors import REGISTRY
 from snitch.recipes import REGISTRY as RECIPES
@@ -339,6 +339,24 @@ def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(
     assert before["taken"] < radar.destroyed.isoformat()[:10] < after["taken"]
 
 
+def test_an_image_shows_where_the_ground_differs_with_or_without_an_alert(town, client):
+    """The last image raised no alert, because the destruction was known by then. It is still
+    there, and the page of that image said how large it is but not where."""
+    con, radar = town
+    _watch(con, _site(con, radar))
+    runs = con.execute("SELECT * FROM run ORDER BY sensed_at").fetchall()
+    assert not con.execute("SELECT 1 FROM alert WHERE run_id=?", (runs[3]["id"],)).fetchone()
+    got = [client.get(f"/api/v1/runs/{r['uuid']}/changed").json() for r in runs]
+    assert [g["run"] for g in got] == [r["uuid"] for r in runs]
+    assert got[0]["geometry"] is None, "before the destruction"
+    for r, g in list(zip(runs, got))[1:]:
+        assert geo.area_km2(g["geometry"]) * 1e6 == pytest.approx(
+            json.loads(r["summary_json"])["changed_area_m2"], rel=0.02)
+    # What was judged by a lost file, or by an earlier version, has a page as well.
+    con.execute("UPDATE run SET summary_json=json_remove(summary_json,'$.threshold')")
+    assert client.get(f"/api/v1/runs/{runs[3]['uuid']}/changed").json()["geometry"] is None
+
+
 def _picture(con, alert, name):
     row = con.execute("SELECT meta_json FROM artifact WHERE id=?",
                       (alert[f"{name}_chip_id"],)).fetchone()
@@ -377,6 +395,17 @@ def test_a_site_is_never_blind_because_one_orbit_stopped(town):
     assert said["severity"] == "error" and json.loads(said["detail_json"])["key"] == "battle_damage_radar"
     assert "on orbit 64 or 137" in said["message"] and "8, 100" in said["message"]
     assert "longer reference period" in json.loads(said["detail_json"])["remedy"]
+
+
+def test_a_town_that_radar_has_not_seen_is_not_told_to_try_radar(town):
+    from snitch import status
+    con, radar = town
+    radar.orbits = {64: (40, 900)}
+    _watch(con, _site(con, radar, war_start=(radar.now - timedelta(days=90)).date()
+                      .isoformat()))
+    overdue, = [g for g in status.problems(con) if g["code"] == "ACQUISITION_OVERDUE"]
+    assert "a change now would go unnoticed" in overdue["message"]
+    assert "the weather is not the cause" in overdue["remedy"]
 
 
 def test_a_place_without_buildings_is_not_watched_for_battle_damage(town):
@@ -473,13 +502,14 @@ def test_another_start_of_the_fighting_is_another_town_to_compare_with(town, cli
     assert json.loads(kept["params_json"])["war_start"] == later and kept["s"]
 
 
-def test_looking_back_goes_to_the_start_of_the_fighting_and_opens_nothing(town, client):
+@pytest.mark.parametrize("asked", ["", "years=3&"], ids=["since it began", "three years"])
+def test_looking_back_goes_to_the_start_of_the_fighting_and_opens_nothing(town, client, asked):
     con, radar = town
     m = _watch(con, _site(con, radar, war_start=(radar.now - timedelta(days=200)).date()
                           .isoformat()))
     events = con.execute("SELECT COUNT(*) n FROM incident").fetchone()["n"]
     uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
-    client.post(f"/api/v1/projects/{uuid}/backtest?years=3&methodology={m['id']}")
+    client.post(f"/api/v1/projects/{uuid}/backtest?{asked}methodology={m['id']}")
     read = len(radar.read)
     for _ in range(40):
         if not worker.run_one(con):
@@ -489,6 +519,38 @@ def test_looking_back_goes_to_the_start_of_the_fighting_and_opens_nothing(town, 
     assert min(r["sensed_at"] for r in looked) > (radar.now - timedelta(days=201)).isoformat()
     assert len(radar.read) - read < 2 * len(looked), "the time before is known already"
     assert con.execute("SELECT COUNT(*) n FROM incident").fetchone()["n"] == events
+
+
+def test_looking_back_over_a_large_area_says_how_long_it_takes(town, client, monkeypatch):
+    from snitch import api
+    con, radar = town
+    m = _site(con, radar, war_start=(radar.now - timedelta(days=365 * 4)).date().isoformat())
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    monkeypatch.setattr(api, "SLOW_KM2", 100.0)
+    monkeypatch.setattr(adapters, "frame_km2", lambda aoi: 1800.0)
+    said = [client.post(f"/api/v1/projects/{uuid}/backtest?{years}methodology={m['id']}")
+            .json()["warning"] for years in ("", "years=1&")]
+    assert "is 1,800 km²" in said[0] and "about 8 hours" in said[0] and "2 hours" in said[1]
+
+
+def test_a_long_war_can_be_looked_back_on_as_a_whole(town, client, monkeypatch):
+    """However long ago it began. With a number of years one had to do the sum, and five was
+    the most that the page offered."""
+    con, radar = town
+    m = _watch(con, _site(con, radar))
+    began = (radar.now - timedelta(days=365 * 9)).date().isoformat()
+    con.execute("UPDATE project_methodology SET params_json=json_set(params_json,"
+                "'$.war_start',?)", (began,))
+    asked = []
+    monkeypatch.setattr(pipeline, "_backtest_baseline",
+                        lambda *a: asked.append(a[-1].date().isoformat()) or (None, "enough"))
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    for years in ("", "years=2&"):
+        assert client.post(f"/api/v1/projects/{uuid}/backtest?{years}methodology={m['id']}"
+                           ).status_code == 202
+        while worker.run_one(con):
+            pass
+    assert asked == [began, (radar.now - timedelta(days=730)).date().isoformat()]
 
 
 def test_an_orbit_whose_images_turn_out_useless_is_left_out(town):

@@ -807,20 +807,25 @@ def relearn(uuid: str, methodology_id: int, c=Depends(con)):
 # --- looking back --------------------------------------------------------------
 
 @app.post(f"{V1}/projects/{{uuid}}/backtest", status_code=202)
-def start_backtest(uuid: str, years: int = 3, methodology: int | None = None,
+def start_backtest(uuid: str, years: int | None = None, methodology: int | None = None,
                    c=Depends(con)):
-    """Try the method on past images, to see what it would have reported. A large area is
-    slow, not wrong, so it gets a warning and not a refusal."""
+    """Try the method on past images, to see what it would have reported: over so many years,
+    or else since the start of the fighting, and over three years where there is none. A large
+    area is slow, not wrong, so it gets a warning and not a refusal."""
     p = _project(c, uuid)
     m = _methodology(c, p, methodology)
-    if not 1 <= years <= 8:
+    war = json.loads(m["params_json"]).get("war_start")
+    if years is None and not war:
+        years = 3
+    if years is not None and not 1 <= years <= 8:
         raise HTTPException(400, "Look back between 1 and 8 years. Sentinel-2 has images "
                                  "since 2017.")
     warning = None
     ground = adapters.frame_km2(json.loads(p["aoi_geojson"]))
     if ground > SLOW_KM2:
-        warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back {years} "
-                   f"years over it will take about {ground * years / 900:.0f} hours. New images "
+        span = years or (datetime.now() - datetime.fromisoformat(war[:10])).days / 365
+        warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back that far "
+                   f"over it will take about {max(ground * span / 900, 1):.0f} hours. New images "
                    "go first in the meantime.")
     waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
                         " status IN ('queued','leased') AND"
@@ -960,14 +965,24 @@ def run_detail(uuid: str, c=Depends(con)):
     return d
 
 
+@app.get(f"{V1}/runs/{{uuid}}/changed")
+def run_changed(uuid: str, c=Depends(con)):
+    """Where the ground differed from normal on this image."""
+    from . import pipeline
+    return {"run": uuid,
+            "geometry": pipeline.changed_ground(c, _find(c, "run", uuid, "result"))}
+
+
 def _hidden(summary: dict) -> list[dict]:
-    """What kept part of the site from being judged, and how much of it, largest first."""
+    """What kept part of the site from being judged, and how much of it, largest first. That
+    includes ground the method never judges, of which ``valid_fraction`` knows nothing."""
     counted: dict[str, int] = {}
     for k, n in (summary.get("mask_summary") or {}).items():
         if n:
             label = masks.CAUSES.get(k, k)
             counted[label] = counted.get(label, 0) + n
-    unseen, total = 1 - (summary.get("valid_fraction") or 0), sum(counted.values())
+    judged = (summary.get("valid_fraction") or 0) * summary.get("scoreable_fraction", 1.0)
+    unseen, total = 1 - judged, sum(counted.values())
     return [{"label": label, "share": unseen * n / total}
             for label, n in sorted(counted.items(), key=lambda kv: -kv[1])]
 

@@ -127,6 +127,9 @@ export const api = {
     patch<AlertDetail>(`/alerts/${uuid}`, body),
   findPhotographs: (uuid: string) => post<AlertDetail>(`/alerts/${uuid}/photographs`),
   run: (uuid: string) => get<RunDetail>(`/runs/${uuid}`),
+  /** Where the ground differed from normal on one image. */
+  changed: (uuid: string) =>
+    get<{ run: string; geometry: Shape | null }>(`/runs/${uuid}/changed`),
 
   preview: (aoi_geojson: unknown, signal?: AbortSignal) =>
     post<AreaPreview>("/aoi/preview", { aoi_geojson }, signal),
@@ -154,7 +157,8 @@ export const api = {
     post<Rehearsal>(`${method(uuid, id)}/rehearse`, { params }),
   removeMethod: (uuid: string, id: number) => del(method(uuid, id)),
   relearn: (uuid: string, id: number) => post<void>(`${method(uuid, id)}/relearn`),
-  lookBack: (uuid: string, id: number, years: number) =>
+  /** ``undefined`` years: since the start of the fighting. */
+  lookBack: (uuid: string, id: number, years?: number) =>
     post<{ job_id: number; warning: string | null }>(
       `${site(uuid)}/backtest${query({ years, methodology: id })}`),
   lookedBack: (uuid: string, id: number) =>

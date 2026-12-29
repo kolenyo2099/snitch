@@ -12,21 +12,39 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | Installed with Docker, as the README says, Snitch could not open a single satellite image: a system library was missing. On Linux it often did not even start, because Docker creates the data folder for `root` | Both work. CI installs it that way on a fresh machine and reads a real image |
 | Passwords in `.env` never reached the containers, so email and Matrix could not work there | They do, and every channel has a test button |
 | A download that broke off once failed for ever. The library that reads images keeps the half it got and never asks again, so three attempts on three nights sent no request at all | Nothing that failed is kept, and a file is asked for twice |
-| An image that could not be read on three nights was given up, also when the whole archive was down, or the Earth Engine budget of the month used up | It is tried for as long as the checks reach back to it, which is 30 days |
+| An image that could not be read on three nights was given up, also when the whole archive was down | It is tried for as long as the checks reach back to it, which is 30 days |
 | An alert that could not be delivered was dropped after 14 hours | It is never given up, and each channel catches up by itself |
 | Only the web server knew when a site was due. While it was down nothing was checked, and an archive that was away for five minutes at the wrong moment cost a day, or a week | The worker knows it too. A check is made again until it works |
 | At a site with an old clearing still in sight, a new one was not confirmed if a cloud had covered it on the image before. Small changes are only told when they are confirmed | Each piece of ground is looked for on its own, for as long as clouds were in the way |
 | Two unrelated specks could confirm each other, and one cloudy image reset the count | An event is a place. It is confirmed when the same ground shows it again on the next clear image |
 | Images that were published late, or needed by a second method, were skipped. A site with too few clear images sent the queue in circles | Every check looks 30 days back, per method, and says what is missing |
 | A pipeline of 200 km, or two parks far apart, was accepted as a site for its small area. Images are read for the whole rectangle around it, so every single one failed, on a page that said "Being watched" | What could never be read is refused when the site is made, with the reason |
-| Direct access to Copernicus could never work: it asked an undocumented address for keys that have to be made by hand | It takes those keys, keeps to four connections, and "Check" opens a real image |
 | A frozen January opened a "flood" of 2,000 hectares, behind which the real one in March was no news | Weather that changes the whole site is taken out first |
 | A site that saw nothing but cloud, a dead worker, a full disk: the site still read "active" | Each site says whether it is being watched, and why not. Trouble that lasts an hour is a message, and so is, once a week, that all is well |
 | One click on "Dismiss" hid that a site was not being watched, and a site without any method left, or with one whose recipe had been deleted, passed for a watched one | What could hide a change stays until it is over, at least one method stays on, and a missing recipe is said |
+| An image that Snitch had only looked back at read "Nothing new", with a green tick, although new ground was marked on it. And where ground differed without an alert, no page said where | It says how much changed for the first time, and all ground that differs is outlined. The tick is kept for images on which nothing does |
 | The first screen kept its good news when every request failed, unless nobody answered at all. A proxy that answers for a server that is down looked like Snitch | Whatever is not an answer of Snitch counts as none, and nothing is claimed that is not known |
 | "False alarm", pressed in the morning on a list from the evening, silenced growth of the night that nobody had seen | A verdict counts for what its reader has seen. Lists refresh by themselves |
 | Two clicks on the map replaced an area that had been loaded from a file, the Delete key emptied the map but not the form, and where the lines of an outline crossed, half of the ground was dropped | What is saved is what is on the map, and all the ground it encloses |
 | Email that was switched on without an address passed for a way of being told | A channel can only be switched on when it can send |
+
+## Accounts with others
+
+Snitch has one password and no users. Yet some of what it did wanted an account somewhere else, and
+that belongs to one person. Everybody who opened the page, and the worker every night, used the key
+of whoever had entered it. When it expired, or its budget was used up, sites went unwatched. Now
+nothing that finds a change needs an account, and there is a way of hearing about it that needs none.
+
+| What was wrong | Now |
+|---|---|
+| Battle damage was calculated by Google Earth Engine, which takes a Cloud project, a registration, a service account and a key file | Snitch calculates it itself, on open radar images |
+| It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every image is tested by itself, and the next one confirms. Large areas were seen after two to four days and confirmed after five to fourteen. In the same city somebody is told something on 13 of 44 dates |
+| Photographs came from one open archive. The other one wanted keys, and could never work: it asked an undocumented address for them, and they have to be made by hand | A second open archive stands in, and Snitch knows that it is the same overpass, although the two name and date it differently |
+| A phone could be reached only through an account for email, Slack or Matrix | Through the free app ntfy, with before and after. The Settings page makes up a topic that cannot be guessed |
+| The vision model wanted a key for somebody's service | It talks to one that runs on your own computer |
+
+What was given up for it: the exact numbers of the published battle damage program, and the speed and
+the cloud masks of Earth Engine. The Docker image needs 43 packages instead of 118.
 
 ## Alarms about nothing
 
@@ -75,10 +93,13 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- More than 600 tests, without network, which give the same answer on every day of the year. The rules
+- More than 700 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
+- Battle damage was replayed on real radar images: two towns that burnt down, and four cities in a year
+  in which nothing happened. BUILD.md §8 has what it found, and what it marked for nothing.
+- Alerts were sent to a real ntfy server, with pictures and without, and looked at in its web app.
 - Three installations that the first version had run itself were taken over: verdicts and notes are
   still there, old problems are closed, and the work it had queued up a dozen times over is done once.
   What it had declared "not sure yet" by itself waits for a person again.
@@ -91,8 +112,13 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## Open
 
-- **Not tried for want of an account:** Copernicus with S3 keys, Google Earth Engine (battle damage),
-  Slack, Matrix, and mail servers with TLS. All are tested against stand-ins only.
+- **Not tried for want of an account:** Slack, Matrix, and mail servers with TLS. All are tested
+  against stand-ins only.
+- **Not tried for want of a connection:** the machine this was made on reaches the images on AWS, but
+  neither the two catalogues nor ntfy.sh. `SNITCH_LIVE=1 python -m pytest tests/test_real_data.py`
+  tries the catalogues, "Send test message" the phone.
+- **Radar has one source.** If the Planetary Computer closed, five of the nine methods would have
+  nothing to compare, or nothing to check their finds against. They would say so.
 - **Forest disturbance by radar** was tested on synthetic images only, not on a real clearing.
 - **Browsers:** the page was used in Chromium only, not in Firefox or Safari, nor with a screen reader.
 - **Two methods, one clearing** makes two events.

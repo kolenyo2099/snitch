@@ -192,6 +192,8 @@ export interface Summary {
   polarity?: Polarity;
   notes?: string[];
   aux?: { mask_layers?: Record<string, number> } & Record<string, unknown>;
+  /** The share of the site that the method ever judges. ``valid_fraction`` is a share of this. */
+  scoreable_fraction?: number;
   mask_summary?: Record<string, number>;
   no_alert_reason?: string | null;
   no_alert_reason_text?: string | null;

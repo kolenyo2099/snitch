@@ -378,45 +378,65 @@ NBR over two years. The score is the distance below it in robust standard deviat
 default. Repeated exceedance on consecutive dates is the criterion of CCDC (Zhu & Woodcock 2014,
 [doi](https://doi.org/10.1016/j.rse.2014.01.011)).
 
-**R2. Forest disturbance** (`radd_probabilistic`). After Reiche et al. 2021
-([doi](https://doi.org/10.1088/1748-9326/abd0a8)): each pixel is compared with its own past in both
-polarisations, every image gives a probability that the trees are gone, and images add up by Bayes'
-rule. In the paper a pixel is flagged from 0.75, shown as unconfirmed from 0.85 and as confirmed from
-0.975. Snitch confirms from 0.975 too, but reports from 0.75, or nothing could be reported on the first
-image (see "one image proves little"). The rest is Snitch's own, and was chosen on clearings of known
-date (below):
+**R2. Forest disturbance** (`radd_probabilistic`). After the RADD alerts by Reiche et al.
+([2018](https://doi.org/10.3390/rs10050777), [2021](https://doi.org/10.1088/1748-9326/abd0a8)). Each pixel
+is compared with its own past in both polarisations. What moved the echo of the whole forest that day is
+taken out as weather. Every image gives odds that the trees are gone, and images add up by Bayes' rule. In
+the papers a pixel is flagged from 0.75, shown as unconfirmed from 0.85 and as confirmed from 0.975, or
+dropped after 90 days. Snitch confirms from 0.975 too, but reports from 0.75, or nothing could be reported
+on the first image (see "one image proves little").
+
+These steps are Snitch's own. Each was held against the published one on the same clearings
+([experiments/](experiments/README.md#1-does-forest-radar-find-clearings)):
 
 - *Averaged over 150 m.* The echo of a clearing falls by some 1.7 dB in the middle. Standing forest
   scatters by 0.9 dB over 50 m and by 0.4 over 130 m.
-- *The weather is taken out.* It is the median of all ground that is forest on the land cover map of
-  the year before, here and two kilometres around, except where the trees are certain to be gone. A
-  small site can be cleared as a whole, and that must not pass for weather.
-- *One image proves little.* However low the echo, a single image makes it no likelier than 0.84.
-  What was seen loses half of its weight in 60 days, because grass, trunks and young trees bring the
-  echo back.
-- *Only trees can be felled.* Ground that is no forest on that map is left out, and a site without
-  any forest says that it cannot be watched this way.
+- *Both polarisations add up.* In the paper the clearer one counts. That finds no more, and reports three
+  times as many places for nothing.
+- *A clearing sends 2 dB less back,* where the paper expects four times the usual spread. Where the spread
+  is large, that would ask for more than a clearing gives.
+- *One image proves little, and what it showed fades.* However low the echo, a single image makes it no
+  likelier than 0.84. What was seen loses half of its weight in 60 days, instead of being dropped after 90,
+  because grass, trunks and young trees bring the echo back.
+- *What tells the weather* is the median of all ground that is forest on the land cover map of the year
+  before, here and two kilometres around, except where the trees are certain to be gone. A small site can be
+  cleared as a whole, and that must not pass for weather.
+- *Nothing under half a hectare* is reported, in the paper 0.2.
 
-Twelve images of the past are enough; 24 were not better.
+Ground that is no forest on that map is left out, and a site without any forest says that it cannot be
+watched this way. Twelve images of the past are enough; 24 were not better.
 
-It was held against clearings that Sentinel-2 photographs show and date: six squares of 5 km in the
-rain forest of Pará, Brazil (near 6.8° S, 52.6° W), and three in the dry forest of Velasco, Bolivia
-(near 16.4° S, 60.4° W). Learned from images until April 2023, watched from June 2023 to December
-2026. A clearing counts as reported when some of it is.
+It was tried on 19 squares of 5 km, in which Sentinel-2 photographs show when each spot was cleared.
+Learned from images until April 2023, watched from June 2023 to December 2026. A clearing counts as
+reported once a fifth of it is, or half a hectare.
 
 | | Clearings | on the first image | within three | ever | confirmed |
 |---|---|---|---|---|---|
-| Rain forest, over 10 ha | 36 | 89 % | 92 % | 97 % | 83 % |
-| 2 to 10 ha | 136 | 58 % | 65 % | 76 % | 59 % |
-| 0.5 to 2 ha | 381 | 37 % | 45 % | 61 % | 46 % |
-| Dry forest, over 10 ha | 4 | 2 | 2 | 3 | 3 |
-| 2 to 10 ha | 24 | 1 | 1 | 4 | 4 |
-| 0.5 to 2 ha | 40 | 1 | 1 | 13 | 7 |
+| Pará, Brazil (P1 to P6), over 10 ha | 40 | 88 % | 90 % | 98 % | 82 % |
+| 2 to 10 ha | 134 | 55 % | 63 % | 76 % | 57 % |
+| 0.5 to 2 ha | 388 | 34 % | 42 % | 58 % | 42 % |
+| Felled elsewhere (L1, M1, C1, K1), over 10 ha | 34 | 97 % | 100 % | 100 % | 100 % |
+| 2 to 10 ha | 63 | 81 % | 89 % | 90 % | 92 % |
+| 0.5 to 2 ha | 167 | 62 % | 74 % | 80 % | 82 % |
+| Burnt, Peru (U1, U2), over 10 ha | 15 | 67 % | 73 % | 100 % | 100 % |
+| 2 to 10 ha | 55 | 35 % | 45 % | 98 % | 85 % |
+| 0.5 to 2 ha | 264 | 24 % | 34 % | 82 % | 71 % |
+| Dry forest, Bolivia (G1, D2, V0 to V2), over 10 ha | 22 | 91 % | 95 % | 95 % | 95 % |
+| 2 to 10 ha | 55 | 80 % | 85 % | 95 % | 91 % |
+| 0.5 to 2 ha | 124 | 40 % | 53 % | 77 % | 69 % |
+| Rubber, Cambodia (K2), over 10 ha | 12 | 58 % | 58 % | 58 % | 75 % |
+| 2 to 10 ha | 20 | 60 % | 60 % | 60 % | 70 % |
+| 0.5 to 2 ha | 35 | 57 % | 69 % | 69 % | 89 % |
+| Plantation, Sumatra (R1), over 10 ha | 16 | 25 % | 25 % | 25 % | 25 % |
+| 2 to 10 ha | 21 | 5 % | 5 % | 5 % | 5 % |
+| 0.5 to 2 ha | 27 | 7 % | 7 % | 11 % | 11 % |
 
-On 10 km² of rain forest that still stands it reported 2.7 places a year for nothing (0.9 to 5.9 from
-square to square), and confirmed 0.1. In the dry forest it was 5.8 and 0.8. The version before 2.0
-came to about 130, nearly all of them confirmed: it had never seen real images. In Pará the archive
-has gaps of up to four months in 2023 to 2025, and nothing can be reported in a gap.
+On 10 km² of forest that still stands it reported two to five places a year for nothing, of which 0.1 to 2.2
+were confirmed: most where forest burnt in Peru, fewest in Pará. The published method, followed through the
+same images, found no more clearings and reported about five times as many places for nothing. The version
+before 2.0 had never seen real images, and came to about 130. In Pará the archive has gaps of up to four
+months in 2023 to 2025, and nothing can be reported in a gap. In Sumatra the map takes most of the
+plantation for fields, and Snitch does not watch those.
 
 **R3. Fire** (`dnbr`). The drop of the Normalized Burn Ratio below its seasonal curve, times 1000;
 100 is the lower limit of "low severity" (Key & Benson 2006). The ratio alone cannot tell fire from

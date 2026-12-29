@@ -44,8 +44,9 @@ GROUPS = {
     "Felled, where the rule was chosen: Para in Brazil": ("P1", "P2", "P3", "P4", "P5", "P6"),
     "Felled elsewhere: Amazonas and Mato Grosso, Congo, Cambodia": ("L1", "M1", "C1", "K1"),
     "Burnt floodplain forest: Peru": ("U1", "U2"),
-    "Both of these": ("L1", "M1", "C1", "K1", "U1", "U2"),
     "Dry forest: Bolivia": ("V0", "V1", "V2", "G1", "D2"),
+    "All of these that had no part in choosing the rule":
+        ("L1", "M1", "C1", "K1", "U1", "U2", "G1", "D2"),
     "Rubber plantation: Cambodia": ("K2",),
     # The land cover map takes most of it for fields, so Snitch watches little of it.
     "Plantation of short rotation: Sumatra": ("R1",)}

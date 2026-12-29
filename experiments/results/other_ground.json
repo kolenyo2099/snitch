@@ -1150,40 +1150,84 @@
   "wrong_clock": []
  },
  "oleshky8": {
+  "2 km, corners: all new": [
+   0,
+   144
+  ],
+  "2 km, corners: as it is": [
+   0,
+   288
+  ],
+  "2 km, corners: moved": [
+   203,
+   288
+  ],
+  "2 km, middle: all new": [
+   0,
+   36
+  ],
+  "2 km, middle: as it is": [
+   0,
+   72
+  ],
+  "2 km, middle: moved": [
+   72,
+   72
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   24
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   72
+  ],
+  "3.5 km, middle: moved": [
+   72,
+   72
+  ],
+  "5 km: all new": [
+   0,
+   24
+  ],
+  "5 km: as it is": [
+   0,
+   72
+  ],
   "wrong_clock": []
  },
  "platte": {
   "2 km, corners: all new": [
    0,
-   25
+   36
   ],
   "2 km, corners: as it is": [
    0,
-   100
+   144
   ],
   "2 km, corners: moved": [
-   50,
-   100
+   87,
+   144
   ],
   "2 km, middle: as it is": [
    0,
-   25
+   36
   ],
   "2 km, middle: moved": [
-   8,
-   25
+   17,
+   36
   ],
   "3.5 km, middle: as it is": [
    0,
-   25
+   36
   ],
   "3.5 km, middle: moved": [
-   9,
-   25
+   18,
+   36
   ],
   "5 km: as it is": [
    0,
-   25
+   36
   ],
   "wrong_clock": []
  },

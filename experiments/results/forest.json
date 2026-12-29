@@ -1566,10 +1566,68 @@
    7,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 342.1,
    "standing": 0.5,
    "inside": 191.9,
+   "of": 261.1
+  },
+  "km2_years": 5.79
+ },
+ "D2 paper,radius=2": {
+  "small": {
+   "clearings": 89,
+   "reported": [
+    27,
+    38,
+    64
+   ],
+   "confirmed": [
+    9,
+    27,
+    61
+   ]
+  },
+  "medium": {
+   "clearings": 40,
+   "reported": [
+    18,
+    28,
+    34
+   ],
+   "confirmed": [
+    6,
+    20,
+    34
+   ]
+  },
+  "large": {
+   "clearings": 13,
+   "reported": [
+    11,
+    12,
+    13
+   ],
+   "confirmed": [
+    8,
+    11,
+    13
+   ]
+  },
+  "standing": [
+   3,
+   1
+  ],
+  "false": [
+   1,
+   0
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 293.1,
+   "standing": 0.2,
+   "inside": 169.0,
    "of": 261.1
   },
   "km2_years": 5.79
@@ -1846,6 +1904,7 @@
    2,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 406.1,
    "standing": 1.1,
@@ -2302,6 +2361,63 @@
   },
   "km2_years": 5.79
  },
+ "D2 snitch,polar=vv": {
+  "small": {
+   "clearings": 89,
+   "reported": [
+    31,
+    43,
+    64
+   ],
+   "confirmed": [
+    14,
+    33,
+    58
+   ]
+  },
+  "medium": {
+   "clearings": 40,
+   "reported": [
+    26,
+    32,
+    36
+   ],
+   "confirmed": [
+    7,
+    19,
+    35
+   ]
+  },
+  "large": {
+   "clearings": 13,
+   "reported": [
+    12,
+    13,
+    13
+   ],
+   "confirmed": [
+    10,
+    11,
+    13
+   ]
+  },
+  "standing": [
+   2,
+   1
+  ],
+  "false": [
+   1,
+   0
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 369.6,
+   "standing": 0.6,
+   "inside": 202.3,
+   "of": 261.1
+  },
+  "km2_years": 5.79
+ },
  "D2 snitch,radius=10": {
   "small": {
    "clearings": 89,
@@ -2522,6 +2638,63 @@
    "cleared": 405.5,
    "standing": 1.0,
    "inside": 212.5,
+   "of": 261.1
+  },
+  "km2_years": 5.79
+ },
+ "D2 snitch,usual=median": {
+  "small": {
+   "clearings": 89,
+   "reported": [
+    40,
+    52,
+    66
+   ],
+   "confirmed": [
+    18,
+    40,
+    63
+   ]
+  },
+  "medium": {
+   "clearings": 40,
+   "reported": [
+    33,
+    35,
+    37
+   ],
+   "confirmed": [
+    13,
+    27,
+    37
+   ]
+  },
+  "large": {
+   "clearings": 13,
+   "reported": [
+    13,
+    13,
+    13
+   ],
+   "confirmed": [
+    10,
+    11,
+    13
+   ]
+  },
+  "standing": [
+   3,
+   1
+  ],
+  "false": [
+   3,
+   0
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 405.3,
+   "standing": 1.1,
+   "inside": 212.2,
    "of": 261.1
   },
   "km2_years": 5.79
@@ -2798,10 +2971,72 @@
    17,
    5
   ],
+  "bursts": {
+   "2025-04-05": 4
+  },
   "confirmed_ha": {
    "cleared": 179.2,
    "standing": 2.1,
    "inside": 151.3,
+   "of": 169.3
+  },
+  "km2_years": 5.81
+ },
+ "G1 paper,radius=2": {
+  "small": {
+   "clearings": 13,
+   "reported": [
+    2,
+    4,
+    9
+   ],
+   "confirmed": [
+    2,
+    3,
+    9
+   ]
+  },
+  "medium": {
+   "clearings": 9,
+   "reported": [
+    7,
+    8,
+    8
+   ],
+   "confirmed": [
+    1,
+    8,
+    8
+   ]
+  },
+  "large": {
+   "clearings": 6,
+   "reported": [
+    5,
+    6,
+    6
+   ],
+   "confirmed": [
+    4,
+    5,
+    6
+   ]
+  },
+  "standing": [
+   8,
+   2
+  ],
+  "false": [
+   6,
+   2
+  ],
+  "bursts": {
+   "2025-04-11": 3
+  },
+  "confirmed_ha": {
+   "cleared": 168.0,
+   "standing": 0.6,
+   "inside": 144.2,
    "of": 169.3
   },
   "km2_years": 5.81
@@ -3078,6 +3313,9 @@
    6,
    2
   ],
+  "bursts": {
+   "2025-04-05": 5
+  },
   "confirmed_ha": {
    "cleared": 198.3,
    "standing": 5.2,
@@ -3534,6 +3772,63 @@
   },
   "km2_years": 5.81
  },
+ "G1 snitch,polar=vv": {
+  "small": {
+   "clearings": 13,
+   "reported": [
+    4,
+    5,
+    8
+   ],
+   "confirmed": [
+    2,
+    4,
+    8
+   ]
+  },
+  "medium": {
+   "clearings": 9,
+   "reported": [
+    8,
+    9,
+    9
+   ],
+   "confirmed": [
+    2,
+    9,
+    9
+   ]
+  },
+  "large": {
+   "clearings": 6,
+   "reported": [
+    5,
+    6,
+    6
+   ],
+   "confirmed": [
+    2,
+    5,
+    6
+   ]
+  },
+  "standing": [
+   14,
+   0
+  ],
+  "false": [
+   8,
+   0
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 193.5,
+   "standing": 0.9,
+   "inside": 156.6,
+   "of": 169.3
+  },
+  "km2_years": 5.81
+ },
  "G1 snitch,radius=10": {
   "small": {
    "clearings": 13,
@@ -3752,6 +4047,65 @@
   ],
   "confirmed_ha": {
    "cleared": 197.4,
+   "standing": 5.1,
+   "inside": 157.6,
+   "of": 169.3
+  },
+  "km2_years": 5.81
+ },
+ "G1 snitch,usual=median": {
+  "small": {
+   "clearings": 13,
+   "reported": [
+    4,
+    6,
+    8
+   ],
+   "confirmed": [
+    2,
+    5,
+    8
+   ]
+  },
+  "medium": {
+   "clearings": 9,
+   "reported": [
+    8,
+    9,
+    9
+   ],
+   "confirmed": [
+    3,
+    9,
+    9
+   ]
+  },
+  "large": {
+   "clearings": 6,
+   "reported": [
+    5,
+    6,
+    6
+   ],
+   "confirmed": [
+    3,
+    6,
+    6
+   ]
+  },
+  "standing": [
+   9,
+   4
+  ],
+  "false": [
+   7,
+   2
+  ],
+  "bursts": {
+   "2025-04-05": 5
+  },
+  "confirmed_ha": {
+   "cleared": 198.2,
    "standing": 5.1,
    "inside": 157.6,
    "of": 169.3
@@ -4030,6 +4384,7 @@
    3,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 731.1,
    "standing": 0.1,
@@ -4824,6 +5179,63 @@
   },
   "km2_years": 6.88
  },
+ "K1 snitch,polar=vv": {
+  "small": {
+   "clearings": 28,
+   "reported": [
+    15,
+    16,
+    21
+   ],
+   "confirmed": [
+    11,
+    16,
+    21
+   ]
+  },
+  "medium": {
+   "clearings": 17,
+   "reported": [
+    13,
+    14,
+    14
+   ],
+   "confirmed": [
+    8,
+    14,
+    16
+   ]
+  },
+  "large": {
+   "clearings": 6,
+   "reported": [
+    5,
+    6,
+    6
+   ],
+   "confirmed": [
+    5,
+    6,
+    6
+   ]
+  },
+  "standing": [
+   2,
+   1
+  ],
+  "false": [
+   2,
+   1
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 828.0,
+   "standing": 0.7,
+   "inside": 754.5,
+   "of": 755.8
+  },
+  "km2_years": 6.88
+ },
  "K1 snitch,radius=10": {
   "small": {
    "clearings": 28,
@@ -5042,6 +5454,63 @@
   ],
   "confirmed_ha": {
    "cleared": 829.0,
+   "standing": 0.1,
+   "inside": 754.6,
+   "of": 755.8
+  },
+  "km2_years": 6.88
+ },
+ "K1 snitch,usual=median": {
+  "small": {
+   "clearings": 28,
+   "reported": [
+    15,
+    16,
+    21
+   ],
+   "confirmed": [
+    13,
+    17,
+    21
+   ]
+  },
+  "medium": {
+   "clearings": 17,
+   "reported": [
+    12,
+    13,
+    14
+   ],
+   "confirmed": [
+    6,
+    13,
+    14
+   ]
+  },
+  "large": {
+   "clearings": 6,
+   "reported": [
+    5,
+    6,
+    6
+   ],
+   "confirmed": [
+    5,
+    6,
+    6
+   ]
+  },
+  "standing": [
+   1,
+   0
+  ],
+  "false": [
+   1,
+   0
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 829.2,
    "standing": 0.1,
    "inside": 754.6,
    "of": 755.8
@@ -5320,10 +5789,77 @@
    44,
    4
   ],
+  "bursts": {
+   "2023-07-16": 4,
+   "2023-10-08": 12,
+   "2025-08-28": 7,
+   "2026-06-18": 10
+  },
   "confirmed_ha": {
    "cleared": 352.8,
    "standing": 5.8,
    "inside": 271.1,
+   "of": 300.2
+  },
+  "km2_years": 25.01
+ },
+ "K2 paper,radius=2": {
+  "small": {
+   "clearings": 35,
+   "reported": [
+    20,
+    28,
+    32
+   ],
+   "confirmed": [
+    8,
+    27,
+    30
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    12,
+    13,
+    13
+   ],
+   "confirmed": [
+    9,
+    13,
+    13
+   ]
+  },
+  "large": {
+   "clearings": 12,
+   "reported": [
+    9,
+    9,
+    10
+   ],
+   "confirmed": [
+    8,
+    9,
+    10
+   ]
+  },
+  "standing": [
+   20,
+   1
+  ],
+  "false": [
+   18,
+   0
+  ],
+  "bursts": {
+   "2023-07-16": 4,
+   "2023-10-08": 6,
+   "2026-06-18": 3
+  },
+  "confirmed_ha": {
+   "cleared": 349.2,
+   "standing": 3.2,
+   "inside": 269.9,
    "of": 300.2
   },
   "km2_years": 25.01
@@ -5600,6 +6136,11 @@
    10,
    0
   ],
+  "bursts": {
+   "2023-07-16": 3,
+   "2023-10-08": 3,
+   "2025-08-28": 3
+  },
   "confirmed_ha": {
    "cleared": 361.4,
    "standing": 7.6,
@@ -6117,6 +6658,68 @@
   },
   "km2_years": 25.01
  },
+ "K2 snitch,polar=vv": {
+  "small": {
+   "clearings": 35,
+   "reported": [
+    20,
+    26,
+    29
+   ],
+   "confirmed": [
+    13,
+    26,
+    31
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    11,
+    12,
+    12
+   ],
+   "confirmed": [
+    7,
+    13,
+    14
+   ]
+  },
+  "large": {
+   "clearings": 12,
+   "reported": [
+    9,
+    9,
+    9
+   ],
+   "confirmed": [
+    8,
+    9,
+    9
+   ]
+  },
+  "standing": [
+   35,
+   3
+  ],
+  "false": [
+   32,
+   0
+  ],
+  "bursts": {
+   "2023-07-16": 4,
+   "2023-10-08": 3,
+   "2025-08-28": 7,
+   "2026-06-18": 3
+  },
+  "confirmed_ha": {
+   "cleared": 359.7,
+   "standing": 9.0,
+   "inside": 271.5,
+   "of": 300.2
+  },
+  "km2_years": 25.01
+ },
  "K2 snitch,radius=10": {
   "small": {
    "clearings": 35,
@@ -6337,6 +6940,66 @@
    "cleared": 361.4,
    "standing": 7.6,
    "inside": 272.1,
+   "of": 300.2
+  },
+  "km2_years": 25.01
+ },
+ "K2 snitch,usual=median": {
+  "small": {
+   "clearings": 35,
+   "reported": [
+    20,
+    24,
+    24
+   ],
+   "confirmed": [
+    13,
+    28,
+    31
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    12,
+    12,
+    12
+   ],
+   "confirmed": [
+    7,
+    13,
+    13
+   ]
+  },
+  "large": {
+   "clearings": 12,
+   "reported": [
+    7,
+    7,
+    7
+   ],
+   "confirmed": [
+    8,
+    9,
+    9
+   ]
+  },
+  "standing": [
+   13,
+   1
+  ],
+  "false": [
+   11,
+   0
+  ],
+  "bursts": {
+   "2023-07-16": 3,
+   "2025-08-28": 5
+  },
+  "confirmed_ha": {
+   "cleared": 361.3,
+   "standing": 7.6,
+   "inside": 272.0,
    "of": 300.2
   },
   "km2_years": 25.01
@@ -18951,6 +19614,7 @@
    0,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 1388.3,
    "standing": 22.1,
@@ -19918,10 +20582,68 @@
    10,
    3
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 435.9,
    "standing": 7.8,
    "inside": 335.0,
+   "of": 392.4
+  },
+  "km2_years": 6.49
+ },
+ "U1 paper,radius=2": {
+  "small": {
+   "clearings": 59,
+   "reported": [
+    13,
+    26,
+    42
+   ],
+   "confirmed": [
+    5,
+    17,
+    41
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    5,
+    11,
+    19
+   ],
+   "confirmed": [
+    1,
+    3,
+    14
+   ]
+  },
+  "large": {
+   "clearings": 4,
+   "reported": [
+    2,
+    3,
+    4
+   ],
+   "confirmed": [
+    0,
+    1,
+    4
+   ]
+  },
+  "standing": [
+   9,
+   6
+  ],
+  "false": [
+   5,
+   2
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 380.1,
+   "standing": 6.2,
+   "inside": 301.4,
    "of": 392.4
   },
   "km2_years": 6.49
@@ -20198,6 +20920,7 @@
    4,
    1
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 528.7,
    "standing": 16.4,
@@ -20654,6 +21377,63 @@
   },
   "km2_years": 6.49
  },
+ "U1 snitch,polar=vv": {
+  "small": {
+   "clearings": 59,
+   "reported": [
+    27,
+    41,
+    49
+   ],
+   "confirmed": [
+    12,
+    30,
+    49
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    13,
+    15,
+    19
+   ],
+   "confirmed": [
+    7,
+    14,
+    19
+   ]
+  },
+  "large": {
+   "clearings": 4,
+   "reported": [
+    4,
+    4,
+    4
+   ],
+   "confirmed": [
+    2,
+    3,
+    4
+   ]
+  },
+  "standing": [
+   14,
+   1
+  ],
+  "false": [
+   13,
+   1
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 518.9,
+   "standing": 15.7,
+   "inside": 372.7,
+   "of": 392.4
+  },
+  "km2_years": 6.49
+ },
  "U1 snitch,radius=10": {
   "small": {
    "clearings": 59,
@@ -20874,6 +21654,63 @@
    "cleared": 527.4,
    "standing": 16.4,
    "inside": 374.3,
+   "of": 392.4
+  },
+  "km2_years": 6.49
+ },
+ "U1 snitch,usual=median": {
+  "small": {
+   "clearings": 59,
+   "reported": [
+    34,
+    47,
+    52
+   ],
+   "confirmed": [
+    13,
+    35,
+    51
+   ]
+  },
+  "medium": {
+   "clearings": 20,
+   "reported": [
+    14,
+    16,
+    19
+   ],
+   "confirmed": [
+    7,
+    13,
+    18
+   ]
+  },
+  "large": {
+   "clearings": 4,
+   "reported": [
+    4,
+    4,
+    4
+   ],
+   "confirmed": [
+    2,
+    3,
+    4
+   ]
+  },
+  "standing": [
+   5,
+   2
+  ],
+  "false": [
+   3,
+   1
+  ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 527.7,
+   "standing": 15.5,
+   "inside": 374.1,
    "of": 392.4
   },
   "km2_years": 6.49
@@ -21150,10 +21987,79 @@
    57,
    16
   ],
+  "bursts": {
+   "2024-03-10": 11,
+   "2024-03-22": 3,
+   "2025-03-05": 5,
+   "2025-04-04": 3,
+   "2025-09-07": 4,
+   "2026-01-05": 3,
+   "2026-06-04": 3
+  },
   "confirmed_ha": {
    "cleared": 607.2,
    "standing": 15.6,
    "inside": 548.0,
+   "of": 1095.8
+  },
+  "km2_years": 24.93
+ },
+ "U2 paper,radius=2": {
+  "small": {
+   "clearings": 205,
+   "reported": [
+    7,
+    7,
+    117
+   ],
+   "confirmed": [
+    0,
+    1,
+    55
+   ]
+  },
+  "medium": {
+   "clearings": 35,
+   "reported": [
+    0,
+    0,
+    27
+   ],
+   "confirmed": [
+    0,
+    0,
+    14
+   ]
+  },
+  "large": {
+   "clearings": 11,
+   "reported": [
+    1,
+    3,
+    11
+   ],
+   "confirmed": [
+    0,
+    0,
+    10
+   ]
+  },
+  "standing": [
+   27,
+   12
+  ],
+  "false": [
+   18,
+   8
+  ],
+  "bursts": {
+   "2024-03-10": 4,
+   "2025-03-29": 3
+  },
+  "confirmed_ha": {
+   "cleared": 436.9,
+   "standing": 7.8,
+   "inside": 399.1,
    "of": 1095.8
   },
   "km2_years": 24.93
@@ -21430,6 +22336,11 @@
    11,
    6
   ],
+  "bursts": {
+   "2024-03-10": 3,
+   "2025-03-05": 3,
+   "2026-06-04": 3
+  },
   "confirmed_ha": {
    "cleared": 897.1,
    "standing": 48.5,
@@ -21886,6 +22797,65 @@
   },
   "km2_years": 24.93
  },
+ "U2 snitch,polar=vv": {
+  "small": {
+   "clearings": 205,
+   "reported": [
+    31,
+    42,
+    168
+   ],
+   "confirmed": [
+    6,
+    11,
+    129
+   ]
+  },
+  "medium": {
+   "clearings": 35,
+   "reported": [
+    7,
+    10,
+    34
+   ],
+   "confirmed": [
+    0,
+    1,
+    27
+   ]
+  },
+  "large": {
+   "clearings": 11,
+   "reported": [
+    6,
+    8,
+    11
+   ],
+   "confirmed": [
+    1,
+    4,
+    11
+   ]
+  },
+  "standing": [
+   19,
+   11
+  ],
+  "false": [
+   16,
+   7
+  ],
+  "bursts": {
+   "2024-03-10": 5
+  },
+  "confirmed_ha": {
+   "cleared": 851.7,
+   "standing": 32.6,
+   "inside": 757.9,
+   "of": 1095.8
+  },
+  "km2_years": 24.93
+ },
  "U2 snitch,radius=10": {
   "small": {
    "clearings": 205,
@@ -22106,6 +23076,67 @@
    "cleared": 897.0,
    "standing": 48.5,
    "inside": 797.8,
+   "of": 1095.8
+  },
+  "km2_years": 24.93
+ },
+ "U2 snitch,usual=median": {
+  "small": {
+   "clearings": 205,
+   "reported": [
+    29,
+    41,
+    164
+   ],
+   "confirmed": [
+    9,
+    13,
+    137
+   ]
+  },
+  "medium": {
+   "clearings": 35,
+   "reported": [
+    5,
+    9,
+    35
+   ],
+   "confirmed": [
+    0,
+    1,
+    28
+   ]
+  },
+  "large": {
+   "clearings": 11,
+   "reported": [
+    6,
+    7,
+    11
+   ],
+   "confirmed": [
+    0,
+    2,
+    11
+   ]
+  },
+  "standing": [
+   13,
+   5
+  ],
+  "false": [
+   12,
+   4
+  ],
+  "bursts": {
+   "2024-03-10": 3,
+   "2025-03-05": 4,
+   "2026-06-04": 3
+  },
+  "confirmed_ha": {
+   "cleared": 897.0,
+   "standing": 48.4,
+   "inside": 797.7,
    "of": 1095.8
   },
   "km2_years": 24.93
@@ -26196,6 +27227,7 @@
    0,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26252,6 +27284,7 @@
    5,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26308,6 +27341,7 @@
    10,
    1
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.7,
    "standing": 0.8,
@@ -26364,6 +27398,7 @@
    0,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26420,6 +27455,14 @@
    96,
    3
   ],
+  "bursts": {
+   "2024-01-06": 3,
+   "2024-08-21": 6,
+   "2025-09-09": 4,
+   "2026-03-20": 3,
+   "2026-08-18": 3,
+   "2026-12-28": 3
+  },
   "confirmed_ha": {
    "cleared": 0.7,
    "standing": 2.0,
@@ -26476,10 +27519,75 @@
    45,
    0
   ],
+  "bursts": {
+   "2024-09-02": 3,
+   "2025-09-09": 4
+  },
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.2,
    "inside": 0.0,
+   "of": 32.1
+  },
+  "km2_years": 51.74
+ },
+ "V2 snitch,polar=vv": {
+  "small": {
+   "clearings": 1,
+   "reported": [
+    1,
+    1,
+    1
+   ],
+   "confirmed": [
+    0,
+    0,
+    1
+   ]
+  },
+  "medium": {
+   "clearings": 0,
+   "reported": [
+    0,
+    0,
+    0
+   ],
+   "confirmed": [
+    0,
+    0,
+    0
+   ]
+  },
+  "large": {
+   "clearings": 1,
+   "reported": [
+    0,
+    0,
+    1
+   ],
+   "confirmed": [
+    0,
+    0,
+    0
+   ]
+  },
+  "standing": [
+   70,
+   1
+  ],
+  "false": [
+   68,
+   1
+  ],
+  "bursts": {
+   "2024-08-21": 4,
+   "2026-03-02": 4,
+   "2026-12-28": 3
+  },
+  "confirmed_ha": {
+   "cleared": 0.6,
+   "standing": 0.6,
+   "inside": 0.1,
    "of": 32.1
   },
   "km2_years": 51.74
@@ -26532,6 +27640,7 @@
    0,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26588,6 +27697,10 @@
    42,
    0
   ],
+  "bursts": {
+   "2024-08-21": 4,
+   "2024-09-02": 3
+  },
   "confirmed_ha": {
    "cleared": 0.5,
    "standing": 0.0,
@@ -26644,6 +27757,7 @@
    5,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26700,6 +27814,64 @@
    8,
    0
   ],
+  "bursts": {},
+  "confirmed_ha": {
+   "cleared": 0.0,
+   "standing": 0.0,
+   "inside": 0.0,
+   "of": 32.1
+  },
+  "km2_years": 51.74
+ },
+ "V2 snitch,usual=median": {
+  "small": {
+   "clearings": 1,
+   "reported": [
+    1,
+    1,
+    1
+   ],
+   "confirmed": [
+    0,
+    0,
+    0
+   ]
+  },
+  "medium": {
+   "clearings": 0,
+   "reported": [
+    0,
+    0,
+    0
+   ],
+   "confirmed": [
+    0,
+    0,
+    0
+   ]
+  },
+  "large": {
+   "clearings": 1,
+   "reported": [
+    0,
+    0,
+    1
+   ],
+   "confirmed": [
+    0,
+    0,
+    0
+   ]
+  },
+  "standing": [
+   9,
+   0
+  ],
+  "false": [
+   9,
+   0
+  ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26756,6 +27928,7 @@
    8,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26812,6 +27985,7 @@
    8,
    0
   ],
+  "bursts": {},
   "confirmed_ha": {
    "cleared": 0.0,
    "standing": 0.0,
@@ -26868,6 +28042,10 @@
    52,
    19
   ],
+  "bursts": {
+   "2023-12-13": 4,
+   "2024-09-14": 4
+  },
   "confirmed_ha": {
    "cleared": 1.5,
    "standing": 19.9,

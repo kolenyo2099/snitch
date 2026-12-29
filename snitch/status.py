@@ -185,12 +185,21 @@ def _state(p, asked: list[dict], wrong: list[dict], busy: dict | None,
     return say("watching", "Being watched", "No clear image has come in yet.")
 
 
+#: For every result the latest one of the same method, as ``latest``. If the two cannot be compared,
+#: an earlier version of the method measured something else.
+_LATEST = (" LEFT JOIN (SELECT methodology_id, MAX(id) id FROM run WHERE status='ok' GROUP BY 1)"
+           " done ON done.methodology_id=run.methodology_id"
+           " LEFT JOIN run latest ON latest.id=done.id")
+
+
 def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
     """How much of the site differed from normal on the latest scored dates."""
     rows = con.execute(
-        "SELECT sensed_at, summary_json, EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
-        f" FROM run WHERE methodology_id=? AND {db.judged_run()} AND kind!='backtest'"
-        f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT ?",
+        "SELECT run.sensed_at, run.summary_json,"
+        " EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
+        f" FROM run {_LATEST} WHERE run.methodology_id=? AND {db.judged_run()} AND"
+        f" run.kind!='backtest' AND {db.live_run()} AND {db.comparable('run', 'latest')}"
+        " ORDER BY run.sensed_at DESC LIMIT ?",
         (methodology_id, limit)).fetchall()
     return [{"t": r["sensed_at"], "alert": bool(r["hit"]),
              "area": json.loads(r["summary_json"] or "{}").get("changed_area_m2") or 0.0}
@@ -205,8 +214,9 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
             "SELECT run.*, o.valid_fraction, o.platform, o.scene_id seen_scene,"
             " json_extract(o.picture_json, '$.artifact_id') picture,"
             " (SELECT json_group_array(uuid) FROM (SELECT uuid FROM alert WHERE"
-            "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts"
-            " FROM run LEFT JOIN observation o ON o.id=run.target_observation_id"
+            "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts,"
+            f" run.status='ok' AND NOT {db.comparable('run', 'latest')} older"
+            f" FROM run LEFT JOIN observation o ON o.id=run.target_observation_id{_LATEST}"
             f" WHERE {db.live_run()} AND {condition} ORDER BY run.id", args):
         key = r["methodology_id"], r["scene_id"] or r["seen_scene"] or r["uuid"]
         if r["status"] == "failed" and out.get(key, {}).get("status") in ("ok", "skipped"):
@@ -225,7 +235,7 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
             "threshold": s.get("threshold"),
             "reason": s.get("no_alert_reason") if judged else "not_judged",
             "reason_text": explain.quiet(s), "picture": r["picture"],
-            "alert": alerts[0] if alerts else None, "alerts": alerts,
+            "alert": alerts[0] if alerts else None, "alerts": alerts, "older": bool(r["older"]),
         }
     return out
 

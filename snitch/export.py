@@ -49,7 +49,8 @@ measured, how the threshold was chosen, and what the method cannot tell.
 
 - `method.md`: the claim and the method, in plain language, with citations.
 - `site.json`, `runs.json`, `alerts.json`, `events.json`: settings and results as recorded.
-  A run with `replaced_by` was scored again later; the newer result is the one that counts.
+  Of a run with `replaced_by`, the image was scored more than once, and the run named there is
+  the one that counts.
 - `observations.json`, `sources.json`: the satellite images, with catalogue entries and
   addresses.
 - `recipes.json`: the full definition of each method.
@@ -165,9 +166,7 @@ def _collect(con, project_uuid, run_uuid, alert_uuid) -> tuple:
         "SELECT * FROM run WHERE project_id=? ORDER BY COALESCE(sensed_at, started_at), id",
         (pid,))]
     for r in runs:
-        newer = con.execute("SELECT uuid FROM run WHERE methodology_id=? AND scene_id=? AND"
-                            " id>? AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                            (r["methodology_id"], r["scene_id"], r["id"])).fetchone()
+        newer = db.replacement(con, r["id"])
         r["replaced_by"] = newer["uuid"] if newer else None
     alerts = [dict(a) for a in con.execute(
         "SELECT * FROM alert WHERE " + ("id=?" if alert else "run_id=?" if run else

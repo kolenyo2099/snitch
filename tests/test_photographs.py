@@ -191,9 +191,9 @@ def test_an_image_that_was_compared_with_nothing_shows_no_ground_without_it(reco
     assert shown(con, event)["before"]["taken"] == ago(80)
 
 
-def scored(records, site, day, changed: bool, **kw) -> int:
+def scored(records, site, day, changed: bool, seen=0.0, **kw) -> int:
     """An image that shows the whole site as changed, or none of it."""
-    score = 0.0 if changed else 9.0         # this method says how likely it is that nothing did
+    score = seen if changed else 9.0        # this method says how likely it is that nothing did
     transform, *grid = adapters.analysis_grid(json.loads(site["aoi_geojson"]),
                                               site["analysis_crs"], 10.0)
     raster = artifacts.put_cog(records.con, np.full(grid, score, "float32"),
@@ -252,6 +252,64 @@ def test_photographs_go_by_what_a_look_back_finds(records, archive, found):
     ask(con, site)
     p = shown(con, event)
     assert p["before"] is None and p["after"] == first["after"]
+
+
+def test_ruins_that_two_versions_judged_are_dated_by_the_last(records, archive, found):
+    """By the first version they were new, by the second they had long been there. One photograph
+    was shown as the one from before, and as the one from after as well."""
+    site, event, _ = found
+    con = records.con
+    con.execute("UPDATE run SET score_raster_id=(SELECT score_raster_id FROM run WHERE id=?)"
+                " WHERE sensed_at<?", (scored(records, site, ago(43), False), ago(40)))
+    archive.cloudy = lambda day: day not in (ago(120), ago(50))
+
+    def told():
+        happened = status.event(con, event)["happened"]
+        return happened["after"]["t"][:10], happened["by"]["t"][:10]
+
+    def pictures():
+        con.execute("UPDATE alert SET photographs_json=NULL")
+        look(con, site)
+        p = shown(con, event)
+        return [p[k] and p[k]["taken"] for k in ("before", "after")]
+
+    def by_the_second(day, changed, kind="backtest"):
+        run = scored(records, site, day, changed, 5.0, kind=kind)
+        con.execute("UPDATE run SET detector_version='2',"
+                    " summary_json='{\"threshold\": 6.0}' WHERE id=?", (run,))
+        return run
+    for day in range(54, 150, 12):
+        by_the_second(ago(day), day < 100)
+    grown = records.alert(site, ago(6), event=event, reason="grew",
+                          run=by_the_second(ago(6), True, "forward"))
+    con.execute("UPDATE alert SET threshold=6 WHERE uuid=?", (grown,))
+    con.execute("UPDATE alert SET geometry_geojson=?", (json.dumps(GROUND),))
+    assert told() == (ago(42), ago(30)), "the second has not judged that image"
+    assert pictures() == [ago(50), None], "what is from before is not from after as well"
+    unseen = by_the_second(ago(30), False)
+    assert told() == (ago(42), ago(30)), "nor can it date what it does not see"
+    con.execute("DELETE FROM run WHERE id=?", (unseen,))
+    again = by_the_second(ago(30), True)
+    assert told() == (ago(102), ago(90))
+    assert pictures() == [ago(120), ago(50)]
+
+    # Where the second has seen nothing but ruins, that the first was silent proves nothing.
+    con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(110)}T10:00:00Z",))
+    con.execute("UPDATE run SET detector_version='1.5' WHERE detector_version='2' AND"
+                " sensed_at<?", (ago(100),))
+    archive.cloudy = lambda day: day not in (ago(120), ago(105), ago(50))
+    happened = status.event(con, event)["happened"]
+    assert (happened["after"], happened["by"]["t"][:10]) == (None, ago(90))
+    assert pictures() == [ago(120), ago(50)]
+
+    # What the second reports itself does not go by the first, which had judged that image too.
+    con.execute("UPDATE run SET detector_version='2' WHERE detector_version='1.5'")
+    con.execute("UPDATE run SET kind='reanalysis' WHERE id=?", (again,))
+    con.execute("UPDATE run SET summary_json=its.summary_json, score_raster_id=its.score_raster_id"
+                " FROM run its WHERE its.id=? AND run.id=(SELECT MIN(run_id) FROM alert)",
+                (again,))
+    con.execute("UPDATE alert SET run_id=?, threshold=6 WHERE sensed_at<?", (again, ago(20)))
+    assert told() == (ago(102), ago(90))
 
 
 def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,

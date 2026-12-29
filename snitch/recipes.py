@@ -294,8 +294,9 @@ def upgrade(con) -> int:
             db.diagnostic(
                 con, "METHOD_UPDATED", "info",
                 f"{recipe['display_name']} works differently since version "
-                f"{recipe['version']}. {note} Scores from before the update are not "
-                "comparable with new ones."
+                f"{recipe['version']}. {note}"
+                + (" Scores from before the update are not comparable with new ones."
+                   if _number(m["recipe_version"])[0] < _number(recipe["version"])[0] else "")
                 + (" These settings start again from the new default: "
                    f"{', '.join(PARAMS[k].label for k in lost)}." if lost else ""),
                 project_id=m["project_id"],

@@ -47,9 +47,9 @@ function Inside({ r }: { r: RunDetail }) {
         </nav>
       </header>
       {r.replaced_by && (
-        <Notice tone="warn" title="This result has been replaced">
-          <p>The image was scored again with other settings.{" "}
-            <Link to={`/runs/${r.replaced_by}`}>See the result that counts now</Link></p>
+        <Notice tone="warn" title="Another result counts for this image">
+          <p>It was scored more than once.{" "}
+            <Link to={`/runs/${r.replaced_by}`}>See the result that counts</Link></p>
         </Notice>)}
       <Outcome r={r} />
       <div className="split">

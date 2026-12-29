@@ -276,9 +276,7 @@ def alert_detail(uuid: str, c=Depends(con)):
 def _replacement(c, a, run) -> dict | None:
     """Re-scoring leaves old alerts as they were. A link in an old message should still
     lead to what is thought of that day now."""
-    newer = c.execute("SELECT id, uuid FROM run WHERE methodology_id=? AND scene_id=? AND"
-                      " id>? AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                      (run["methodology_id"], run["scene_id"], run["id"])).fetchone()
+    newer = db.replacement(c, run["id"])
     if not newer:
         return None
     here = json.loads(a["geometry_geojson"])
@@ -936,9 +934,7 @@ def run_detail(uuid: str, c=Depends(con)):
         "SELECT uuid, severity, confidence, reason, changed_area_m2, new_area_m2,"
         " user_status, incident_id, geometry_geojson FROM alert WHERE run_id=?"
         " ORDER BY changed_area_m2 DESC", (r["id"],))]
-    newer = c.execute("SELECT uuid FROM run WHERE methodology_id=? AND scene_id=? AND id>?"
-                      " AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                      (r["methodology_id"], r["scene_id"], r["id"])).fetchone()
+    newer = db.replacement(c, r["id"])
     d["replaced_by"] = newer["uuid"] if newer else None
     o = c.execute("SELECT * FROM observation WHERE id=?",
                   (r["target_observation_id"],)).fetchone()

@@ -58,6 +58,7 @@ def test_only_what_is_new_to_a_monitor_is_said_and_changed(env):
         assert now["threshold"] == (4.5 if version == "2.0" else 3.0)
         said = problems(con)["METHOD_UPDATED"]["message"]
         assert [s for s in (first, second) if s["note"] in said] == told
+        assert ("not comparable" in said) == (version == "1.0"), "as the chart tells them apart"
 
 
 def test_an_update_that_changes_no_numbers_is_not_announced(env, monkeypatch):

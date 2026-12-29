@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from snitch import alerting, db, status, worker
+from snitch import alerting, dating, db, status, worker
 
 V1 = "/api/v1"
 
@@ -609,6 +609,24 @@ def test_a_result_knows_its_neighbours_and_its_successor(client, records):
     assert client.get(f"{V1}/runs/nothing").status_code == 404
 
 
+def test_a_look_back_does_not_replace_what_monitoring_found(client, records):
+    site, con = records.site(), records.con
+    for version, kind in (("1", "forward"), ("2", "backtest"), ("2", "backtest")):
+        records.run(site, "2025-05-01", kind=kind)
+        con.execute("UPDATE run SET detector_version=? WHERE id=(SELECT MAX(id) FROM run)",
+                    (version,))
+    watched, first, second = [r["uuid"] for r in con.execute("SELECT uuid FROM run ORDER BY id")]
+
+    def counting(**how):
+        return {r["uuid"] for r in con.execute(f"SELECT uuid FROM run WHERE {db.live_run(**how)}")}
+    assert counting() == {watched}
+    assert counting(of_version=True) == {watched, second}, "each version by itself"
+    says = {u: client.get(f"{V1}/runs/{u}").json()["replaced_by"] for u in (watched, first, second)}
+    assert says == {watched: None, first: watched, second: watched}
+    records.run(site, "2025-05-01", kind="reanalysis")
+    assert len(counting()) == 1 and not counting() & {watched, first, second}
+
+
 def test_the_small_chart_only_shows_what_was_watched(client, records):
     site = records.site()
     records.run(site, "2024-05-01", kind="backtest", changed_area_m2=10.0)
@@ -617,6 +635,63 @@ def test_the_small_chart_only_shows_what_was_watched(client, records):
     records.alert(site, "2025-05-11", area=30.0)
     recent = look(client)["sites"][0]["methods"][0]["recent"]
     assert [(r["area"], r["alert"]) for r in recent] == [(20.0, False), (30.0, True)]
+
+
+def test_results_that_cannot_be_compared_are_told_apart(client, records):
+    """After an update the chart of a ruined town fell from 1,100 hectares to 20 for four weeks,
+    and nothing had been rebuilt."""
+    site, con = records.site(), records.con
+
+    def judged(day, version, area, **kw):
+        run = records.run(site, day, changed_area_m2=area, **kw)
+        con.execute("UPDATE run SET detector_version=? WHERE id=?", (version, run))
+
+    def chart():
+        return [(r["area"], r["older"]) for r in status.history(con, site["mid"])]
+
+    def small_chart():
+        return [r["area"] for r in look(client)["sites"][0]["methods"][0]["recent"]]
+    judged("2025-05-01", "2.0", 20.0)
+    judged("2025-05-06", "2.1", 21.0)
+    assert chart() == [(20.0, False), (21.0, False)] and small_chart() == [20.0, 21.0]
+    # Looked back at by the new version, before it has judged a new image.
+    judged("2025-04-01", "3.0", 1100.0, kind="backtest")
+    assert chart() == [(1100.0, False), (20.0, True), (21.0, True)] and small_chart() == []
+    judged("2025-05-11", "3.0", 1090.0)
+    judged("2025-05-16", "3.1", 1095.0)
+    records.run(site, "2025-05-21", status="failed")
+    assert chart() == [(1100.0, False), (20.0, True), (21.0, True), (1090.0, False),
+                       (1095.0, False), (None, False)]
+    assert small_chart() == [1090.0, 1095.0]
+
+
+def test_the_first_news_after_an_update_may_be_old(records):
+    """A version that sees more reports at once what has been there for years."""
+    from types import SimpleNamespace as Spec
+    site, con = records.site(), records.con
+    new, fixed = Spec(id="d", version="2.0"), Spec(id="d", version="1.1")
+
+    def fresh(day, spec=new, event=None):
+        return dating.newly_judged(con, site["mid"], spec, f"{day}T10:00:00+00:00", event)
+
+    def judged(day, version="2.0", **kw):
+        run = records.run(site, day, **kw)
+        con.execute("UPDATE run SET detector_version=? WHERE id=?", (version, run))
+        return run
+    assert not fresh("2025-05-01"), "nobody has looked before"
+    judged("2025-05-01", "1.0")
+    judged("2025-05-04", kind="backtest")
+    known = records.event(site, "2025-05-01")
+    records.alert(site, "2025-05-01", event=known, run=judged("2025-05-02", "1.0"))
+    assert fresh("2025-05-06") and fresh("2025-05-06", event=known)
+    assert not fresh("2025-05-06", fixed), "it measures the same"
+
+    # Until it is confirmed, it goes on being the first news. Then the ground is what is new.
+    event, first = records.event(site, "2025-05-06"), judged("2025-05-06")
+    records.alert(site, "2025-05-06", event=event, run=first, confidence="provisional")
+    assert fresh("2025-05-11", event=event) and not fresh("2025-05-11")
+    records.alert(site, "2025-05-11", event=event, run=judged("2025-05-11"), reason="confirmed")
+    assert not fresh("2025-05-16", event=event)
 
 
 @pytest.mark.parametrize("error, said", [

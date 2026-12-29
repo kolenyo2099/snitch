@@ -3,6 +3,7 @@
 The arithmetic is held against the formulas of the published program, written out here once
 more the slow way. The rest runs against a town that two radar orbits look at."""
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -873,6 +874,88 @@ def test_the_first_check_looks_further_back_and_tells_nobody(town, monkeypatch):
     assert [r["kind"] for r in new] == ["forward"] * 2, "once is enough"
 
 
+def _watched_by_version_2(con, radar, monkeypatch):
+    """A shelled town, and what it had on record before the update: nothing that a new image
+    could be judged together with."""
+    _shelled(radar, radar.now - timedelta(days=60))
+    radar.destroyed = radar.now + timedelta(days=400)       # nothing else happens
+    det = REGISTRY["pwtt_damage"]
+    with monkeypatch.context() as before:
+        before.setattr(type(det), "spec", replace(det.spec, version="2.0", together_with_days=0))
+        before.setattr(pipeline, "_echoes", lambda *a: {})
+        m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    con.execute("UPDATE run SET summary_json=json_remove(summary_json,"
+                " '$.aux.echo_artifact_id')")
+    return m, det
+
+
+def test_after_an_update_the_images_before_are_read_again(town, client, monkeypatch):
+    """A site in Bakhmut went from version 2 to 3, and shelling would not have been seen for
+    another three months."""
+    from snitch import status
+    con, radar = town
+    m, det = _watched_by_version_2(con, radar, monkeypatch)
+    old = [r["id"] for r in _counting(con)]
+    assert len(old) == 5 and not con.execute("SELECT 1 FROM incident").fetchone()
+    _later(radar, monkeypatch)
+    m = _night(con, m)
+    company = con.execute("SELECT * FROM run WHERE kind='backtest' ORDER BY id").fetchall()
+    ago = [(radar.now - datetime.fromisoformat(r["sensed_at"])).days for r in company]
+    assert ago == sorted(ago, reverse=True) and 118 < ago[0] <= 130 and ago[-1] == 14
+    assert {r["detector_version"] for r in company} == {det.spec.version}
+
+    # They are company, and take the place of nothing that monitoring found.
+    counting = _counting(con)
+    assert [r["id"] for r in counting if r["detector_version"] == "2.0"] == old
+    new = [r for r in counting if r["kind"] == "forward" and r["id"] not in old]
+    assert [(radar.now - datetime.fromisoformat(r["sensed_at"])).days for r in new] == [7, 2]
+    again = next(r for r in company if r["scene_id"] in {x["scene_id"] for x in counting
+                                                         if x["id"] in old})
+    page = client.get(f"/api/v1/runs/{again['uuid']}").json()
+    assert page["replaced_by"] in {r["uuid"] for r in counting if r["id"] in old}
+    assert client.get(f"/api/v1/runs/{page['replaced_by']}").json()["replaced_by"] is None
+
+    # So the first new image says what lasts, and the images before it say since when.
+    event, = con.execute("SELECT * FROM incident").fetchall()
+    first = con.execute("SELECT * FROM alert ORDER BY sensed_at").fetchone()
+    assert first["run_id"] == new[0]["id"] and first["confidence"] == "confirmed"
+    assert "Also the average of this image and the 15 before it" in first["explanation_text"]
+    assert "METHOD_UPDATED" in json.loads(first["caveats_json"])
+    assert "may have been there for longer" in first["explanation_text"]
+
+    began = radar.now - timedelta(days=72)
+    for _ in range(2):
+        said = status.event(con, event["id"])["happened"]
+        after, by = (datetime.fromisoformat(said[side]["t"]) for side in ("after", "by"))
+        assert said["likely"] and after < began <= by and (by - after).days == 12
+        _later(radar, monkeypatch)
+        _night(con, m)
+    n = con.execute("SELECT COUNT(*) n FROM run WHERE kind='backtest'").fetchone()["n"]
+    assert n == len(company), "once is enough"
+
+
+def test_looking_back_right_after_an_update_leaves_no_gap(town, client, monkeypatch):
+    """It leaves out what monitoring has judged, so those images were still missing."""
+    con, radar = town
+    m, det = _watched_by_version_2(con, radar, monkeypatch)
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    client.post(f"/api/v1/projects/{uuid}/backtest?methodology={m['id']}")
+    _work(con, m)
+
+    def by_now():
+        return {r["scene_id"] for r in con.execute(
+            "SELECT scene_id FROM run WHERE detector_version=? AND status='ok'",
+            (det.spec.version,))}
+    watched = {r["scene_id"] for r in _counting(con) if r["kind"] == "forward"}
+    assert len(by_now()) > 20 and len(watched) == 5 and not watched & by_now()
+    _later(radar, monkeypatch)
+    _night(con, m)
+    assert watched < by_now()
+    first = con.execute("SELECT * FROM alert ORDER BY sensed_at").fetchone()
+    assert (f"Also the average of this image and the 15 before it, since {_day(radar, 98)}"
+            in first["explanation_text"])
+
+
 def test_what_is_judged_together(town, monkeypatch):
     """At most eight images of an orbit, none older than a hundred days, none from before the
     fighting, and none of an orbit that has not come by for a month."""
@@ -885,7 +968,8 @@ def test_what_is_judged_together(town, monkeypatch):
     war = pipeline._day_there(AOI, _day(radar, 300))
 
     def held(scene=scene, war=war, transform=transform, shape=shape):
-        found = pipeline._echoes(con, m["id"], scene, war, transform, shape)
+        found = pipeline._echoes(con, REGISTRY["pwtt_damage"], m["id"], scene, war, transform,
+                                 shape)
         return {o: [(radar.now - at).days for at, _ in images] for o, images in found.items()}
     assert held() == {64: list(range(14, 98, 12)), 137: list(range(7, 102, 12))}
     assert held(war=radar.now - timedelta(days=40)) == {64: [14, 26, 38], 137: [7, 19, 31]}

@@ -162,7 +162,7 @@ def _photograph(con, project, alert) -> dict:
                       else began, over := _over(con, incident["id"]))
         after = _first_clear(source, project, window, ground, since)
         if not after and dated_anew:        # nobody had been told yet, but there it was
-            there = _at(dating.dated(con, latest)["by"]["t"])
+            there = max(end, _at(dating.dated(con, latest)["by"]["t"]))
             after = _first_clear(source, project, window, ground, taken(there, began)[::-1])
         # What this job has not come to yet, the next one looks at.
         until = since[TRIES - 1].at if len(since) > TRIES else over

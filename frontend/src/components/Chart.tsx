@@ -8,6 +8,8 @@ import { Fold, Segmented } from "./ui";
 const DAY = 86_400_000;
 const HEIGHT = 230, TOP = 16, BOTTOM = 40, LEFT = 52, RIGHT = 14;
 
+const EARLIER = "By an earlier version of the method";
+
 export type Measure = "area" | "score";
 type Mark = Result & { ms: number; x: number; y: number | null };
 
@@ -87,6 +89,8 @@ export function Chart({ method, items, measure, since, until, told, table }: {
         <span><i className="key hit" />{told ? "Would have been reported"
           : "An alert was raised"}</span>
         <span><i className="key off" />Could not be used</span>
+        {marks.some((m) => m.older)
+          && <span><i className="key older" />{EARLIER}, not to be compared</span>}
       </p>
       <div ref={box} className="plot" tabIndex={0} role="group" onKeyDown={key}
            aria-label={`${method.name}: ${marks.length} images on a time line. The arrow keys `
@@ -107,17 +111,21 @@ export function Chart({ method, items, measure, since, until, told, table }: {
                 {t.text}</text>))}
             <line className="axis" x1={LEFT} x2={width - RIGHT} y1={base} y2={base} />
             {shown && <line className="cross" x1={shown.x} x2={shown.x} y1={TOP} y2={base} />}
-            {measure === "score" && plot.line && <path className="line" d={plot.line} />}
+            {measure === "score" && <>
+              <path className="line older" d={plot.earlier} />
+              <path className="line" d={plot.line} />
+            </>}
             {marks.map((m, i) => {
               const on = i === at ? " on" : "";
-              const hit = (told ? told.includes(m.t) : m.alerts.length) ? " hit" : "";
+              const hit = ((told ? told.includes(m.t) : m.alerts.length) ? " hit" : "")
+                + (m.older ? " older" : "");
               if (m.y === null)
                 return <line key={m.run} className={`off${on}`} x1={m.x} x2={m.x}
                              y1={base + 5} y2={base + 13} />;
               if (measure === "score")
-                return hit || on || marks.length < width / 12
+                return hit.includes("hit") || on || marks.length < width / 12
                   ? <circle key={m.run} className={`dot${hit}${on}`} cx={m.x} cy={m.y}
-                            r={hit ? 4.5 : 4} /> : null;
+                            r={hit.includes("hit") ? 4.5 : 4} /> : null;
               // An image that showed nothing is not the same as no image: it gets a stub.
               const h = Math.max(base - m.y, 2), w = plot.bar;
               return <path key={m.run} className={`column${hit}${on}`}
@@ -132,7 +140,7 @@ export function Chart({ method, items, measure, since, until, told, table }: {
         )}
         {shown && <Tip m={shown} method={method} width={width} said={!told || shown.status !== "ok"
           ? outcome(shown) : told.includes(shown.t) ? "Would have been reported"
-          : "Nothing to report"} />}
+          : shown.older ? "Not tried" : "Nothing to report"} />}
       </div>
       {width > 0 && !marks.length && <p className="dim">No image in this period.</p>}
       {table && marks.length > 0 && (
@@ -154,7 +162,7 @@ function Numbers({ marks, method }: { marks: Mark[]; method: Method }) {
             <td className="num">{m.visible === null ? "–" : percent(m.visible)}</td>
             <td className="num">{m.status === "ok" ? area(m.area) : "–"}</td>
             <td className="num">{m.status === "ok" ? score(m.score, method.polarity) : "–"}</td>
-            <td>{outcome(m)}</td>
+            <td>{outcome(m)}{m.older && <span className="dim">. {EARLIER}</span>}</td>
           </tr>))}</tbody>
       </table>
     </div>
@@ -175,6 +183,7 @@ function Tip({ m, method, width, said }: {
       <span>{said}</span>
       {m.visible !== null && <span className="dim">{percent(m.visible)} of the site visible</span>}
       {m.kind === "backtest" && <span className="dim">From looking back: nobody was told</span>}
+      {m.older && <span className="dim">{EARLIER}</span>}
     </div>
   );
 }
@@ -190,8 +199,8 @@ function layout(items: Result[], method: Method, measure: Measure, since: number
                 until: number, width: number) {
   const some = items.filter((r) => Date.parse(r.t) >= since && Date.parse(r.t) <= until);
   const name = `Threshold ${score(method.threshold, method.polarity)}`;
-  const none = { marks: [] as Mark[], yTicks: [], xTicks: [], line: "", limit: null, bar: 4,
-                 name, named: {} };
+  const none = { marks: [] as Mark[], yTicks: [], xTicks: [], line: "", earlier: "", limit: null,
+                 bar: 4, name, named: {} };
   if (!some.length || !width) return none;
   const t0 = since, t1 = Math.max(until, since + 20 * DAY);
   const inner = width - LEFT - RIGHT, pad = 12;
@@ -219,9 +228,11 @@ function layout(items: Result[], method: Method, measure: Measure, since: number
   });
   const scored = marks.filter((m) => m.y !== null);
   const gaps = scored.slice(1).map((m, i) => m.x - scored[i].x).sort((a, b) => a - b);
+  const line = (them: Mark[]) =>
+    them.map((m, i) => `${i ? "L" : "M"}${m.x.toFixed(1)},${m.y!.toFixed(1)}`).join("");
   return {
     marks,
-    line: scored.map((m, i) => `${i ? "L" : "M"}${m.x.toFixed(1)},${m.y!.toFixed(1)}`).join(""),
+    line: line(scored.filter((m) => !m.older)), earlier: line(scored.filter((m) => m.older)),
     limit: limit === null ? null : y(limit),
     name, named: limit === null ? {} : freePlace(y(limit), scored, name.length * 6.6, width),
     bar: Math.min(14, Math.max(3, (gaps[0] ?? 24) - 2)),

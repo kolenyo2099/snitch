@@ -1093,6 +1093,10 @@ def test_an_event_says_between_which_images_it_happened(site):
         con.execute("UPDATE run SET score_raster_id=? WHERE id=?", (raster, run["id"]))
     newest, second, third = (r["uuid"] for r in before[:3])
     assert answer() == (newest, None)
+    was = before[0]["detector_version"]
+    for version, asked in (("0.9", second), (f"{was.split('.')[0]}.99", newest), (was, newest)):
+        con.execute("UPDATE run SET detector_version=? WHERE id=?", (version, before[0]["id"]))
+        assert answer() == (asked, None), "scores of another first number mean something else"
     shows(before[0], np.nan)
     assert answer() == (second, None), "nobody could see the ground on the first"
     shows(before[0], 50.0, slice(None, None, 3))

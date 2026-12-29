@@ -3,6 +3,7 @@
     python experiments/in_place.py known NAME [KM...]   is a known shift found, on ground this wide?
     python experiments/in_place.py bands NAME           do VV and VH, looked at alone, agree?
     python experiments/in_place.py edges NAME           do images fit better at walls and banks?
+    python experiments/in_place.py scatter NAME         does moving itself pass for a change?
     python experiments/in_place.py speckle              what is found where there is nothing to find
 
 All use ``snitch/registration.py`` as it is. For each orbit the images before the change set the
@@ -16,7 +17,7 @@ import numpy as np
 
 from places import BANDS, Place, write_result
 
-from snitch import registration
+from snitch import pwtt, registration
 
 warnings.filterwarnings("ignore")
 PIXEL = 10.0
@@ -24,16 +25,11 @@ PIXEL = 10.0
 IMAGES = 12
 
 
-def orbits(name: str):
+def orbits(name: str, most: int = 30):
     """For each orbit: its number, what its images from before the change show, and some of
     those after it."""
     place = Place.load(name)
-    for orbit in np.unique(place.orbit):
-        mine = np.nonzero(place.orbit == orbit)[0]
-        before = [i for i in mine if place.at[i] < place.change][-30:]
-        after = [i for i in mine if place.at[i] >= place.change]
-        if len(before) < 12 or not after:
-            continue
+    for orbit, before, after in _by_orbit(place, most):
         frame = registration.Frame()
         for i in before:
             image = {b: place.power(b, i) for b in BANDS}
@@ -41,6 +37,15 @@ def orbits(name: str):
             frame.add(image)
         some = [after[n] for n in np.unique(np.linspace(0, len(after) - 1, IMAGES).astype(int))]
         yield int(orbit), frame, [{b: place.power(b, i) for b in BANDS} for i in some]
+
+
+def _by_orbit(place: Place, most: int):
+    for orbit in np.unique(place.orbit):
+        mine = np.nonzero(place.orbit == orbit)[0]
+        before = [i for i in mine if place.at[i] < place.change][-most:]
+        after = [i for i in mine if place.at[i] >= place.change]
+        if len(before) >= 12 and after:
+            yield orbit, before, after
 
 
 def known(name: str, widths: list[float]) -> dict:
@@ -108,6 +113,61 @@ def edges(name: str) -> dict:
     return out
 
 
+def scatter(name: str) -> dict:
+    """Going between pixels smooths an image, and the more so the further from the middle of one
+    it goes. If that mattered, an image that was smoothed less than those from before the change
+    would seem to have changed more. ``left``: how much of its noise an image keeps, from 0.56
+    to 1. ``differs``: the mean square of the distance from before, in usual spreads and at most
+    3; about 1 where nothing happens."""
+    place, out = Place.load(name), {}
+    for orbit, before, after in _by_orbit(place, 60):
+        frame, known = registration.Frame(), (pwtt.Before(), pwtt.Before())
+
+        def image(i):
+            lies = {b: place.power(b, i) for b in BANDS}
+            put = dict(lies)
+            shift = registration.put_in_place(put, frame.usual)
+            some = shift is not None and shift.longest_px >= registration.CLOSE_PX
+            left = np.prod([_left(s) for s in shift.points.mean((1, 2))]) if some else 1.0
+            return put, float(left), [{b: pwtt.without_speckle(x[b]) for b in BANDS}
+                                      for x in (lies, put)]
+        for i in before:
+            put, _, both = image(i)
+            frame.add(put)
+            for learned, x in zip(known, both):
+                learned.add(x)
+        rows = []
+        for i in after[:60]:
+            _, left, both = image(i)
+            rows.append([left, *(_differs(learned, x) for learned, x in zip(known, both))])
+        rows = np.array(rows)
+        usual = [float(np.nanmedian(np.sqrt(k.variance("VV")))) * pwtt.DB for k in known]
+        out[f"orbit {orbit}"] = {
+            "images": [len(before), len(rows)],
+            "usual spread, as they lie and in place, dB": np.round(usual, 2).tolist(),
+            "differs, as they lie and in place": rows[:, 1:].mean(0).round(2).tolist(),
+            "left of the noise": [round(float(f(rows[:, 0])), 2) for f in (np.min, np.max)],
+            "differs more, the more is left": round(float(np.corrcoef(rows[:, 0],
+                                                                      rows[:, 2])[0, 1]), 2)}
+    return out
+
+
+def _left(shift: float) -> float:
+    """How much of the noise of a row of pixels is left half way, or some way, between them."""
+    one = np.zeros(41)
+    one[20] = 1
+    at = 20 + np.arange(-8, 9) + shift % 1
+    return float((registration.ndimage.map_coordinates(one, [at], order=3) ** 2).sum())
+
+
+def _differs(known, image) -> float:
+    inner, out = np.s_[20:-20, 20:-20], []
+    for b in BANDS:
+        d = ((image[b] - known.mean[b]) / np.sqrt(known.variance(b)))[inner]
+        out.append(np.nanmean(np.clip(d - np.nanmedian(d), -3, 3) ** 2))
+    return float(np.mean(out))
+
+
 def speckle() -> dict:
     """Even ground, with nothing on it but speckle: every shift that is found is wrong."""
     moved = []
@@ -135,8 +195,8 @@ if __name__ == "__main__":
     elif what == "known" and rest:
         key, result = f"known {rest[0]}", known(rest[0], [float(k) for k in rest[1:]] or
                                                 [0.4, 0.8, 1.3, 2, 3])
-    elif what in ("bands", "edges") and rest:
-        key, result = f"{what} {rest[0]}", {"bands": bands, "edges": edges}[what](rest[0])
+    elif what in ("bands", "edges", "scatter") and rest:
+        key, result = f"{what} {rest[0]}", globals()[what](rest[0])
     else:
         sys.exit(__doc__)
     print(key, *(f"{k}: {v}" for k, v in result.items()), sep="\n  ")

@@ -27,20 +27,67 @@ def dated(con, first) -> dict:
     spec = _spec(con, first["methodology_id"])
     found, likely = (None, None), False
     if spec:
+        first = _judged_last(con, first, spec.score_polarity)
         found = _by_echo(con, first) if spec.together_with_days else None
         likely = found is not None
         if not likely:
-            found = _by_score(first, looks_before(con, first), spec.score_polarity)
+            found = _by_score(first, _before(con, first, spec), spec.score_polarity)
     after, by = ({"t": r["sensed_at"], "run": r["uuid"]} if r else None for r in found)
     return {"after": after, "by": by or {"t": first["sensed_at"], "run": None}, "likely": likely}
 
 
+def newly_judged(con, methodology_id: int, spec, sensed_at: str, incident_id: int | None) -> bool:
+    """Is this the first time that this version of a method speaks of this ground, on a site that
+    another version watched before? Then the news may be the version's and not the ground's.
+    Once it has confirmed an event, what follows is news about the ground."""
+    ask = {"m": methodology_id, "id": spec.id, "version": spec.version, "event": incident_id}
+    with_mine = "WITH mine(detector_id, detector_version) AS (VALUES (:id, :version)) "
+    said = con.execute(
+        with_mine + "SELECT MIN(alert.sensed_at) first, MAX(alert.confidence='confirmed') sure"
+        f" FROM alert JOIN run ON run.id=alert.run_id JOIN mine ON {db.comparable('run', 'mine')}"
+        " WHERE alert.incident_id=:event", ask).fetchone()
+    if said["sure"]:
+        return False
+    last = con.execute(
+        with_mine + f"SELECT {db.comparable('run', 'mine')} alike FROM run JOIN mine WHERE"
+        f" run.methodology_id=:m AND run.kind!='backtest' AND {db.judged_run()} AND"
+        f" {db.live_run()} AND run.sensed_at<:t ORDER BY run.sensed_at DESC LIMIT 1",
+        {**ask, "t": said["first"] or sensed_at}).fetchone()
+    return last is not None and not last["alike"]
+
+
+def _judged_last(con, alert, polarity: str) -> dict:
+    """The alert, as the latest version of the method that has judged the same image would have
+    raised it. By the version before, ruins that it hardly saw may have been new last month. If
+    the later one does not see the change, it cannot say since when it has been there."""
+    its = con.execute(
+        "SELECT run.id, a.sha256, json_extract(run.summary_json, '$.threshold') threshold"
+        " FROM run JOIN run own ON own.id=? AND own.methodology_id=run.methodology_id"
+        f" AND own.scene_id=run.scene_id AND NOT {db.comparable('run', 'own')}"
+        f" JOIN artifact a ON a.id=run.score_raster_id WHERE run.id>own.id AND"
+        f" {db.judged_run()} ORDER BY run.id DESC LIMIT 1", (alert["run_id"],)).fetchone()
+    try:
+        seen = its and its["threshold"] is not None and _shown(
+            artifacts.path_for(its["sha256"]), alert["geometry_geojson"],
+            float(alerting.strength(its["threshold"], polarity)), polarity)
+    except (RasterioError, WindowError):
+        seen = None
+    return {**dict(alert), "run_id": its["id"], "threshold": its["threshold"]} \
+        if seen and seen >= 0.5 else dict(alert)
+
+
 def looks_before(con, alert) -> list:
     """The results that can tell whether the ground of an alert had changed before, the latest
-    first. What radar shows from one side it may not show from the other, however long it has
-    been there, so a method that uses every orbit is asked about the same one."""
-    spec, side = _spec(con, alert["methodology_id"]), None
-    if spec and spec.every_orbit:
+    first."""
+    spec = _spec(con, alert["methodology_id"])
+    return _before(con, _judged_last(con, alert, spec.score_polarity), spec) if spec else []
+
+
+def _before(con, alert, spec) -> list:
+    """What radar shows from one side it may not show from the other, however long it has been
+    there, so a method that uses every orbit is asked about the same one."""
+    side = None
+    if spec.every_orbit:
         side = con.execute("SELECT o.relative_orbit FROM run JOIN observation o ON"
                            " o.id=run.target_observation_id WHERE run.id=?",
                            (alert["run_id"],)).fetchone()
@@ -48,17 +95,23 @@ def looks_before(con, alert) -> list:
                   side and side["relative_orbit"])
 
 
-def _looks(con, alert, which: str, orbit: int | None = None) -> list:
+def _looks(con, alert, which: str, orbit: int | None = None, echoes: bool = False) -> list:
+    """The results that an alert can be compared with. What the radar saw (``echoes``) is only
+    comparable within one version."""
+    alike = "run.detector_version=its.detector_version" if echoes else db.comparable("run", "its")
     return con.execute(
         "SELECT run.uuid, run.sensed_at, run.kind, a.sha256, o.relative_orbit,"
         " json_extract(run.summary_json, '$.aux.echo_artifact_id') echo,"
         " json_extract(run.summary_json, '$.aux.weather') weather,"
         " json_extract(run.summary_json, '$.baseline_artifact_id') learned"
-        " FROM run LEFT JOIN artifact a ON a.id=run.score_raster_id"
+        f" FROM run JOIN run its ON its.id=:run AND {alike}"
+        " LEFT JOIN artifact a ON a.id=run.score_raster_id"
         " LEFT JOIN observation o ON o.id=run.target_observation_id"
-        f" WHERE run.methodology_id=:m AND {db.judged_run()} AND {db.live_run()} AND"
-        f" (:orbit IS NULL OR o.relative_orbit=:orbit) AND {which}",
-        {"m": alert["methodology_id"], "t": alert["sensed_at"], "orbit": orbit}).fetchall()
+        f" WHERE run.methodology_id=:m AND {db.judged_run()} AND {db.live_run(of_version=True)}"
+        f" AND (:echoes=0 OR echo IS NOT NULL) AND (:orbit IS NULL OR o.relative_orbit=:orbit)"
+        f" AND {which}",
+        {"m": alert["methodology_id"], "t": alert["sensed_at"], "orbit": orbit,
+         "run": alert["run_id"], "echoes": echoes}).fetchall()
 
 
 def _spec(con, methodology_id: int):
@@ -128,8 +181,9 @@ def _by_echo(con, first) -> tuple | None:
     common did each one before it show? They are asked for the orbit that shows it best. None if
     they were not kept."""
     since = {}
-    for r in _looks(con, first, "run.sensed_at>=:t ORDER BY run.sensed_at LIMIT 60"):
-        if r["echo"] and len(since.setdefault(r["relative_orbit"], [])) < pwtt.WINDOWS[-1]:
+    for r in _looks(con, first, "run.sensed_at>=:t ORDER BY run.sensed_at LIMIT 60",
+                    echoes=True):
+        if len(since.setdefault(r["relative_orbit"], [])) < pwtt.WINDOWS[-1]:
             since[r["relative_orbit"]].append(r)
     if not since or min(r[0]["sensed_at"] for r in since.values()) != first["sensed_at"]:
         return None
@@ -143,8 +197,8 @@ def _by_echo(con, first) -> tuple | None:
                          tuple(json.loads(learned["meta_json"])["bands"]),
                          first["geometry_geojson"])
         clearest = max(since, key=lambda o: _strength(ground, o, stored(since[o])))
-        looks = [r for r in _looks(con, first, "run.sensed_at<:t ORDER BY run.sensed_at DESC",
-                                   clearest) if r["echo"]]
+        looks = _looks(con, first, "run.sensed_at<:t ORDER BY run.sensed_at DESC", clearest,
+                       echoes=True)
         turn = _turn(ground, clearest, stored(since[clearest]), stored(looks))
     except (RasterioError, WindowError):
         return None                     # deleted, or from before the site was drawn anew

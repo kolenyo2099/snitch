@@ -277,6 +277,8 @@ export interface Result {
   picture: number | null;
   alert: string | null;
   alerts: string[];
+  /** By an earlier version of the method that measured something else: not to be compared. */
+  older: boolean;
 }
 
 export interface SatelliteImage {

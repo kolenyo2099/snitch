@@ -67,8 +67,8 @@ DIAGNOSTICS = {
     "MASK_UNAVAILABLE": ("A cloud mask is missing",
                          "Look at the image itself before relying on a change near clouds."),
     "METHOD_UPDATED": ("Method improved",
-                       "Nothing to do. To compare old dates with new ones, use \"Score past "
-                       "images again\" in the settings of this site."),
+                       "Nothing to do. To have past images judged the new way as well, use "
+                       "\"Score past images again\" in the settings of this site."),
 }
 
 
@@ -98,6 +98,9 @@ CAVEATS = {
                    "recorded, so the numbers understate the change."),
     "DETECTOR_ASSUMPTION": ("Less sure than usual", "The method itself had doubts about this "
                             "result."),
+    "METHOD_UPDATED": ("New version of the method", "A new version of this method has judged "
+                       "this ground for the first time, and it sees things that the earlier one "
+                       "did not. What it reports may have been there for longer."),
     "ORBIT_MISMATCH": ("Different radar angle", "The radar looked from another angle than "
                        "before, which makes this comparison unreliable."),
     "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "

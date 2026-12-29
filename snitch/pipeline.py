@@ -19,8 +19,8 @@ from statistics import median
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
-               explain, fetch, geo, landcover, masks, notify, photographs, pwtt, registration,
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, dating,
+               db, explain, fetch, geo, landcover, masks, notify, photographs, pwtt, registration,
                scheduler, seasons, vlm, worker)
 from .constellation import last_change, spans_event
 from .detectors import REGISTRY as DETECTORS
@@ -268,8 +268,14 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
                        ).fetchone()["t"]
     if last:
         start = news = min(start, max(_dt(last), end - CATCH_UP))
-    elif not _outdated(det, _baseline_meta(con, m["baseline_artifact_id"]) or {}):
-        start -= timedelta(days=det.spec.together_with_days)
+    # What new images are judged together with has to be there. It is not on a new site, nor
+    # where the method has got a new version since.
+    reach = timedelta(days=det.spec.together_with_days)
+    alone = bool(reach) and not _outdated(
+        det, _baseline_meta(con, m["baseline_artifact_id"]) or {}) and (
+            not last or _judged_by_another_version(con, det, m["id"], news - reach))
+    if alone:
+        start -= reach
     war = params.get("war_start") and _day_there(aoi, params["war_start"])
     if war:                         # what is older shows the town as it was before
         start = max(start, war)
@@ -284,12 +290,13 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
         scenes = [s for s in scenes if s.at >= war]
     looks = _looks(con, p, recipe, scenes, learned)
     # These are only there for the others to be judged together with.
-    before = [s for s in looks if s.at < news and _covers(p, recipe, s)]
+    before = [s for s in looks if alone and _covers(p, recipe, s)
+              and (s.at < news or _already_scored(con, m["id"], s))]
     looks = [s for s in looks if s.at >= news]
     _check_supply(con, p, recipe, [s for s in scenes if s.at >= news], looks, max(start, news),
                   learned)
     n = 0
-    for kind, some in (("backtest", _not_yet(con, p["id"], m["id"], before)),
+    for kind, some in (("backtest", _not_yet(con, det, p["id"], m["id"], before)),
                        ("forward", _admit(con, p, recipe, looks, m["id"], patient))):
         for s in some:
             db.enqueue(con, "run", {"project_id": p["id"], "methodology_id": m["id"],
@@ -302,10 +309,21 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
     return n
 
 
-def _not_yet(con, project_id: int, methodology_id: int, looks: list) -> list:
-    """Those that this method has no result for, and none on its way."""
-    had = {r["scene_id"] for r in con.execute("SELECT scene_id FROM run WHERE methodology_id=?",
-                                              (methodology_id,))}
+def _judged_by_another_version(con, det, methodology_id: int, since: datetime) -> bool:
+    """Has monitoring judged an image since then that this version of the method has not?"""
+    return con.execute(
+        "SELECT 1 FROM run WHERE methodology_id=:m AND kind!='backtest' AND sensed_at>=:since"
+        " AND status IN ('ok','skipped') AND scene_id NOT IN (SELECT scene_id FROM run WHERE"
+        " methodology_id=:m AND detector_version=:version)",
+        {"m": methodology_id, "since": _iso(since), "version": det.spec.version}
+    ).fetchone() is not None
+
+
+def _not_yet(con, det, project_id: int, methodology_id: int, looks: list) -> list:
+    """Those that this version of the method has no result for, and none on its way."""
+    had = {r["scene_id"] for r in con.execute(
+        "SELECT scene_id FROM run WHERE methodology_id=? AND detector_version=?",
+        (methodology_id, det.spec.version))}
     had |= {w["scene_id"] for w in _waiting(con, project_id)
             if w.get("methodology_id") == methodology_id}
     return [s for s in looks if s.scene_id not in had]
@@ -829,7 +847,7 @@ def _nearby_scores(con, det, methodology_id: int, sensed_at: str, transform, sha
             " LEFT JOIN observation o ON o.id=run.target_observation_id"
             f" WHERE run.methodology_id=? AND run.detector_version=? AND {db.judged_run()}"
             f" AND run.score_raster_id IS NOT NULL AND run.sensed_at{side}?"
-            f" AND {db.live_run()} ORDER BY run.sensed_at {order} LIMIT ?",
+            f" AND {db.live_run(of_version=True)} ORDER BY run.sensed_at {order} LIMIT ?",
             (methodology_id, det.spec.version, _iso(_dt(sensed_at) + edge), limit)).fetchall():
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path) or (
@@ -861,7 +879,7 @@ def rehearse(con, p, m, *versions: dict) -> dict:
             "SELECT run.sensed_at, run.score_raster_id, run.summary_json, o.relative_orbit FROM"
             " run LEFT JOIN observation o ON o.id=run.target_observation_id"
             f" WHERE run.methodology_id=? AND run.detector_version=? AND {db.judged_run()}"
-            f" AND run.score_raster_id IS NOT NULL AND {db.live_run()}"
+            f" AND run.score_raster_id IS NOT NULL AND {db.live_run(of_version=True)}"
             " ORDER BY run.sensed_at DESC", (m["id"], det.spec.version)):
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path):
@@ -917,7 +935,7 @@ def _so_far(con, det, methodology_id: int, sensed_at: str, transform,
     return {"_previous_probability": probability, "_previous_days": days}
 
 
-def _echoes(con, methodology_id: int, scene, war: datetime, transform, shape) -> dict:
+def _echoes(con, det, methodology_id: int, scene, war: datetime, transform, shape) -> dict:
     """The images just before this one, as :func:`pwtt.lasting` wants them: by orbit, newest
     first, when each was taken and where its echo is stored. An orbit that has not come by for
     weeks says nothing about today."""
@@ -927,10 +945,11 @@ def _echoes(con, methodology_id: int, scene, war: datetime, transform, shape) ->
             "SELECT run.sensed_at, o.relative_orbit,"
             " json_extract(run.summary_json, '$.aux.echo_artifact_id') echo FROM run"
             " JOIN observation o ON o.id=run.target_observation_id"
-            f" WHERE run.methodology_id=? AND {db.judged_run()} AND {db.live_run()} AND"
-            " run.sensed_at BETWEEN ? AND ? AND echo IS NOT NULL ORDER BY run.sensed_at DESC",
-            (methodology_id, *map(_iso, (max(scene.at - pwtt.RECENT, war),
-                                         scene.at - adapters.SAME_PASS)))).fetchall():
+            " WHERE run.methodology_id=? AND run.detector_version=? AND echo IS NOT NULL AND"
+            f" {db.judged_run()} AND {db.live_run(of_version=True)} AND"
+            " run.sensed_at BETWEEN ? AND ? ORDER BY run.sensed_at DESC",
+            (methodology_id, det.spec.version, *map(_iso, (
+                max(scene.at - pwtt.RECENT, war), scene.at - adapters.SAME_PASS)))).fetchall():
         held = out.setdefault(r["relative_orbit"], [])
         room = pwtt.WINDOWS[-1] - (r["relative_orbit"] == scene.relative_orbit) - len(held)
         at, path = _dt(r["sensed_at"]), artifacts.local_path(con, r["echo"])
@@ -1596,7 +1615,7 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
 
     extra, together = {}, {}
     if det.spec.id == "pwtt_damage":
-        together = _echoes(con, m["id"], scene, _day_there(
+        together = _echoes(con, det, m["id"], scene, _day_there(
             json.loads(p["aoi_geojson"]), params["war_start"]), transform, look.invalid.shape)
         extra = {"_orbit": scene.relative_orbit, "_recorded": look.shown,
                  "_echoes": {o: (_echo(path) for _, path in held)
@@ -1941,7 +1960,9 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     for i, s in enumerate(sightings):
         if not s.reasons:
             continue
-        caveats = scored.caveats + (["CLOUD_NEARBY"] if _cloud_near(look, s.mask) else [])
+        caveats = scored.caveats + ["CLOUD_NEARBY"] * _cloud_near(look, s.mask) + [
+            "METHOD_UPDATED"] * dating.newly_judged(con, m["id"], det.spec, scene.datetime,
+                                                    s.event and s.event.id)
         direction = _direction(scored, s.mask)
         text = explain.explain(
             compared=compared, changed_area_m2=s.area_m2, aoi_area_m2=aoi_area_m2,

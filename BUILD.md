@@ -194,7 +194,7 @@ What the archives do, and Snitch has to undo:
    average of those before it and moved to where they lie, by a shift that may differ within the site.
    What is new on the ground has no vote in that, nor has chance: an image stays where it is unless
    moving it fits clearly better than moving it the other way would. This takes some ground to go by, so
-   around a site of less than 2 km more is read. An image more than 80 m off cannot be put right; where
+   around a site of less than 2 km more is read. An image more than 65 m off may not be put right; where
    that is noticed, its alerts carry a caveat. Nobody knows which of the images lies right, so an
    outline can lie some tens of metres beside the place.
    [experiments/](experiments/README.md#5-do-the-radar-images-lie-on-top-of-each-other) has the
@@ -244,7 +244,8 @@ EPSG:4326, and everything people can link to has a `uuid`. A database from an ol
 brought up to date when it is opened.
 
 Which result counts, when an image was scored more than once, is decided in one place:
-`db.live_run` and `db.live_alert`.
+`db.live_run` and `db.live_alert`. It is the newest, but a look back never takes the place of what
+monitoring found. Whoever compares scores with each other asks for results by the same version.
 
 ---
 
@@ -332,6 +333,20 @@ that has no explanation in `recipes.PARAMS`, or no provenance, is refused at sta
 somebody chose stay, except those whose numbers mean something else now. The recipe lists under
 `upgrade` what is new in which version (`note`) and which settings start afresh (`reset`). A monitor
 goes through the steps it has not seen, and its site says once what has changed.
+
+What is on record stays as it was found, until somebody has past images scored again. The first number
+of a version goes up when scores come to mean something else (`db.comparable`). From then on:
+
+- The chart of a site shows the results from before in pale colours, and the small one on the overview
+  leaves them out.
+- One version alone says when a change happened: the latest that has judged the image of the first
+  alert and sees the change on it. If it has never seen that ground without the change, the change
+  happened "before" its first image.
+- What the new version reports may have been there for years, and the one before it saw it less well
+  or not at all. So its alerts say that, until it has confirmed the event.
+
+Battle damage judges an image together with those of the last 100 days. If another version had judged
+them, they are read once more, as company for the next one, and raise no alerts.
 
 All optical methods and most radar ones share one idea: **compare a pixel with what this very
 pixel normally looks like at this time of year, in units of how much it normally varies.**
@@ -524,9 +539,11 @@ And what it marks where nothing was destroyed:
 
 The newest image alone comes to 3 to 10 places, 6 on average. Both tests together come to 9.
 
-Building sites are among them: the test sees that something changed, and not what. And what changes in
-a town adds up over the years. So this is a method for a town where there is fighting, not for one
-that might see some.
+In two of these towns the places were held against photographs. At about half of them something had
+been built or cleared. At the others nothing stood out, and some were winter weather
+([experiments/](experiments/README.md#8-what-does-battle-damage-mark-in-a-quiet-town)). The test sees
+that something changed, and not what. And what changes in a town adds up over the years. So this is a
+method for a town where there is fighting, not for one that might see some.
 
 Heavy rain, frost and wet snow move the echo of a whole town. In the test of the newest image, taking
 such a shift out, as R4 and R7 do, would be a mistake, because mass destruction is one as well: where

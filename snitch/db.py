@@ -163,24 +163,46 @@ def judged_run(alias: str = "run") -> str:
             f" json_extract({alias}.summary_json, '$.valid_pixels') IS NOT 0)")
 
 
-def live_run(alias: str = "run") -> str:
+def live_run(alias: str = "run", of_version: bool = False) -> str:
     """SQL condition: this is the result that counts for its scene.
 
     Nothing is ever overwritten, so a scene that was re-scored has several runs. The one
-    that counts is the newest that finished, per methodology and scene; every reader that
-    ranks, counts, plots or alerts must say so, or old results are counted twice."""
+    that counts is the newest that finished, per methodology and scene, but a look back never
+    takes the place of what monitoring found. Every reader that ranks, counts, plots or alerts
+    must say so, or old results are counted twice. Readers that compare scores ask for the one
+    that counts among those by the same version of the method (``of_version``)."""
+    same = f" AND newer.detector_version={alias}.detector_version" if of_version else ""
     return ("NOT EXISTS (SELECT 1 FROM run newer"
             f" WHERE newer.methodology_id={alias}.methodology_id"
-            f" AND newer.scene_id={alias}.scene_id AND newer.id>{alias}.id"
-            " AND newer.status IN ('ok','skipped'))")
+            f" AND newer.scene_id={alias}.scene_id AND {_replaces('newer', alias)}{same})")
 
 
 def live_alert(alias: str = "alert") -> str:
     """SQL condition: the run that raised this alert has not been replaced since."""
     return ("NOT EXISTS (SELECT 1 FROM run mine JOIN run newer"
-            " ON newer.methodology_id=mine.methodology_id"
-            " AND newer.scene_id=mine.scene_id AND newer.id>mine.id"
-            f" WHERE mine.id={alias}.run_id AND newer.status IN ('ok','skipped'))")
+            " ON newer.methodology_id=mine.methodology_id AND newer.scene_id=mine.scene_id"
+            f" WHERE mine.id={alias}.run_id AND {_replaces('newer', 'mine')})")
+
+
+def comparable(a: str, b: str) -> str:
+    """SQL condition: the scores of these two results mean the same. When they come to mean
+    something else, the first number of a method's version goes up."""
+    return (f"({a}.detector_id={b}.detector_id AND CAST({a}.detector_version AS INTEGER)"
+            f"=CAST({b}.detector_version AS INTEGER))")
+
+
+def replacement(con, run_id: int):
+    """The result that counts for the same scene instead of this one, or None."""
+    return con.execute(
+        "SELECT newer.id, newer.uuid FROM run mine JOIN run newer"
+        " ON newer.methodology_id=mine.methodology_id AND newer.scene_id=mine.scene_id"
+        f" WHERE mine.id=? AND {_replaces('newer', 'mine')}"
+        " ORDER BY newer.kind!='backtest' DESC, newer.id DESC LIMIT 1", (run_id,)).fetchone()
+
+
+def _replaces(newer: str, older: str) -> str:
+    return (f"{newer}.status IN ('ok','skipped') AND ({newer}.kind!='backtest', {newer}.id)"
+            f">({older}.kind!='backtest', {older}.id)")
 
 
 def now() -> str:

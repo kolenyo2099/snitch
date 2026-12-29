@@ -206,7 +206,7 @@ def history(con, methodology_id: int, before: str, version: str | None = None) -
     out = []
     for r in con.execute(
             "SELECT sensed_at, summary_json FROM run WHERE methodology_id=? AND"
-            f" {db.judged_run()} AND sensed_at<? AND {db.live_run()}"
+            f" {db.judged_run()} AND sensed_at<? AND {db.live_run(of_version=bool(version))}"
             " AND (? IS NULL OR detector_version=?)",
             (methodology_id, before, version, version)):
         s = json.loads(r["summary_json"] or "{}")

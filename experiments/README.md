@@ -16,6 +16,7 @@ in the repository; `fetch.py` reads them again.
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about three quarters |
+| [8](#8-what-does-battle-damage-mark-in-a-quiet-town) | What does battle damage mark in a quiet town? | At about half of the places something new was built or cleared. At the others photographs show nothing | Nothing was changed. The method says so |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -218,8 +219,8 @@ marked in the trial, as the images are and moved into place
 | Marinka (destroyed) | 68.3 % | 66.7 % | 73.7 % | 69.8 % |
 | Bakhmut (destroyed) | 81.5 % | 73.0 % | 80.2 % | 76.8 % |
 
-Averaging neighbours smooths the image as well, which raises every mark, false ones too. A spline moves
-it without smoothing.
+Averaging neighbours smooths the image as well, which raises every mark, false ones too. A spline hardly
+smooths it.
 
 **Decision.** Every radar image is moved into place before Snitch learns from it or judges it, in all five
 radar methods (`snitch/registration.py`). What that took to get right:
@@ -266,21 +267,53 @@ banks. This is the usual difference from the average there, for each orbit (`in_
 **What it changes for the methods.**
 
 - *Battle damage.* The whole of Snitch once with every image where the archive put it, and once with
-  images in place (`replay.py`, ground ever in a confirmed alert):
+  images in place (`replay.py`):
 
-  | | as they lie | in place |
-  |---|---|---|
-  | Bakhmut | 71.0 % | 65.6 % |
-  | Marinka | 62.4 % | 63.8 % |
-  | Uzhhorod 2022–23 (quiet) | 1.9 % | 2.6 % |
-  | Uzhhorod 2026 (quiet) | 4.5 % | 7.9 % |
+  | | Ground ever in a confirmed alert, as they lie | in place | Confirmed places a year on 10 km², as they lie | in place |
+  |---|---|---|---|---|
+  | Gaza City | 97.8 % | 94.6 % | | |
+  | Bakhmut | 71.0 % | 65.6 % | | |
+  | Marinka | 62.4 % | 63.8 % | | |
+  | Popasna | 39.9 % | 36.8 % | | |
+  | Rubizhne | 36.0 % | 38.3 % | | |
+  | Uzhhorod 2020–21 (quiet) | 14.3 % | 6.4 % | 8.7 | 10.0 |
+  | Uzhhorod 2022–23 (quiet) | 1.9 % | 2.6 % | 7.5 | 8.5 |
+  | Uzhhorod 2026 (quiet) | 4.5 % | 7.9 % | 14.9 | 14.4 |
+  | Suceava (quiet) | 2.7 % | 3.9 % | 4.5 | 9.1 |
+  | Ternopil (quiet) | 1.4 % | 1.7 % | 6.0 | 7.1 |
+  | Chernivtsi (quiet) | 1.5 % | 1.4 % | 4.3 | 4.3 |
+  | Amman (quiet) | 2.9 % | 3.0 % | 3.8 | 3.8 |
 
-  Where an orbit had jumped it is a different story: in January 2023, before most of the fighting in
-  the town, 11.0 % of Bakhmut were marked with the images as they lie, and 1.7 % with them in place.
+  It takes away what the jumps had put there: more than half of the wrong ground in Uzhhorod 2020–21, and
+  in Bakhmut in January 2023, before most of the fighting in the town, 11.0 % became 1.7 %. Otherwise it
+  does not make quiet towns quieter: in five of the seven a little more ground is marked, or a few more
+  places.
 
+- *Why a few more?* The first suspicion was that moving itself passes for a change. An image that is moved
+  by half a pixel is smoothed a little, one that stays is not. If that mattered, images that were
+  smoothed less than those of the year before would seem to have changed more. They do not: in twelve
+  orbits of three quiet towns the two have nothing to do with each other (correlations from −0.13 to
+  0.28, 0.04 on average, `in_place.py scatter`). What does change is the measure. Once its images lie in
+  place, the year before varies less, in the worst orbit by 1.4 instead of 1.8 dB, so the same frost
+  or the same new hall stands out more.
+
+- *Site activity.* One town, one year and a half, two orbits (`activity-as-they-lie` and
+  `activity-in-place` in [results/replays.json](results/replays.json)). In Uzhhorod 2020–21 orbit 80 jumps
+  and orbit 102 hardly does:
+
+  | | Ground ever in a confirmed alert, as they lie | in place | Confirmed places, as they lie | in place |
+  |---|---|---|---|---|
+  | orbit 80 | 9.4 % | 1.6 % | 18 | 37 |
+  | orbit 102 | 1.2 % | 1.2 % | 29 | 34 |
+
+  Only in place do the two orbits agree about the same town. That there are more places on orbit 80 then
+  is no loss: the marks of a jump had run together into a few huge ones. In 2026, when images of orbit 80
+  lie scattered both while the method learns and afterwards, moving them changes nothing (36 and 38
+  places).
 - *Forest disturbance* hardly changes, because it averages over 150 m: slightly fewer false places, and in
-  seven of nine squares as many clearings found. In the other two it is up to 6 in 100 fewer.
-- *Floods:* no difference at Oleshky, on any of four orbits.
+  seven of nine squares about as many clearings found. In the other two it is up to 6 in 100 fewer.
+- *Floods:* no difference at Oleshky, on any of four orbits (`flood-as-they-lie` and `flood-in-place` in
+  [results/replays.json](results/replays.json), the middle 4 km of `oleshky8`).
 
 **Not settled.** Which of the positions is right. An outline on the map can lie some tens of metres beside
 the place. Indigo's archive on AWS does not seem to have the fault: in six American towns between 2017
@@ -351,6 +384,44 @@ under water, and at most 2.5 dB.
 **Not settled.** Where more than half of a site is under water, three quarters of it are still missed.
 The result says so when much was taken for the weather.
 
+## 8. What does battle damage mark in a quiet town?
+
+**Why.** Between 4 and 14 confirmed places a year on 10 km², in towns where nobody fights. Whoever gets such
+a message wants to know whether anything is there.
+
+**Method.** `photographs.py` takes two clear photographs (Sentinel-2) of the same season, one from before
+Snitch began to watch and one from the end, and asks how much every spot changed in five bands. Every
+confirmed place is compared with 300 patches of the same town, of the same shape and put down at
+random. If the marks were chance, one in five would have changed more than 80 % of such patches. Radar
+marks tend to lie on large buildings and yards, though, which may change more than gardens in any
+year. So the same places were also compared between two photographs from before anything was marked.
+
+**Result** ([results/photographs.json](results/photographs.json)). Places that changed more than 80 % of
+like patches, and more than 95 %:
+
+| | Confirmed places | by chance | in the years before | in the time watched |
+|---|---|---|---|---|
+| Uzhhorod 2022–23 | 17 | 3 and 1 | 6 and 3 | 12 and 9 |
+| Suceava 2022–23 | 14 | 3 and 1 | 5 and 3 | 8 and 4 |
+| Uzhhorod 2026 | 30 | 6 and 2 | 13 and 5 | 21 and 10 |
+| together | 61 | 12 and 3 | 24 and 11 | 41 and 23 |
+
+- At about half of the places something had really changed. That is what it takes to get from 24 to 41,
+  if such a change always comes out above the 80 %.
+- What it was can be seen in the pictures that the script writes: new blocks of flats, halls, a sports
+  ground, a yard cleared next to a shopping centre.
+- The doubt was right. Held against chance alone, six in ten would have passed for real.
+- At the others nothing stands out in the photographs. Eight of the places in Uzhhorod in 2026 were first
+  seen between 6 and 19 January, among them four of 6 to 46 ha, scattered over town: winter weather.
+- With the images where the archive put them (experiment 5), Suceava had 7 confirmed places and 6 of them
+  above 80 %. The 7 that came with moving them add only 2.
+
+**Decision.** The method stays as it is. It says that it sees change and not why, and what share of its marks
+in a quiet town is building.
+
+**Not settled.** A photograph has pixels of 10 m and does not show everything that radar does, such as a
+roof that was taken off and put on again between the two days.
+
 ## Running them
 
 ```bash
@@ -360,6 +431,8 @@ The result says so when much was taken for the weather.
 .venv/bin/python experiments/replay.py --table now 2.0
 .venv/bin/python experiments/misplaced.py place marinka
 .venv/bin/python experiments/in_place.py known marinka
+.venv/bin/python experiments/replay.py suceava 2022-03-01 550 --tag look --keep
+.venv/bin/python experiments/photographs.py look suceava 2021-09-07 2023-09-12
 .venv/bin/python experiments/fetch.py platte -95.8900 41.0600 2018-12-01 2019-06-30 --km 8
 .venv/bin/python experiments/flood.py platte --wet 2019-03-14 2019-06-30
 .venv/bin/python experiments/flood.py oleshky8 --wet 2023-06-06 2023-06-20

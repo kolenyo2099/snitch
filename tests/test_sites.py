@@ -140,20 +140,12 @@ def test_the_limit_that_lets_a_site_in_is_the_one_its_images_are_read_under(
         adapters.analysis_grid(aoi, geo.utm_crs(aoi), 10.0)
 
 
-def test_battle_damage_is_refused_where_earth_engine_would_not_hand_out_the_result(client):
-    """It would have failed on every image, a week after somebody relied on it."""
+def test_battle_damage_has_no_limit_of_its_own(client):
+    """Earth Engine, which used to work it out, stopped at 400 km² and 100 km."""
     from shapely.geometry import box
-    method = {"recipe_id": "battle_damage_radar", "params": {"war_start": "2022-02-24"},
-              "s1_relative_orbit": 43}
-    town, region, front = (aoi_of(box(*b)) for b in (
-        (30, 50, 30.1, 50.1), (30, 50, 30.35, 50.25), (33, 50, 33.01, 51)))
-    make(client, aoi_geojson=town, **method)
-    for aoi in (region, front):                 # 700 km², and a strip 110 km long
-        assert "at most 400 km² at once, and 100 km" in refused(client, aoi_geojson=aoi,
-                                                                **method)
-        site = make(client, aoi_geojson=aoi)
-        r = client.post(f"{V1}/projects/{site['uuid']}/methodologies", json=method)
-        assert r.status_code == 400 and "Split the area" in r.json()["detail"]
+    method = {"recipe_id": "battle_damage_radar", "params": {"war_start": "2022-02-24"}}
+    for region in ((30, 50, 30.35, 50.25), (33, 50, 33.01, 51)):
+        make(client, aoi_geojson=aoi_of(box(*region)), **method)
 
 
 def test_the_supply_of_images_counts_looks_not_files(client, monkeypatch):

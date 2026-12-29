@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import seasons
+from . import pwtt, seasons
 
 YEAR = seasons.YEAR
 
@@ -27,6 +27,8 @@ class DetectorSpec:
     reference: dict
     param_schema: dict = field(default_factory=dict)
     kernel_radius_px: int = 0
+    #: Compares every radar orbit with itself, so the site need not settle for one.
+    every_orbit: bool = False
 
 
 @dataclass
@@ -891,89 +893,70 @@ class WishartOmnibus:
 
 
 class PwttDamage:
-    """R9. Pixel-Wise T-Test battle-damage detection (Ballinger 2025).
+    """R9. Pixel-Wise T-Test battle-damage detection (Ballinger 2025), one new image at a time.
+    The arithmetic, and what sets it apart from the published program, is in ``pwtt``.
 
-    Unlike every other detector here this one is not pure array code: the statistic is
-    defined on Earth Engine's own `S1_GRD_FLOAT` preprocessing and on Dynamic World,
-    so it is computed server-side by the published `pwtt` package and only the
-    finished raster is brought back to the analysis grid. Reimplementing it on local
-    RTC arrays would change the numbers, which is precisely what must not happen to a
-    method whose value is that it is the published one. The Earth Engine call lives in
-    `snitch.pwtt`; this class only frames it as a detector.
-
-    The two-period test is unchanged. It is evaluated once per new acquisition with
-    the post-event window *ending* on that acquisition, so a forward run never reads
-    imagery it could not have seen.
-    """
+    ``target`` says which ground counts: the site, where it was built up. The speckle filter
+    needs the ground next to that as well, so the image itself comes as it was recorded."""
 
     spec = DetectorSpec(
-        id="pwtt_damage", version="1.0",
+        id="pwtt_damage", version="2.0",
         display_name="Battle damage (Pixel-Wise T-Test)", sensor="S1",
         required_bands=["VV", "VH"],
-        # The reference period is a date window evaluated inside Earth Engine, not a
-        # fitted baseline artifact, so no baseline job runs for this method.
-        needs_baseline=False, min_baseline_observations=0,
+        needs_baseline=True, min_baseline_observations=12,
+        kernel_radius_px=pwtt.REACH_PX, every_orbit=True,
         score_units="t_statistic", score_polarity="higher_is_more_change",
         default_threshold=3.3,
-        threshold_semantics=("The t statistic of the published test: how far apart the radar "
-                             "echoes of the two periods lie, measured by how much they vary "
-                             "within each. The publication cuts at 3, the application of its "
-                             "author at 3.3."),
+        threshold_semantics=("The t statistic of the published test: how far the radar echo lies "
+                             "from its mean before the fighting, measured by how much it varied "
+                             "then, and averaged with its surroundings. The publication cuts at "
+                             "3, the application of its author at 3.3."),
         reference={"citation": "Ballinger (2025), RSE 331, 115025.",
                    "url": "https://doi.org/10.1016/j.rse.2025.115025"},
-        param_schema={"war_start": {"type": "string", "default": None},
-                      "pre_interval": {"type": "number", "default": 12.0},
-                      "post_interval": {"type": "number", "default": 2.0},
+        param_schema={"war_start": {"type": "string", "default": None, "refit": True},
+                      "pre_interval": {"type": "number", "default": 12.0, "refit": True},
+                      "min_scenes_per_orbit": {"type": "integer", "default": 12, "minimum": 5,
+                                               "refit": True},
                       "threshold": {"type": "number", "default": 3.3}},
     )
 
-    def score(self, day: float, target: dict, baseline: dict | None,
+    #: With fewer images from before than this, chance marks about twice as much.
+    ENOUGH = 20
+    #: Beyond this many decibels the town as a whole is not what it was.
+    UNUSUAL_DB = 1.5
+
+    def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
-        from datetime import datetime
-
-        from . import pwtt
-
-        aoi, sensed_at = params.get("_aoi"), params.get("_sensed_at")
-        if not aoi or not sensed_at:
-            raise ValueError("PwttDamage needs _aoi and _sensed_at from the pipeline")
-        if not params.get("war_start"):
-            raise ValueError("This method needs to know when the fighting began. Enter the "
-                             "date in the settings of this site.")
-        settings = pwtt._params({k: params.get(k) for k in
-                                 ("pre_interval", "post_interval", "threshold")})
-        settings["war_start"] = str(params["war_start"])[:10]
-        settings["inference_start"] = pwtt.window_for(sensed_at, settings)
-
-        shape = next(v.shape for k, v in target.items() if not k.startswith("_"))
-        war = datetime.fromisoformat(settings["war_start"])
-        if datetime.fromisoformat(settings["inference_start"]) < war:
-            # The post-event window would reach back across the conflict start and
-            # compare the reference period against itself. Saying so beats a score.
-            return DetectorResult(
-                np.full(shape, np.nan, "float32"), np.zeros(shape, bool), None,
-                {"inference_start": settings["inference_start"],
-                 "war_start": settings["war_start"]},
-                [f"The {settings['post_interval']:g} months of images up to {sensed_at[:10]} "
-                 f"begin before the conflict date {settings['war_start']}, so there is "
-                 "nothing to compare yet."])
-
-        coverage = pwtt.coverage(aoi, settings)
-        score = pwtt.t_statistic_grid(aoi, settings, target["_crs"],
-                                      target["_transform"], shape,
-                                      scale=float(params.get("resolution_m", 10.0)))
+        orbit = params.get("_orbit")
+        before = pwtt.unpacked(baseline, orbit)
+        if before is None:
+            raise ValueError(f"nothing is known of how radar saw this site from orbit {orbit} "
+                             "before the fighting")
+        image = {b: pwtt.without_speckle((params.get("_recorded") or target)[b])
+                 for b in pwtt.BANDS}
+        counts = (baseline["coef"]["BUILT"][0] > 0.5) & np.all(
+            [np.isfinite(target[b]) for b in pwtt.BANDS], axis=0)
+        score = pwtt.with_surroundings(pwtt.compare(before, image), counts,
+                                       float(target.get("_resolution_m") or 10.0))
         valid = np.isfinite(score)
-        notes = []
-        floor = int(params.get("min_scenes_per_orbit", 4))
-        before, after = (coverage[f"min_{k}_scenes_per_orbit"] for k in ("pre", "post"))
-        if min(before, after) < floor:
-            notes.append(f"An orbit has only {before} images from before the fighting, or only "
-                         f"{after} from after it. The result is less certain than usual.")
+        shifts = pwtt.shift_db(before, image, valid)
+        doubts, largest = [], max(shifts.values(), key=abs)
+        if abs(largest) > self.UNUSUAL_DB:
+            doubts.append(
+                f"The town as a whole returned {abs(largest):.1f} dB "
+                f"{'more' if largest > 0 else 'less'} than before the fighting. Heavy rain, "
+                "frost and wet snow do that, and then places are marked where nothing happened. "
+                "So does the destruction of a large part of a town. The next image tells which it was.")
+        if before.images < self.ENOUGH:
+            doubts.append(
+                f"From this angle there are only {before.images} images from before the "
+                "fighting, so chance marks more places than usual.")
         return DetectorResult(
-            np.where(valid, score, np.nan).astype("float32"), valid, None,
-            {"compute_backend": "gee", "method_windows": settings,
-             "coverage": coverage,
-             "eecu_estimate": pwtt.eecu_estimate(shape, coverage["post_scenes"])},
-            notes)
+            score, valid, None,
+            {"orbit": orbit, "images_before": before.images,
+             "scene_shift_db": {b.lower(): v for b, v in shifts.items()},
+             "_residuals": {f"{b.lower()}_town_db": (image[b] - before.mean[b]) * pwtt.DB
+                            for b in pwtt.BANDS}}, doubts)
 
 
 REGISTRY = {d.spec.id: d for d in [

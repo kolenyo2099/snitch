@@ -196,16 +196,13 @@ function Choice({ recipe, on, onChange, report, show }: {
   // Something only the person setting it up can know, such as when the fighting began.
   const asks = recipe.settings.some((s) => s.everyday && s.default == null);
   return (
-    <li className={`card${on ? " on" : ""}${recipe.missing ? " off" : ""}`}>
+    <li className={`card${on ? " on" : ""}`}>
       <label>
-        <input type="checkbox" checked={on} disabled={!!recipe.missing}
-               onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
         <span className="grow"><strong>{recipe.display_name}</strong>
           <span className="dim block">{recipe.plain_question}</span></span>
       </label>
       <Sees recipe={recipe} />
-      {recipe.missing && <p className="small">Not set up: it needs {recipe.missing}. The README says
-        how to set it up.</p>}
       {on && (
         <div className="chosen">
           <p>{inWords(recipe, draft.values)}</p>

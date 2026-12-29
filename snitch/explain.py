@@ -202,6 +202,13 @@ def _direction(direction: dict) -> str:
                 f"the radar echo ({key[:2].upper()}) {'fell' if v < 0 else 'rose'} by "
                 f"{abs(v):.1f} dB",
                 "open water, or ground that has turned smooth" if v < -1 else None))
+    town = {k[:2].upper(): direction[k] for k in ("vv_town_db", "vh_town_db")
+            if isinstance(direction.get(k), (int, float))}
+    if town:
+        parts.append("The radar echo " + " and ".join(
+            f"{'fell' if v < 0 else 'rose'} by {abs(v):.1f} dB ({band})"
+            for band, v in town.items()) + ". Destruction can do either: rubble throws more "
+            "of the beam back, missing walls throw back less.")
     if direction.get("backscatter") == "decrease":
         parts.append(reads("the radar echo fell to what this method expects of disturbed "
                            "ground", "felled trees"))

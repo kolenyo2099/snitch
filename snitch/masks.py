@@ -134,9 +134,17 @@ def water_permanent(data: dict, params: dict) -> np.ndarray | None:
         params.get("permanent_water_threshold", 0.5))
 
 
+def built_up(data: dict, params: dict) -> np.ndarray | None:
+    """Ground without buildings, by a map from before the fighting (see ``landcover``). It
+    comes with what the method has learned."""
+    built = data.get("_built")
+    return None if built is None else ~built
+
+
 CHAIN = {"cloudscore_plus": cloudscore_plus, "s2cloudless": s2cloudless,
          "scl_shadow": scl_shadow, "snow": snow, "nodata": nodata,
-         "slope": slope, "hand": hand, "water_permanent": water_permanent}
+         "slope": slope, "hand": hand, "water_permanent": water_permanent,
+         "built_up": built_up}
 
 #: Probability layers a recipe may declare that a catalogue genuinely does not
 #: publish (CDSE carries neither; Earth Search only carries s2cloudless). When the
@@ -146,7 +154,7 @@ _SCL_FALLBACKS = ("cloudscore_plus", "s2cloudless")
 
 
 #: Masks that describe the ground rather than the day.
-STATIC = ("slope", "hand", "water_permanent")
+STATIC = ("slope", "hand", "water_permanent", "built_up")
 
 #: Masks that judge an image on its own, without knowing the site. ``clear_sky`` (see
 #: ``clearsky``) knows it, and has the last word where it can be used.
@@ -161,7 +169,8 @@ LABELS = {"nodata": "Missing data", "cloudscore_plus": "Cloud Score+",
           "clear_sky": "The comparison with this site in clear weather",
           "snow": "The snow mask", "slope": "The steep terrain mask",
           "hand": "The height above river mask",
-          "water_permanent": "The permanent water mask"}
+          "water_permanent": "The permanent water mask",
+          "built_up": "The map of built-up ground"}
 
 #: Why ground could not be seen or was left out, for somebody looking at one image.
 CAUSES = {"nodata": "No data in the image", "cloudscore_plus": "Cloud, by Cloud Score+",
@@ -170,6 +179,7 @@ CAUSES = {"nodata": "No data in the image", "cloudscore_plus": "Cloud, by Cloud 
           "clear_sky": "Cloud, haze or shadow, compared with clear days here",
           "snow": "Snow or ice", "slope": "Steep ground",
           "hand": "Too high above the river to flood", "water_permanent": "Permanent water",
+          "built_up": "Not built up before the fighting",
           "coregistration_edges": "Edges lost when the image was lined up"}
 
 

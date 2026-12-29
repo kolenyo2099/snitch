@@ -34,9 +34,8 @@ export default function SiteSettings({ s, onChange, reload }: Props) {
               <li key={r.id}>
                 <div className="grow"><strong>{r.display_name}</strong>
                   <p className="dim">{r.plain_question}</p>
-                  {r.missing ? <p className="small">Not set up: it needs {r.missing}.</p>
-                    : <Sees recipe={r} />}</div>
-                <button type="button" className="btn" disabled={!!r.missing} onClick={() => setAdding(r)}>
+                  <Sees recipe={r} /></div>
+                <button type="button" className="btn" onClick={() => setAdding(r)}>
                   <Icon name="plus" size={16} />Add</button>
               </li>))}
           </ul>
@@ -133,6 +132,10 @@ const STATE: Record<Method["state"], [string, Tone] | null> = {
 };
 const YEAR = 365 * 86_400_000;
 
+/** Battle damage compares with the time before the fighting. That is what it is, and learning it
+ *  again would not change it. */
+const isFixed = (recipe: Recipe) => "war_start" in recipe.defaults;
+
 function MethodCard({ s, m, recipe, reload }: {
   s: SiteDetail; m: Method; recipe: Recipe | undefined; reload: () => void;
 }) {
@@ -169,8 +172,9 @@ function MethodCard({ s, m, recipe, reload }: {
         <div className="row between top"><h3>{m.name}</h3>{onOff}</div>
         {(error || (watched && m.error)) && <ErrorBox error={(error || m.error)!} />}
       </section>);
+  const fixed = isFixed(recipe);
   const old = m.baseline && Date.now() - Date.parse(m.baseline.to) > 1.5 * YEAR
-    && s.status === "active";
+    && s.status === "active" && !fixed;
   return (
     <section className="panel method" aria-label={m.name}>
       <div className="row between top">
@@ -183,11 +187,14 @@ function MethodCard({ s, m, recipe, reload }: {
       {m.error && m.state === "failed" && <ErrorBox error={m.error} />}
       <p className="row wrap">
         <span>{inWords(recipe, { ...m.params, ...draft.values })}</span>
-        {m.needs_baseline && (m.baseline
-          ? <span className="dim">Learned what is normal from images of {day(m.baseline.from)} to
-              {" "}{day(m.baseline.to)}. <button type="button" className="link" onClick={() => setAsking("learn")}>
-              Learn again</button></span>
-          : <span className="dim">Has not learned yet what is normal here.</span>)}
+        {m.needs_baseline && (!m.baseline
+          ? <span className="dim">Has not learned yet what is normal here.</span>
+          : fixed
+            ? <span className="dim">Compares with the images of {day(m.baseline.from)} to
+                {" "}{day(m.baseline.to)}, from before the fighting.</span>
+            : <span className="dim">Learned what is normal from images of {day(m.baseline.from)} to
+                {" "}{day(m.baseline.to)}. <button type="button" className="link" onClick={() => setAsking("learn")}>
+                Learn again</button></span>)}
       </p>
       {old && <Notice title="What is normal here was learned a while ago">
         <p>Land changes slowly even where nothing happens. Learning again from the latest images
@@ -220,7 +227,8 @@ function MethodCard({ s, m, recipe, reload }: {
         {note && !draft.changed && <span className="done" role="status">
           <Icon name="check" size={16} />{note}</span>}
       </div>
-      <LookBack s={s} m={m} reload={reload} found={items.filter((i) => i.kind === "backtest").length} />
+      <LookBack s={s} m={m} reload={reload} fixed={fixed}
+                found={items.filter((i) => i.kind === "backtest").length} />
       <Fold title="How it works and what it cannot do"><About recipe={recipe} /></Fold>
 
       {asking === "learn" && (
@@ -311,8 +319,8 @@ function Verdict({ got, isNew, stricter }: {
   );
 }
 
-function LookBack({ s, m, reload, found }: {
-  s: SiteDetail; m: Method; reload: () => void; found: number;
+function LookBack({ s, m, reload, fixed, found }: {
+  s: SiteDetail; m: Method; reload: () => void; fixed: boolean; found: number;
 }) {
   const [years, setYears] = useState(2);
   const [note, setNote] = useState<string>();
@@ -321,7 +329,8 @@ function LookBack({ s, m, reload, found }: {
   return (
     <Fold title="Look back at earlier years" count={found || undefined}>
       <p>Snitch scores the images of past years as if it had been watching then. The results show
-        up in the chart above and count as images scored so far. Nobody is notified.</p>
+        up in the chart above and count as images scored so far. Nobody is notified.
+        {fixed && " It goes back to the start of the fighting at most."}</p>
       <div className="row wrap end">
         <label className="pickone"><span>Look back</span>
           <select value={years} onChange={(e) => setYears(+e.target.value)}>

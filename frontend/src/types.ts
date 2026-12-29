@@ -329,8 +329,6 @@ export interface Recipe {
   semantics: string;
   needs_baseline: boolean;
   needs_orbit: boolean;
-  /** Something this method cannot do without and this installation does not have. */
-  missing: string | null;
 }
 
 export interface Orbit {

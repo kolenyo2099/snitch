@@ -1,48 +1,46 @@
 id: battle_damage_radar
-version: "1.0"
+version: "2.0"
 display_name: "Battle damage"
-plain_question: "Which buildings here have been destroyed since the fighting started?"
+plain_question: "Which parts of this town have been destroyed since the fighting started?"
 how: >-
-  It compares the radar echo of every built-up square in the weeks before each new image with the
-  months before the fighting, and marks those that differ by more than chance explains. Google
-  Earth Engine does the calculation, with the program its author published.
+  Every new radar image is compared with the images taken from the same angle in the months before
+  the fighting. For every built-up square of 10 m it works out how far the echo has moved, measured
+  by how much it varied before, together with the squares around it. Where that is far, the ground
+  is marked, and the next image has to show the same.
 sensor: S1
 detector: pwtt_damage
 resolution_m: 10
 bands: [VV, VH]
 indices: []
-# No mask chain beyond the unavoidable nodata check. The method carries its own
-# exclusion — Dynamic World built-up cover before the conflict — and applies it
-# inside Earth Engine; adding a second, locally computed mask on top would change
-# what is scored and break agreement with the reference implementation.
-mask_chain: []
+mask_chain: [built_up]
 min_valid_fraction: 0.70
 defaults:
-  war_start: null            # required: the date the pre-conflict period ends
-  pre_interval: 12.0         # months of pre-conflict reference imagery
-  post_interval: 2.0         # months of post-event imagery, ending on each new scene
+  war_start: null            # required: the time before it is what everything is compared with
+  pre_interval: 12.0         # months of images from before that
+  min_scenes_per_orbit: 12   # with fewer of them, chance marks about twice as much
   threshold: 3.3
-  min_scenes_per_orbit: 4
-  min_mapping_unit_m2: 300
-  consecutive_confirmations: 1
+  min_mapping_unit_m2: 2000
+  consecutive_confirmations: 2
   exit_ratio: 0.85
+upgrade:
+  note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
+  reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
 default_provenance:
   war_start: heuristic
   pre_interval: literature
-  post_interval: literature
+  min_scenes_per_orbit: statistical
   threshold: literature
-  min_scenes_per_orbit: heuristic
-  min_mapping_unit_m2: heuristic
-  consecutive_confirmations: heuristic
+  min_mapping_unit_m2: statistical
+  consecutive_confirmations: statistical
   exit_ratio: heuristic
 reference:
   citation: "Ballinger, O. (2025). Open access battle damage detection via Pixel-Wise T-Test on Sentinel-1 imagery. Remote Sensing of Environment, 331, 115025."
   url: "https://doi.org/10.1016/j.rse.2025.115025"
-  note: "The published implementation is called unchanged rather than reimplemented, so this recipe returns the same numbers as the reference application for the same area and dates."
+  note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far; here every image is tested by itself, and the next one has to confirm. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are close to those of the author's own application, but not the same."
 limitations:
+  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it found nearly every destroyed area above 10 hectares, one in two of 2 to 10 hectares, and few smaller ones. A single destroyed house does not show."
+  - "It also reports what is no damage: in four American cities where nothing had happened, 3 to 10 confirmed places a year for every 10 km² of town. Building sites are among them."
   - "It sees that something changed, not why. Rubble, clearing up and new buildings look alike."
-  - "Only places that looked built up in the year before the fighting are judged. Farms and hamlets can be left out."
-  - "The first result comes about two months after the start, because it takes that long to collect enough images."
-  - "It shows all the damage since the start, not what is new since the last image."
-  - "It needs a Google Earth Engine account: the published method is defined on images prepared there, and would give other numbers elsewhere."
-  - "Every image costs computing time at Google. When the budget in Settings is used up, it stops and says so."
+  - "Rain, frost or wet snow can mark a large part of a town on one image. The next one does not confirm that."
+  - "Only ground that was built up in the year before is judged. Farms and hamlets can be missing from the map of it."
+  - "The first image shows all the damage since the start of the fighting, and at most eight places of it as events of their own."

@@ -146,7 +146,7 @@ def _photograph(con, project, alert) -> dict:
     if "before" not in had:
         seen_without = status.not_yet(con, incident, news[0])
         end = (_at(seen_without["t"]) if seen_without
-               else _at(incident["opened_at"]) - RADAR_REVISIT)
+               else _last_known_normal(con, incident))
         before = clear(end - LONGEST, end, newest_first=True)
     # What an event has grown by since was not there yet when it began.
     began = _at(max([incident["opened_at"], *(
@@ -177,6 +177,17 @@ def _photograph(con, project, alert) -> dict:
     return {"before": None, "after": None, "overlay": None, **had, **pictures,
             "stretch": stretch, "looked_at": db.now(),
             "looked_until": over.isoformat(timespec="seconds")}
+
+
+def _last_known_normal(con, incident) -> datetime:
+    """Where no image showed the ground without the change. The first one of all shows whatever
+    has happened since the images the method learned from: for a war, that can be years."""
+    opened = _at(incident["opened_at"])
+    learned = con.execute(
+        "SELECT baseline_end t FROM project_methodology m WHERE id=? AND NOT EXISTS (SELECT 1"
+        " FROM run WHERE methodology_id=m.id AND status='ok' AND kind!='backtest' AND"
+        " sensed_at<?)", (incident["methodology_id"], incident["opened_at"])).fetchone()
+    return min(opened - RADAR_REVISIT, _at(learned["t"]) if learned and learned["t"] else opened)
 
 
 def _window(project, recipe, ground: dict) -> dict:

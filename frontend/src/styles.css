@@ -493,9 +493,6 @@ figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { m
 .card > label { display: flex; gap: 12px; cursor: pointer; }
 .card > .tag { margin: 8px 0 0 30px; }
 .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.card.off { background: none; color: var(--dim); }
-.card.off > label { cursor: default; }
-.card.off > p { margin: 8px 0 0 30px; }
 .chosen { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .seen { margin-top: 12px; display: grid; gap: 2px; }
 .finish { margin-top: 32px; padding-top: 22px; border-top: 1px solid var(--line); }

@@ -1,239 +1,51 @@
-"""Pixel-Wise T-Test (PWTT) battle-damage assessment, computed in Earth Engine.
+"""Battle damage with the Pixel-Wise T-Test (Ballinger 2025), worked out on this computer.
 
-Loyalty note: none of the statistics are reimplemented here. The published `pwtt`
-package (Ballinger, MIT, https://github.com/oballinger/PWTT) is called unchanged,
-so the Lee filter, the per-orbit two-sample t-test on log backscatter, the
-Bonferroni correction across orbits, the Dynamic World built-up mask and the
-multi-scale T statistic are byte-for-byte the reference implementation. What this
-module adds is exactly what the reference app adds around it: the user-chosen
-damage threshold and the AOI summary reducers.
+The test asks of every square of a town whether its radar echo differs from the echo before
+the fighting by more than it varied then. Its author published it as a program for Google Earth
+Engine, which nobody can use without an account. But the test itself is a page of arithmetic,
+and the radar images lie open elsewhere too. These are the steps of that program (pwtt 0.1.0,
+MIT, https://github.com/oballinger/PWTT):
 
-This lane is deliberately outside the forward-monitoring pipeline. PWTT compares
-two *periods* server-side on GEE's own `S1_GRD_FLOAT` preprocessing; the local
-detector path scores one scene against a fitted baseline on RTC data. Reproducing
-PWTT on local arrays would produce different numbers, which is the one thing this
-must not do.
+1. Speckle is taken out of every image (Lee filter over 3 by 3 pixels, for an image of five
+   looks), and the logarithm is taken.
+2. Every orbit is compared with itself: a t statistic with pooled variance says how far the
+   new images lie from those before.
+3. The larger value of the two polarisations counts.
+4. After a median over 3 by 3 pixels it is averaged with its surroundings of 50, 100 and 150 m,
+   all of it over built-up ground only.
+
+Three things are different, so the numbers are close to the author's without being the same.
+
+The program averages the images of two months and takes the largest value of all orbits, to draw
+a map of all damage so far. A monitor has to tell soon what is new, and a house that fell
+yesterday hardly moves the mean of two months. So every image is tested alone here, and
+Snitch's rule of two images in a row takes the place of the average. BUILD.md has the numbers.
+
+These images are corrected for the terrain. That multiplies all images of an orbit by the same
+map, which cancels out when logarithms are compared.
+
+The map of built-up ground is another one; see ``landcover``.
 """
 from __future__ import annotations
-
 import calendar
-import json
-import os
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Iterable
 
-from .config import get
+import numpy as np
 
-DEFAULTS = {"pre_interval": 12.0, "post_interval": 2.0, "threshold": 3.3}
-#: Earth Engine hands out pictures of up to 32 MB and 10,000 pixels a side. 4 million pixels
-#: are 16 MB, which leaves room for how it counts.
-MAX_DOWNLOAD_PX, MAX_SIDE_PX = 4_000_000, 10_000
-
-
-def missing() -> str | None:
-    """What has to be set up before this can run here, or None."""
-    from importlib.util import find_spec
-    if find_spec("pwtt") is None or find_spec("ee") is None:
-        return "the optional packages pwtt and earthengine-api"
-    if not (os.environ.get("GEE_SERVICE_ACCOUNT_JSON")
-            or get("adapters.gee.service_account_json") or get("adapters.gee.project_id")
-            or os.environ.get("EARTH_ENGINE_PROJECT") or os.environ.get("GEE_PROJECT_ID")):
-        return "a Google Earth Engine account"
-    return None
-
-
-def too_large(shape: tuple[int, int], scale: float = 10.0) -> str | None:
-    """Why Earth Engine would not hand out the result for a rectangle of this size, or None."""
-    height, width = shape
-    if height * width <= MAX_DOWNLOAD_PX and max(shape) <= MAX_SIDE_PX:
-        return None
-    return (f"Battle damage comes from Google Earth Engine, which hands out at most "
-            f"{MAX_DOWNLOAD_PX * scale * scale / 1e6:,.0f} km² at once, and "
-            f"{MAX_SIDE_PX * scale / 1000:,.0f} km from end to end. The rectangle around this "
-            f"area is {width * scale / 1000:,.0f} by {height * scale / 1000:,.0f} km. Split the "
-            "area into several sites.")
-
-
-def _init():
-    """Initialise Earth Engine from whichever credential this machine has.
-
-    A service account when Snitch is configured with one, otherwise the normal
-    `earthengine authenticate` user login — the same credential the reference app
-    uses, so both apps talk to the same backend as the same principal.
-    """
-    import ee
-    sa = os.environ.get("GEE_SERVICE_ACCOUNT_JSON") or get("adapters.gee.service_account_json")
-    project = (get("adapters.gee.project_id") or os.environ.get("EARTH_ENGINE_PROJECT")
-               or os.environ.get("GEE_PROJECT_ID"))
-    if sa:
-        info = json.loads(sa) if sa.lstrip().startswith("{") else json.load(open(sa))
-        ee.Initialize(ee.ServiceAccountCredentials(info["client_email"],
-                                                   key_data=json.dumps(info)),
-                      project=project)
-    else:
-        if not project:
-            raise ValueError("Earth Engine needs a Google Cloud project. Enter one under "
-                             "Settings.")
-        ee.Initialize(project=project)
-    ee.data.setDeadline(600_000)
-    return ee
-
-
-def _params(overrides: dict[str, Any]) -> dict[str, Any]:
-    p = {**DEFAULTS, **{k: v for k, v in overrides.items() if v is not None}}
-    p["pre_interval"] = float(p["pre_interval"])
-    p["post_interval"] = float(p["post_interval"])
-    p["threshold"] = float(p["threshold"])
-    return p
-
-
-def coverage(aoi, params: dict[str, Any]) -> dict[str, Any]:
-    """Count the Sentinel-1 scenes the t-test will actually compare.
-
-    The test runs per relative orbit, so the per-orbit minimums are the numbers that
-    describe the statistical power of a run; an orbit present in only one of the two
-    windows contributes nothing and is excluded here.
-    """
-    ee = _init()
-    aoi = aoi if not isinstance(aoi, dict) else ee.Geometry(aoi)
-    war_start = datetime.fromisoformat(params["war_start"]).date().isoformat()
-    inference_start = datetime.fromisoformat(params["inference_start"]).date().isoformat()
-    pre_start = (datetime.fromisoformat(params["war_start"])
-                 - timedelta(days=round(params["pre_interval"] * 30))).date().isoformat()
-    post_end = (datetime.fromisoformat(params["inference_start"])
-                + timedelta(days=round(params["post_interval"] * 30))).date().isoformat()
-
-    base = (ee.ImageCollection("COPERNICUS/S1_GRD_FLOAT")
-            .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
-            .filter(ee.Filter.eq("instrumentMode", "IW"))
-            .filterBounds(aoi))
-    pre = base.filterDate(
-        ee.Date(params["war_start"]).advance(
-            ee.Number(params["pre_interval"]).multiply(-1), "month"),
-        params["war_start"])
-    post = base.filterDate(
-        params["inference_start"],
-        ee.Date(params["inference_start"]).advance(params["post_interval"], "month"))
-    pre_hist = pre.aggregate_histogram("relativeOrbitNumber_start").getInfo() or {}
-    post_hist = post.aggregate_histogram("relativeOrbitNumber_start").getInfo() or {}
-
-    if not post_hist:
-        raise ValueError(
-            f"There is no radar image of this place from {inference_start} to {post_end}. A "
-            "longer period to compare may help.")
-    if not pre_hist:
-        raise ValueError(
-            f"There is no radar image of this place from {pre_start} to {war_start}. A longer "
-            "reference period may help. The satellites have been taking images since 2014.")
-    shared = set(pre_hist) & set(post_hist)
-    if not shared:
-        raise ValueError(
-            f"No orbit saw this place both from {pre_start} to {war_start} and from "
-            f"{inference_start} to {post_end}, and only images from the same orbit can be "
-            "compared. Longer periods may help.")
-    return {"pre_scenes": int(sum(pre_hist[o] for o in shared)),
-            "post_scenes": int(sum(post_hist[o] for o in shared)),
-            "orbit_count": len(shared),
-            "min_pre_scenes_per_orbit": int(min(pre_hist[o] for o in shared)),
-            "min_post_scenes_per_orbit": int(min(post_hist[o] for o in shared)),
-            "pre_window": [pre_start, war_start],
-            "post_window": [inference_start, post_end]}
-
-
-def damage_image(aoi, params: dict[str, Any], validate: bool = True):
-    """The reference PWTT image, with the damage mask rebuilt at the run's threshold.
-
-    `pwtt.detect_damage` hardcodes its own cut at T > 3 inside the package; rebuilding
-    the mask from the returned T statistic is how the threshold stays a run parameter
-    without forking the reference implementation.
-    """
-    import pwtt as reference
-    if validate:
-        coverage(aoi, params)
-    image = reference.detect_damage(
-        aoi=aoi, war_start=params["war_start"],
-        inference_start=params["inference_start"],
-        pre_interval=params["pre_interval"], post_interval=params["post_interval"],
-        viz=False)
-    mask = image.select("T_statistic").gt(params["threshold"]).rename("damage").toFloat()
-    return image.addBands(mask, overwrite=True)
-
-
-def _summary(image, aoi) -> dict[str, Any]:
-    """Reduce the damage image to the handful of numbers a report quotes."""
-    import ee
-
-    def reduce(band, reducer):
-        return image.select(band).reduceRegion(
-            reducer=reducer, geometry=aoi, scale=20, maxPixels=1e10,
-            tileScale=4).get(band)
-
-    damaged_area = (image.select("damage").selfMask().multiply(ee.Image.pixelArea())
-                    .rename("damaged_area")
-                    .reduceRegion(reducer=ee.Reducer.sum(), geometry=aoi, scale=20,
-                                  maxPixels=1e10, tileScale=4).get("damaged_area"))
-    # The T statistic is masked to built-up pixels inside the reference package, so
-    # its own mask is the built-up area. Damage share is reported against that, not
-    # against the whole AOI: dividing by the AOI would dilute the share to nothing
-    # for any polygon that also contains farmland or water.
-    built_area = (image.select("T_statistic").mask().multiply(ee.Image.pixelArea())
-                  .rename("built_area")
-                  .reduceRegion(reducer=ee.Reducer.sum(), geometry=aoi, scale=20,
-                                maxPixels=1e10, tileScale=4).get("built_area"))
-    result = ee.Dictionary({
-        "damaged_area_ha": ee.Number(damaged_area).divide(10000),
-        "built_area_ha": ee.Number(built_area).divide(10000),
-        "damage_share_pct": ee.Number(damaged_area).divide(
-            ee.Number(built_area).max(1)).multiply(100),
-        "aoi_share_pct": ee.Number(damaged_area).divide(aoi.area(1)).multiply(100),
-        "mean_t_score": ee.Number(reduce("T_statistic", ee.Reducer.mean())),
-        "max_t_score": ee.Number(reduce("T_statistic", ee.Reducer.max())),
-        "damaged_pixel_estimate": ee.Number(reduce("damage", ee.Reducer.sum())).round(),
-    }).getInfo()
-    return {"damaged_area_ha": round(float(result["damaged_area_ha"]), 2),
-            "built_area_ha": round(float(result["built_area_ha"]), 2),
-            "damage_share_pct": round(float(result["damage_share_pct"]), 2),
-            "aoi_share_pct": round(float(result["aoi_share_pct"]), 2),
-            "mean_t_score": round(float(result["mean_t_score"]), 2),
-            "max_t_score": round(float(result["max_t_score"]), 2),
-            "damaged_pixel_estimate": int(result["damaged_pixel_estimate"])}
-
-
-def assess(aoi_geojson: dict, war_start: str, inference_start: str,
-           pre_interval: float | None = None, post_interval: float | None = None,
-           threshold: float | None = None) -> dict[str, Any]:
-    """Assess one AOI between two periods and return the damage summary."""
-    from .recipes import REGISTRY
-    recipe = REGISTRY["battle_damage_radar"]
-    ee = _init()
-    params = _params({"war_start": war_start, "inference_start": inference_start,
-                      "pre_interval": pre_interval, "post_interval": post_interval,
-                      "threshold": threshold})
-    aoi = ee.Geometry(aoi_geojson)
-    cov = coverage(aoi, params)
-    summary = _summary(damage_image(aoi, params, validate=False), aoi)
-    return {**summary, "coverage": cov, "parameters": params,
-            "compute_backend": "gee", "method": "pwtt",
-            "method_version": __import__("pwtt").__version__,
-            "reference": recipe["reference"], "limitations": recipe["limitations"]}
-
-
-# --- the monitoring lane ---------------------------------------------------
-#
-# Everything below serves the `battle_damage_radar` recipe, which runs PWTT once per
-# new Sentinel-1 acquisition with the post-event window ending on that acquisition.
-# The method is unchanged: it is the same two-period test, evaluated repeatedly as
-# the post-event window rolls forward, which is how the reference paper builds its
-# cumulative damage series.
+BANDS = ("VV", "VH")
+#: Equivalent number of looks of the images the speckle filter was written for.
+LOOKS = 5
+#: The surroundings a pixel is averaged with, in metres.
+CIRCLES_M = (50, 100, 150)
+#: How many pixels away the filter and the median look for their neighbours.
+REACH_PX = 2
+DB = 10 / np.log(10)
 
 
 def minus_months(when: datetime, months: float) -> datetime:
-    """Calendar-month subtraction, matching Earth Engine's `Date.advance(-n, 'month')`.
-
-    Whole months are calendar months (clamped to the length of the shorter month);
-    any fraction is taken as 30-day thirtieths, which is how the reference app
-    already treats fractional intervals.
-    """
+    """So many calendar months earlier, and thirty days for a whole one of what is left over."""
     whole = int(months)
     year, month = when.year, when.month - whole
     year += (month - 1) // 12
@@ -243,51 +55,122 @@ def minus_months(when: datetime, months: float) -> datetime:
         days=round((months - whole) * 30))
 
 
-def window_for(sensed_at: str, params: dict[str, Any]) -> str:
-    """The inference start that makes the post-event window *end* on this scene.
+def without_speckle(power: np.ndarray) -> np.ndarray:
+    """Step 1. Where the surroundings vary no more than speckle does they are taken for one
+    surface, and the pixel becomes their mean; the more they vary beyond that, the more of its
+    own value it keeps."""
+    from scipy.ndimage import uniform_filter
+    seen = np.isfinite(power) & (power > 0)
+    x = np.where(seen, power, 0).astype("float32")
 
-    A forward run may never look at imagery the run itself could not have seen, so
-    the window is anchored at its end rather than its beginning.
-    """
-    end = datetime.fromisoformat(sensed_at.replace("Z", "+00:00")).replace(tzinfo=None)
-    return minus_months(end, params["post_interval"]).date().isoformat()
-
-
-def t_statistic_grid(aoi_geojson: dict, params: dict[str, Any], crs: str, transform,
-                     shape: tuple[int, int], scale: float = 10.0):
-    """Fetch the PWTT T statistic and put it on the project's analysis grid.
-
-    The statistic is computed in Earth Engine — that is the whole point, since the
-    method is defined on GEE's own `S1_GRD_FLOAT` preprocessing — and only the
-    finished raster is downloaded. Pixels outside the built-up mask come back masked
-    and stay NaN here, so they are never scored.
-    """
-    import numpy as np
-    from rasterio.io import MemoryFile
-    from rasterio.warp import Resampling, reproject
-    import httpx
-
-    if no := too_large(shape, scale):
-        raise ValueError(no)
-    ee = _init()
-    aoi = ee.Geometry(aoi_geojson)
-    image = damage_image(aoi, params, validate=False).select("T_statistic")
-    url = image.getDownloadURL({"region": aoi, "scale": scale, "crs": crs,
-                                "format": "GEO_TIFF"})
-    body = httpx.get(url, timeout=600.0, follow_redirects=True)
-    body.raise_for_status()
-    with MemoryFile(body.content) as memory, memory.open() as src:
-        source = src.read(1, masked=True).filled(np.nan).astype("float32")
-        out = np.full(shape, np.nan, "float32")
-        reproject(source, out, src_transform=src.transform, src_crs=src.crs,
-                  dst_transform=transform, dst_crs=crs, src_nodata=np.nan,
-                  dst_nodata=np.nan, resampling=Resampling.bilinear)
-    return out
+    def around(plane):
+        return uniform_filter(plane, 3, mode="constant")
+    share = around(seen.astype("float32"))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = around(x) / share
+        spread = around(x * x) / share - mean * mean
+        own = (spread - mean * mean / LOOKS) / (1 + 1 / LOOKS) / spread
+        own = np.where(spread > 0, np.clip(own, 0, 1), 0)
+        out = np.log(mean + own * (x - mean))
+    return np.where(seen, out, np.nan).astype("float32")
 
 
-def eecu_estimate(shape: tuple[int, int], coverage_scenes: int) -> float:
-    """Reuse the GEE lane's cost model so PWTT runs land in the same usage ledger."""
-    from . import gee
-    # 10 m pixels: one pixel is 100 m2, i.e. 1e-4 km2.
-    return gee.estimate_eecu(shape[0] * shape[1] * 1e-4,
-                             max(coverage_scenes, 1), 2)
+@dataclass
+class Before:
+    """What one orbit showed before the fighting: at every pixel the number of images, their
+    mean and the sum of their squared distances from it. Kept up image by image, so that a year
+    of them takes no more room than one."""
+    images: int = 0
+    n: np.ndarray | None = None
+    mean: dict[str, np.ndarray] = field(default_factory=dict)
+    squares: dict[str, np.ndarray] = field(default_factory=dict)
+
+    def add(self, image: dict[str, np.ndarray]) -> None:
+        seen = np.isfinite(image["VV"]) & np.isfinite(image["VH"])
+        if self.n is None:
+            self.n = np.zeros(seen.shape, "float32")
+            for held in (self.mean, self.squares):
+                held.update({b: np.zeros(seen.shape, "float32") for b in BANDS})
+        self.images += 1
+        self.n += seen
+        for b in BANDS:
+            step = np.where(seen, image[b] - self.mean[b], 0).astype("float32")
+            self.mean[b] += step / np.maximum(self.n, 1)
+            self.squares[b] += step * np.where(seen, image[b] - self.mean[b], 0)
+
+    def variance(self, band: str) -> np.ndarray:
+        """Divided by n and not by n-1, as the published program does."""
+        return self.squares[band] / np.maximum(self.n, 1)
+
+
+def compare(before: Before, image: dict[str, np.ndarray]) -> np.ndarray:
+    """Steps 2 and 3. With a single image after them, the pooled variance of the published
+    formula is that of the images before. NaN where nothing is known of the time before."""
+    out = np.full(before.n.shape, np.nan, "float32")
+    for b in BANDS:
+        with np.errstate(invalid="ignore", divide="ignore"):
+            t = np.abs(image[b] - before.mean[b]) / np.sqrt(
+                before.variance(b) * (1 + 1 / before.n))
+        out = np.fmax(out, np.where((before.n >= 2) & np.isfinite(t), t, np.nan))
+    return out.astype("float32")
+
+
+def with_surroundings(t: np.ndarray, counts: np.ndarray, metres: float) -> np.ndarray:
+    """Step 4. ``counts`` is the ground that takes part, ``metres`` the size of a pixel. NaN
+    everywhere else."""
+    from scipy.ndimage import median_filter
+    from scipy.signal import oaconvolve
+    seen = np.isfinite(t)
+    counts = seen & counts
+    middle = median_filter(np.where(seen, t, 0).astype("float32"), 3, mode="nearest")
+    value, weight = np.where(counts, middle, 0).astype("float64"), counts.astype("float64")
+    total = value.copy()
+    for radius in CIRCLES_M:
+        reach = int(radius // metres)
+        y, x = np.mgrid[-reach:reach + 1, -reach:reach + 1]
+        circle = (x * x + y * y <= (radius / metres) ** 2).astype("float64")
+        inside = np.rint(oaconvolve(weight, circle, mode="same"))
+        total += oaconvolve(value, circle, mode="same") / np.maximum(inside, 1)
+    return np.where(counts, total / (1 + len(CIRCLES_M)), np.nan).astype("float32")
+
+
+def shift_db(before: Before, image: dict[str, np.ndarray], counts: np.ndarray) -> dict:
+    """How much stronger or weaker the echo of the town as a whole is than before.
+
+    It is only reported, never taken out. A downpour does it, or frost; but so does the
+    destruction of most of a town, and taking that out hid it: where a fire had razed three
+    quarters of a neighbourhood, the marked share of that fell from 91 % to 29 %, and what still
+    stood was marked instead."""
+    use = counts & (before.n > 0) & np.isfinite(image["VV"]) & np.isfinite(image["VH"])
+    return {b: float(np.median((image[b] - before.mean[b])[use])) * DB if use.any() else 0.0
+            for b in BANDS}
+
+
+# --- the time before, as it is stored ------------------------------------------------------
+
+def packed(before: dict[int, Before], built: np.ndarray, fewest: int) -> dict:
+    """In the form of any other baseline: named planes. Where an orbit shows the ground on
+    fewer than ``fewest`` images, at the edge of its track, it says nothing about it."""
+    coef, sigma = {"BUILT": built[None].astype("float32")}, {}
+    for orbit, p in before.items():
+        coef[f"N@{orbit}"] = np.where(p.n >= fewest, p.n, 0)[None]
+        for b in BANDS:
+            coef[f"{b}@{orbit}"] = p.mean[b][None]
+            sigma[f"{b}@{orbit}"] = np.sqrt(p.variance(b))
+    return {"harmonics": 0, "day0": 0, "n_obs": sum(p.images for p in before.values()),
+            "coef": coef, "sigma": sigma}
+
+
+def unpacked(baseline: dict, orbit: int) -> Before | None:
+    """What this orbit showed before, or None if it has not been learned."""
+    coef, sigma = baseline["coef"], baseline["sigma"]
+    if f"N@{orbit}" not in coef:
+        return None
+    n = coef[f"N@{orbit}"][0]
+    return Before(int(n.max()), n, {b: coef[f"{b}@{orbit}"][0] for b in BANDS},
+                  {b: sigma[f"{b}@{orbit}"] ** 2 * n for b in BANDS})
+
+
+def orbits(names: Iterable[str]) -> set[int]:
+    """The orbits that a baseline with planes of these names has learned."""
+    return {int(n.split("@")[1].split(":")[0]) for n in names if n.startswith("N@")}

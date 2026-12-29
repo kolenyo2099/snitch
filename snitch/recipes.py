@@ -4,7 +4,7 @@ import glob
 import json
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import yaml
 
@@ -89,15 +89,14 @@ PARAMS: dict[str, Param] = {
         "Certainty to confirm", "Probability of disturbance at which it counts as confirmed.",
         least=0.5, most=0.9999),
     "war_start": Param(
-        "Start of the fighting", "Images from before this date show the undamaged town.",
-        "date", everyday=True),
-    "pre_interval": Param("Reference period", "Months of images from before that date.",
-                          unit="months", least=1, most=60),
-    "post_interval": Param("Period compared", "Months of images up to each new one.",
-                           unit="months", least=0.5, most=24),
+        "Start of the fighting", "Images from before this date show the undamaged town. After an "
+        "earthquake, a fire or an explosion: the day it happened.", "date", everyday=True),
+    "pre_interval": Param(
+        "Reference period", "Months before that date whose images show what the town looked "
+        "like.", unit="months", least=1, most=60),
     "min_scenes_per_orbit": Param(
-        "Fewest images per orbit", "Orbits with fewer images than this are left out.",
-        "integer", least=2, most=100),
+        "Fewest images per orbit", "Radar orbits with fewer images from the reference period "
+        "than this are left out.", "integer", least=2, most=100),
 }
 
 
@@ -118,9 +117,13 @@ def _check_one(key: str, value, low=None, high=None):
         return value
     if p.kind == "date":
         try:
-            return date.fromisoformat(str(value)[:10]).isoformat()
+            day = date.fromisoformat(str(value)[:10])
         except ValueError:
             no("a date like 2024-02-24")
+        # East of here it can be tomorrow already.
+        if day > datetime.now(timezone.utc).date() + timedelta(days=1):
+            no("a day that has already come")
+        return day.isoformat()
     if p.kind == "list":
         if not isinstance(value, list) or not all(
                 isinstance(x, (int, float)) and not isinstance(x, bool) for x in value) \

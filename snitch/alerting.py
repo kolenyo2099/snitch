@@ -161,7 +161,7 @@ def history(con, methodology_id: int, before: str) -> list[dict]:
     return out
 
 
-def severity(score: float, area_m2: float, aoi_area_m2: float, past: list[dict],
+def severity(score: float, area_m2: float, watched_m2: float, past: list[dict],
              polarity: str) -> tuple[str, str]:
     """Rule 6. How unusual this is *for this site*, by strength or by size, whichever is
     more unusual, and a sentence saying what it was compared with. ``past`` are the dates
@@ -169,11 +169,12 @@ def severity(score: float, area_m2: float, aoi_area_m2: float, past: list[dict],
     would become more or less unusual all the time."""
     n = len(past)
     if n < MIN_HISTORY:
-        share = area_m2 / aoi_area_m2 if aoi_area_m2 else 0.0
+        share = area_m2 / watched_m2 if watched_m2 else 0.0
         level = "high" if share >= 0.10 else "medium" if share >= 0.02 else "low"
         images = f"only {n} image{'s' * (n > 1)}" if n else "no image"
         return level, (f"With {images} from before this change to compare with, size alone "
-                       f"decides: {share_of(area_m2, aoi_area_m2)} of the site.")
+                       f"decides: {share_of(area_m2, watched_m2)} of the ground that is "
+                       "watched.")
     weaker = sum(1 for h in past
                  if (h["score"] > score if polarity == LOWER else h["score"] < score))
     smaller = sum(1 for h in past if h["area_m2"] < area_m2)
@@ -346,7 +347,7 @@ def _own(labels: np.ndarray, n: int, events: list[Event], near: list[np.ndarray]
 
 
 def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: float,
-          exit_at: float, smallest: int, transform, needed: int, aoi_area_m2: float,
+          exit_at: float, smallest: int, transform, needed: int, watched_m2: float,
           past: list[dict], polarity: str,
           confirms: Callable[[np.ndarray], bool | None] = lambda mask: None,
           before: Iterable[np.ndarray] = (), after: Iterable[np.ndarray] = ()
@@ -400,7 +401,7 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
             if sure.any() and int(sure.sum()) < int(mine.sum()):
                 weighed, by = sure, score_of(sure)
         s.severity, s.severity_basis = severity(
-            by, float(weighed.sum()) * px, aoi_area_m2,
+            by, float(weighed.sum()) * px, watched_m2,
             [h for h in past if h["at"] < event.opened_at] if event else past, polarity)
         if event:
             _worst_so_far(s)

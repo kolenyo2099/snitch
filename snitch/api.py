@@ -23,7 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import (adapters, alerting, artifacts, auth, config, db, fetch, gee, geo, masks, notify,
-               photographs, pwtt, recipes, scheduler, status, watchdog)
+               photographs, recipes, scheduler, status, watchdog)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -194,7 +194,7 @@ def _sources(chosen: Any, sensors: set[str]) -> list[str]:
 def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, str | None]:
     """Radar images may only be compared with others from the same orbit."""
     if orbit is None:
-        if any(_needs_radar(r) for r in chosen):
+        if any(_needs_orbit(r) for r in chosen):
             raise ValueError("A radar method needs one relative orbit (s1_relative_orbit): "
                              "images from different orbits look at the ground from "
                              "different sides and cannot be compared.")
@@ -207,8 +207,9 @@ def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, 
     return orbit, direction
 
 
-def _needs_radar(recipe: dict) -> bool:
-    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor"))
+def _needs_orbit(recipe: dict) -> bool:
+    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
+        not DETECTORS[recipe["detector"]].spec.every_orbit
 
 
 def _recipe(recipe_id: Any) -> dict:
@@ -217,12 +218,8 @@ def _recipe(recipe_id: Any) -> dict:
     return RECIPES[recipe_id]
 
 
-def _settings_for(recipe: dict, given: dict, aoi: dict, area_km2: float) -> dict:
+def _settings_for(recipe: dict, given: dict, area_km2: float) -> dict:
     """Everything this method needs to know, from its defaults and what was given."""
-    if recipe["detector"] == "pwtt_damage":
-        res = float(recipe["resolution_m"])
-        if no := pwtt.too_large(adapters.frame(aoi, res)[2:], res):
-            raise ValueError(no)
     return recipes.check(recipe, {**recipe["defaults"], **given}, area_km2 * 1e6)
 
 
@@ -464,7 +461,7 @@ def create_project(p: SiteIn, c=Depends(con)):
     def checked():
         wanted = _wanted(p)
         chosen = [r for r, _ in wanted]
-        return (_name(p.name), [(r, _settings_for(r, given, aoi, area))
+        return (_name(p.name), [(r, _settings_for(r, given, area))
                                 for r, given in wanted],
                 _orbit(chosen, p.s1_relative_orbit, p.s1_pass_direction),
                 _sources(p.adapter_preference, {r["sensor"] for r in chosen}),
@@ -554,7 +551,7 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
 def _forget_radar(c, p) -> None:
     """What was normal seen from the old orbit says nothing about the new one."""
     for m in db.ensure_methodologies(c, p["id"]):
-        if m["recipe_id"] in RECIPES and _needs_radar(RECIPES[m["recipe_id"]]):
+        if m["recipe_id"] in RECIPES and _needs_orbit(RECIPES[m["recipe_id"]]):
             c.execute("UPDATE project_methodology SET baseline_artifact_id=NULL,"
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
@@ -660,8 +657,7 @@ def add_methodology(uuid: str, body: AddMethodIn, c=Depends(con)):
         sensors = {r["sensor"] for r in have}
         # A list that Snitch made grows with the site. One that somebody made does not.
         chosen = None if sources == _sources(None, sensors) else sources
-        return (recipe, _settings_for(recipe, body.params, json.loads(p["aoi_geojson"]),
-                                      p["aoi_area_km2"]), orbit,
+        return (recipe, _settings_for(recipe, body.params, p["aoi_area_km2"]), orbit,
                 _sources(chosen, sensors | {recipe["sensor"]}))
     recipe, params, (orbit, direction), sources = _asked(checked)
     if recipe in have:
@@ -720,6 +716,7 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
     recipe = RECIPES[m["recipe_id"]]
     given = _asked(recipes.check, recipe, given, p["aoi_area_km2"] * 1e6)
     schema = DETECTORS[recipe["detector"]].spec.param_schema
+    learned = bool(m["baseline_artifact_id"])
     with db.transaction(c):
         now = json.loads(c.execute("SELECT params_json FROM project_methodology WHERE id=?",
                                    (m["id"],)).fetchone()["params_json"])
@@ -727,9 +724,15 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
         if changed:
             c.execute("UPDATE project_methodology SET params_json=?, updated_at=? WHERE id=?",
                       (json.dumps({**now, **changed}), db.now(), m["id"]))
-        relearn = any(schema.get(k, {}).get("refit") for k in changed) and bool(
-            m["baseline_artifact_id"] or m["backtest_baseline_id"])
+        shaping = any(schema.get(k, {}).get("refit") for k in changed)
+        relearn = shaping and (learned or bool(m["backtest_baseline_id"]))
         job = _rescore(c, p, m, relearn) if relearn or rescore else None
+        if shaping and not learned:     # this may be just what kept it from learning
+            c.execute("UPDATE project_methodology SET baseline_error=NULL,"
+                      " baseline_attempted_at=NULL WHERE id=?", (m["id"],))
+            db.resolve(c, p["id"], "BASELINE_TOO_SHORT", key=recipe["id"])
+    if shaping and not learned and p["status"] == "active" and m["status"] != db.OFF:
+        scheduler.check_now(c, p["id"], m["id"])
     return {"job_id": job, "relearning": relearn}
 
 
@@ -1049,39 +1052,12 @@ def _described(recipe: dict | None) -> dict | None:
     spec = DETECTORS[recipe["detector"]].spec
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_radar(recipe),
-            "missing": pwtt.missing() if recipe["detector"] == "pwtt_damage" else None}
+            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe)}
 
 
 @app.get(f"{V1}/detectors")
 def list_detectors():
     return [asdict(d.spec) for d in DETECTORS.values()]
-
-
-class PwttIn(BaseModel):
-    aoi_geojson: dict
-    #: Conflict start: the baseline window ends here.
-    war_start: str
-    #: Assessment start: the post-event window begins here.
-    inference_start: str
-    pre_interval: float | None = None
-    post_interval: float | None = None
-    threshold: float | None = None
-
-
-@app.post(f"{V1}/pwtt/assess")
-def pwtt_assess(body: PwttIn):
-    """One battle-damage assessment over two periods, computed in Earth Engine. Not part of
-    monitoring: it returns a summary and stores nothing (see ``pwtt``)."""
-    aoi = _area(body.aoi_geojson)
-    try:
-        return pwtt.assess(aoi, body.war_start, body.inference_start, body.pre_interval,
-                           body.post_interval, body.threshold)
-    except ImportError as e:
-        raise HTTPException(501, "This needs the optional `pwtt` and `earthengine-api` "
-                                 f"packages: {e}") from None
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from None
 
 
 # --- settings --------------------------------------------------------------------------

@@ -60,7 +60,7 @@ class Site:
                                  late=kind == "forward"),
             at, before=before, after=after if kind == "forward" else (), power=power,
             level=level, exit_at=exit_at, smallest=smallest, transform=GRID,
-            needed=self.needed, aoi_area_m2=AOI_M2, polarity=self.polarity,
+            needed=self.needed, watched_m2=AOI_M2, polarity=self.polarity,
             past=alerting.history(self.con, self.methodology, at))
         best = alerting.patch_score(power, smallest)
         drafts = {i: Draft(geo.vectorise(s.mask, GRID, CRS), "text")
@@ -221,7 +221,7 @@ def test_a_method_can_confirm_by_its_own_rule(con):
     s = alerting.judge(
         [], "2025-01-01T00:00:00Z",
         power=alerting.strength(site.scene((HERE, 5.0)), HIGHER), level=3.0, exit_at=2.1,
-        smallest=10, transform=GRID, needed=3, aoi_area_m2=AOI_M2, past=[],
+        smallest=10, transform=GRID, needed=3, watched_m2=AOI_M2, past=[],
         polarity=HIGHER, confirms=lambda mask: bool(mask.any()))
     assert s[0].confidence == "confirmed"
 
@@ -475,7 +475,7 @@ def _rehearse(site, threshold=None, needed=None):
     return alerting.rehearse(
         ((at, {"power": site.scores[at], **bars}) for at in sorted(site.scores)),
         alerting.history(site.con, site.methodology, "9999"), needed=needed or site.needed,
-        polarity=site.polarity, transform=GRID, aoi_area_m2=AOI_M2)
+        polarity=site.polarity, transform=GRID, watched_m2=AOI_M2)
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -537,7 +537,7 @@ def test_severity_without_history_is_judged_by_size_and_says_so():
     level, why = alerting.severity(4.0, AOI_M2 * 0.2, AOI_M2, [], HIGHER)
     assert level == "high" and "no image from before" in why and "20.0%" in why
     level, why = alerting.severity(4.0, AOI_M2 * 0.0001, AOI_M2, [], HIGHER)
-    assert level == "low" and why.endswith("less than 0.1% of the site.")
+    assert level == "low" and why.endswith("less than 0.1% of the ground that is watched.")
 
 
 # --- re-scoring -----------------------------------------------------------------------

@@ -42,7 +42,7 @@ nothing that finds a change needs an account, and there is a way of hearing abou
 | What was wrong | Now |
 |---|---|
 | Battle damage was calculated by Google Earth Engine, which takes a Cloud project, a registration, a service account and a key file | Snitch calculates it itself, on open radar images |
-| It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every image is tested by itself, and the next one confirms. Large areas were seen after two to four days and confirmed after five to fourteen. In the same city somebody is told something on 13 of 44 dates |
+| It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every image is tested by itself, and another one confirms. Large areas were seen after two to four days and confirmed after ten to fourteen. In the same city somebody is told something on 17 of 44 dates |
 | Photographs came from one open archive. The other one wanted keys, and could never work: it asked an undocumented address for them, and they have to be made by hand | A second open archive stands in, and Snitch knows that it is the same overpass, although the two name and date it differently |
 | A phone could be reached only through an account for email, Slack or Matrix | Through the free app ntfy, with before and after. The Settings page makes up a topic that cannot be guessed |
 | The vision model wanted a key for somebody's service. If that did not answer, nobody was told | It talks to one that runs on your own computer, and the page says when it does not answer |
@@ -97,8 +97,11 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- More than 700 tests, without network, which give the same answer on every day of the year. The rules
+- More than 800 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
+- The version without accounts was reviewed twice more, once for the settings and messages and once for
+  the calculation and what the worker does. Each of the 24 findings was reproduced before it was fixed,
+  and has a test.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
 - Battle damage was replayed on real radar images: two towns that burnt down, and four cities in a year

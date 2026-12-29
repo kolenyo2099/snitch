@@ -255,7 +255,8 @@ function Numbers({ e }: { e: Event }) {
         : `Before ${day(e.opened_at)}, when it was first seen`],
       ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}`],
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
-        && <span className="dim">, {area(e.largest_area_m2)} at its largest</span>}</>],
+        && <span className="dim">{e.largest_confirmed ? `, ${area(e.largest_area_m2)} at its largest`
+          : `. One image showed ${area(e.largest_area_m2)}`}</span>}</>],
       [SEVERITY[e.severity], e.severity_basis],
       ["Certainty", `${capital(e.certainty.label)}. ${e.certainty.text}`],
       ["State", e.state === "closed" ? `Ended on ${day(e.closed_at)}` : "Going on"],

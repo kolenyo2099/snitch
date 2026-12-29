@@ -17,16 +17,18 @@ severe. Any other sighting is recorded and stays quiet.
 Everything is scoped to one methodology: two of them measure different quantities on
 different scales, and pooling them would make every comparison below meaningless."""
 from __future__ import annotations
+import itertools
 import json
 from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
-from typing import Callable, Collection, Iterable
+from typing import Callable, Collection, Iterable, Iterator
 
 import numpy as np
 
 from . import config, db, geo
+from .detectors import REGISTRY as DETECTORS
 from .explain import area, share_of
 
 LOWER = "lower_is_more_change"
@@ -48,8 +50,20 @@ MIN_VISIBLE = 0.5
 #: On how many other images the ground of a change is looked for at most. The search ends
 #: with the first that shows it, so this only counts where clouds hide it for months.
 MAX_LOOKS = 40
+#: Two radar orbits can pass within hours, and then the same rain is on both images. Closer
+#: together than this they are one look at the weather.
+SAME_WEATHER = timedelta(days=3)
+#: An orbit that has not come by for this many days is not waited for.
+LOST = 30
 #: Fewer earlier dates than this say nothing about what is unusual.
 MIN_HISTORY = 10
+
+
+def apart(detector_id: str) -> timedelta:
+    """How far apart two images have to be to confirm each other. Those of a method that uses
+    every orbit can fall into one spell of weather."""
+    det = DETECTORS.get(detector_id)
+    return SAME_WEATHER if det and det.spec.every_orbit else timedelta(0)
 
 
 # --- one scored raster -----------------------------------------------------
@@ -141,16 +155,19 @@ def exit_level(threshold: float, ratio: float, polarity: str) -> float:
 
 # --- history and severity --------------------------------------------------
 
-def history(con, methodology_id: int, before: str) -> list[dict]:
+def history(con, methodology_id: int, before: str, version: str | None = None) -> list[dict]:
     """What earlier dates at this site looked like: the ``score`` and ``area_m2`` of the
     change that was new on each of them.
 
     New, because a clearing stays cleared. If every later date counted the same clearing
-    again, the next one would look ordinary beside it."""
+    again, the next one would look ordinary beside it. Only results of this ``version`` of the
+    method: an earlier one may have measured on another scale."""
     out = []
     for r in con.execute(
             "SELECT sensed_at, summary_json FROM run WHERE methodology_id=? AND"
-            f" {db.judged_run()} AND sensed_at<? AND {db.live_run()}", (methodology_id, before)):
+            f" {db.judged_run()} AND sensed_at<? AND {db.live_run()}"
+            " AND (? IS NULL OR detector_version=?)",
+            (methodology_id, before, version, version)):
         s = json.loads(r["summary_json"] or "{}")
         # Results from before patch scores existed hold a single-pixel extreme, which is
         # not comparable with a patch.
@@ -189,18 +206,60 @@ def severity(score: float, area_m2: float, watched_m2: float, past: list[dict],
     return level, f"{word} than what was new on {int(rank * 100)}% of {before}."
 
 
+# --- the dates around this one -----------------------------------------------
+
+class Look:
+    """One scored date, as far as other dates need it: where a change stood, where there was at
+    least a trace of one, and what could not be seen. ``side`` is the orbit it was taken from,
+    for a method that uses several. Kept as bits, because up to forty of them are held."""
+
+    def __init__(self, at: str, power: np.ndarray, *, level: float, exit_at: float,
+                 smallest: int, side: int | None = None):
+        self.day, self.side, self.shape = _day(at), side, power.shape
+        self._bits = [np.packbits(mask) for mask in (
+            widen(patches(power >= level, smallest)[0] > 0),
+            widen(patches(power >= exit_at, smallest)[0] > 0), ~np.isfinite(power))]
+
+    def _plane(self, which: int) -> np.ndarray:
+        size = self.shape[0] * self.shape[1]
+        return np.unpackbits(self._bits[which], count=size).view(bool).reshape(self.shape)
+
+    changed = property(lambda self: self._plane(0))
+    faint = property(lambda self: self._plane(1))
+    hidden = property(lambda self: self._plane(2))
+
+
+class Looks:
+    """Dates that are read from the disk when somebody asks for them, and only once."""
+
+    def __init__(self, source: Iterable[Look]):
+        self._source, self._held = iter(source), []
+
+    def __iter__(self) -> Iterator[Look]:
+        for i in itertools.count():
+            if i == len(self._held):
+                self._held += itertools.islice(self._source, 1)
+            if i == len(self._held):
+                return
+            yield self._held[i]
+
+
 # --- events ----------------------------------------------------------------
 
 @dataclass
 class Event:
     """An open incident, as it stood just before the date being judged."""
     id: int
-    ground: np.ndarray                      #: all that was reported for it
+    ground: np.ndarray                      #: what was reported for it and still counts
     settled: np.ndarray                     #: the part of that which was confirmed
     confidence: str
     severity: str
     severity_basis: str
     opened_at: str
+    #: The orbits that have shown it. No other can say that it is over.
+    sides: frozenset = frozenset()
+    #: What was part of it until now and has looked normal for long enough.
+    over: np.ndarray | None = None
 
     @cached_property
     def near(self) -> np.ndarray:
@@ -232,9 +291,20 @@ class Sighting:
         return float(sum(self.areas))
 
 
+@dataclass
+class Entry:
+    """A line in the history of an event's ground: an alert spoke of it, or it was found to have
+    been normal again for so long that it is no longer part of the event."""
+    at: str
+    cells: np.ndarray                       #: positions in the raster, flattened
+    state: str                              # provisional, confirmed, over
+
+
 def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
-                shape: tuple, late: bool = False) -> list[Event]:
-    """Events this date could belong to, each with the ground already reported for it.
+                shape: tuple, late: bool = False, looks: Iterable[Look] = (),
+                needed: int = 1) -> list[Event]:
+    """Events this date could belong to, each with the ground already reported for it, as far
+    as that still counts by the dates before (``looks``, nearest first).
 
     Only what was known *before* this date counts, and only results that have not been
     replaced since. That is what makes re-scoring a whole history come out the same as
@@ -243,42 +313,117 @@ def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
     ``late`` is for live monitoring, where an image can be published after a newer one was
     already scored. What the newer one reported is then known too, or the same clearing
     would be announced twice."""
-    known = "" if late else " AND a.sensed_at<:at"
+    known = "" if late else " AND {}.sensed_at<:at"
+    which = {"m": methodology_id, "at": sensed_at}
+
+    def entry(at: str, geojson: str, state: str) -> Entry:
+        return Entry(at, np.flatnonzero(geo.rasterise(json.loads(geojson), crs, transform,
+                                                      shape)), state)
     alerts: dict[int, list] = {}
+    logs: dict[int, list[Entry]] = {}
     for a in con.execute(
-            "SELECT a.incident_id, a.geometry_geojson, a.confidence, a.severity,"
+            "SELECT a.incident_id, a.sensed_at, a.geometry_geojson, a.confidence, a.severity,"
             " a.severity_basis, i.opened_at FROM alert a"
             " JOIN incident i ON i.id=a.incident_id"
             " WHERE i.methodology_id=:m AND (i.closed_at IS NULL OR i.closed_at>:at)"
-            f"{known} AND {db.live_alert('a')} ORDER BY a.sensed_at, a.id",
-            {"m": methodology_id, "at": sensed_at}):
+            f"{known.format('a')} AND {db.live_alert('a')} ORDER BY a.sensed_at, a.id", which):
         alerts.setdefault(a["incident_id"], []).append(a)
+        logs.setdefault(a["incident_id"], []).append(
+            entry(a["sensed_at"], a["geometry_geojson"], a["confidence"]))
+    logs = {i: log for i, log in logs.items() if any(e.cells.size for e in log)}
+    sides: dict[int, set] = {i: set() for i in logs}
+    for s in con.execute(
+            "SELECT s.incident_id, s.state, s.over_geojson, run.sensed_at, o.relative_orbit"
+            " FROM sighting s JOIN run ON run.id=s.run_id"
+            " LEFT JOIN observation o ON o.id=run.target_observation_id WHERE"
+            f" s.incident_id IN (SELECT value FROM json_each(:ids)){known.format('run')}"
+            f" AND {db.live_run()}", {**which, "ids": json.dumps([*logs])}):
+        if s["state"] == "seen" and s["relative_orbit"] is not None:
+            sides[s["incident_id"]].add(s["relative_orbit"])
+        if s["over_geojson"]:
+            logs[s["incident_id"]].append(entry(s["sensed_at"], s["over_geojson"], "over"))
+    sides = _still_coming(sides, _day(sensed_at), looks)
     out = []
-    for incident_id, rows in alerts.items():
-        ground, settled = np.zeros(shape, bool), np.zeros(shape, bool)
-        for a in rows:
-            shown = geo.rasterise(json.loads(a["geometry_geojson"]), crs, transform, shape)
-            ground |= shown
-            if a["confidence"] == "confirmed":
-                settled |= shown
-        if not ground.any():
-            continue
+    for i, held in what_is_left(logs, sides, looks, shape, needed).items():
         # The latest of the worst: its explanation speaks of the change as it is now. What
         # one image claimed about a change that others confirmed does not stick to it.
+        rows = alerts[i]
         sure = [a for a in rows if a["confidence"] == "confirmed"]
         worst = max(reversed(sure or rows), key=lambda a: LEVELS.get(a["severity"], 0))
         out.append(Event(
-            id=incident_id, ground=ground, settled=settled,
-            opened_at=rows[0]["opened_at"],
+            id=i, **held, opened_at=rows[0]["opened_at"], sides=frozenset(sides[i]),
             confidence="confirmed" if sure else "provisional",
             severity=worst["severity"], severity_basis=worst["severity_basis"] or ""))
     return out
 
 
-def stood(today: np.ndarray, level: float, exit_at: float, smallest: int,
-          looks: Iterable[np.ndarray], enough: int) -> np.ndarray:
+def _still_coming(sides: dict[int, Collection[int]], day: float, looks: Iterable[Look]
+                  ) -> dict[int, frozenset]:
+    """The orbits that have shown each event. Once none of them comes by any more, because a
+    satellite has failed, there is nobody to wait for: then the others have to say whether it is
+    over."""
+    coming = set()
+    for look in looks if any(sides.values()) else ():
+        if look.side is None:           # a method that keeps to one orbit, or has none
+            return {i: frozenset(s) for i, s in sides.items()}
+        if day - look.day > LOST:
+            break
+        coming.add(look.side)
+    return {i: frozenset(s if coming & set(s) else ()) for i, s in sides.items()}
+
+
+def what_is_left(logs: dict[int, list[Entry]], sides: dict[int, Collection[int]],
+                 looks: Iterable[Look], shape: tuple, needed: int) -> dict[int, dict]:
+    """Rule 4, for the parts of an event: the ground of each that still counts, what of it was
+    confirmed, and what is over since the last date. A part that has looked normal for as long
+    as it takes to end an event is no longer in it, and what happens there next is news.
+
+    Otherwise a week of frost that marked a whole town would hide whatever is destroyed there
+    from then on, for as long as a single block of it lies in ruins."""
+    cells, last, sure = [], [], []
+    for log in logs.values():
+        mine = np.unique(np.concatenate([e.cells for e in log]))
+        day, firm = np.zeros(mine.size), np.zeros(mine.size, bool)     # day 0: not in it
+        for e in sorted(log, key=lambda e: (_day(e.at), e.state != "over")):
+            here = np.searchsorted(mine, e.cells)
+            day[here] = 0 if e.state == "over" else _day(e.at)
+            firm[here] = e.state != "over" and (firm[here] | (e.state == "confirmed"))
+        cells.append(mine[day > 0])
+        last.append(day[day > 0])
+        sure.append(firm[day > 0])
+    if not cells:
+        return {}
+    event = np.repeat(np.arange(len(cells)), [len(c) for c in cells])
+    cells, last, sure = map(np.concatenate, (cells, last, sure))
+    # From the nearest date back to the one that last showed it: how often was it normal?
+    asked = np.ones(cells.size, bool)
+    normal, newest = np.zeros(cells.size, int), np.zeros(cells.size)
+    for look in looks:
+        asked &= last < look.day
+        if not asked.any():
+            break
+        shown = asked & look.faint.ravel()[cells]
+        last[shown] = look.day
+        clear = asked & ~shown & ~look.hidden.ravel()[cells]
+        if look.side is not None:
+            clear &= np.array([not sides[i] or look.side in sides[i] for i in logs])[event]
+        normal[clear] += 1
+        newest[clear] = np.maximum(newest[clear], look.day)
+    over = _over(newest - last, normal, sure, needed)
+    out = {}
+    for n, i in enumerate(logs):
+        planes = {}
+        for name, part in (("ground", ~over), ("settled", ~over & sure), ("over", over)):
+            planes[name] = np.zeros(shape, bool)
+            planes[name].flat[cells[(event == n) & part]] = True
+        out[i] = planes
+    return out
+
+
+def stood(today: np.ndarray, day: float, looks: Iterable[Look], enough: int,
+          side: int | None = None, apart: timedelta = timedelta(0)) -> np.ndarray:
     """Rule 3. For each changed pixel of a date: on how many of the dates next to it, in a
-    row, had that same ground changed? ``looks`` are their scores, nearest first; counting
+    row, had that same ground changed? ``looks`` are those dates, nearest first; counting
     stops at ``enough``.
 
     It is the ground that has to be seen again. Two different patches of noise in the same
@@ -286,16 +431,28 @@ def stood(today: np.ndarray, level: float, exit_at: float, smallest: int,
     found it normal breaks the row; a cloudy date, or one where the change was still
     faintly there, says nothing either way. Each piece of ground looks back for itself: an
     old clearing that every date shows must not cut the search short for a new one that was
-    under a cloud last time."""
-    count = np.zeros(today.shape, "int16")
-    open_question = today.copy()
-    for power in looks:
-        count[open_question & widen(patches(power >= level, smallest)[0] > 0)] += 1
-        open_question &= (count < enough) & (
-            widen(patches(power >= exit_at, smallest)[0] > 0) | ~np.isfinite(power))
-        if not open_question.any():
+    under a cloud last time.
+
+    A method that uses several orbits says from which ``side`` this date looks, and that two
+    dates have to be ``apart``, or one storm confirms itself. Radar can see from one side that
+    a wall is gone and not from the other. So the images from this side have a row of their
+    own, which the others do not break, but it has to be one longer."""
+    count, own = np.zeros(today.shape, "int16"), np.zeros(today.shape, "int16")
+    counted = np.zeros(today.shape, "float32")      # how far away the last one was
+    row, own_row, own_last = today.copy(), today & (side is not None), 0.0
+    for look in looks:
+        away, changed, open_yet = abs(look.day - day), look.changed, look.faint | look.hidden
+        seen = row & changed & (away - counted >= apart.days)
+        count += seen
+        counted[seen] = away
+        row &= open_yet & (count < enough)
+        if side is not None and look.side == side:
+            own += own_row & changed
+            own_row &= open_yet & (own <= enough)
+            own_last = away
+        if not row.any() and (not own_row.any() or away - own_last > LOST):
             break
-    return count
+    return np.maximum(count, own - 1)
 
 
 def _own(labels: np.ndarray, n: int, events: list[Event], near: list[np.ndarray],
@@ -350,15 +507,16 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
           exit_at: float, smallest: int, transform, needed: int, watched_m2: float,
           past: list[dict], polarity: str,
           confirms: Callable[[np.ndarray], bool | None] = lambda mask: None,
-          before: Iterable[np.ndarray] = (), after: Iterable[np.ndarray] = ()
-          ) -> list[Sighting]:
+          before: Iterable[Look] = (), after: Iterable[Look] = (), side: int | None = None,
+          apart: timedelta = timedelta(0)) -> list[Sighting]:
     """Compare one scored date with the open events (rules 1 to 4 and 6). Stores nothing.
 
     ``power``, ``level`` and ``exit_at`` run upwards towards more change; see
-    :func:`strength`. So do ``before`` and ``after``, the scores of the neighbouring dates,
-    nearest first; there is something after this date only when its image came late.
-    ``confirms`` lets a method decide confirmation by its own published rule for a given
-    footprint; None leaves it to counting dates."""
+    :func:`strength`. ``before`` and ``after`` are the neighbouring dates, nearest first;
+    there is something after this date only when its image came late. ``side`` and ``apart``
+    are for a method that uses several orbits; see :func:`stood`. ``confirms`` lets a method
+    decide confirmation by its own published rule for a given footprint; None leaves it to
+    counting dates."""
     px = geo.pixel_area_m2(transform)
     labels, sizes = patches(power >= level, smallest)
     n = len(sizes)
@@ -371,8 +529,8 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
         today = labels > 0
         dates[today] = 1
         if needed > 1:
-            dates += stood(today, level, exit_at, smallest, before, needed - 1)
-            dates += stood(today, level, exit_at, smallest, after, needed - 1)
+            dates += stood(today, _day(sensed_at), before, needed - 1, side, apart)
+            dates += stood(today, _day(sensed_at), after, needed - 1, side, apart)
 
     out = []
     for i in range(max(len(events), int(owner.max()) + 1)):
@@ -380,7 +538,7 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
         if not mine.any():
             # A date from before the event began cannot say that it is over.
             if event is not None and event.opened_at <= sensed_at:
-                out.append(_not_seen(event, near[i], labels > 0, faint, power, px))
+                out.append(_not_seen(event, near[i], labels > 0, faint, power, px, side))
             continue
         s = Sighting("seen", event, mask=mine,
                      areas=[float(size) * px for size, o in zip(sizes, owner[1:])
@@ -441,7 +599,9 @@ def _worst_so_far(s: Sighting) -> None:
     """An event keeps the worst it has been."""
     event, was = s.event, LEVELS.get(s.event.severity, 0)
     if LEVELS[s.severity] < was:
-        s.severity, s.severity_basis = event.severity, event.severity_basis
+        # Not what one image claimed, once others confirm how much of that is true.
+        if event.confidence == "confirmed" or s.confidence != "confirmed":
+            s.severity, s.severity_basis = event.severity, event.severity_basis
         return
     # A step to the top is news, and so is one past a bar that kept this event from being
     # told so far.
@@ -453,26 +613,27 @@ def _worst_so_far(s: Sighting) -> None:
 
 
 def _not_seen(event: Event, near: np.ndarray, kept: np.ndarray, faint: np.ndarray,
-              power: np.ndarray, px: float) -> Sighting:
+              power: np.ndarray, px: float, side: int | None) -> Sighting:
     """An open event with no patch of its own on this date: why not?"""
     if (kept & near).any():                 # its patch now belongs to a larger event
         return Sighting("seen", event, areas=[float((kept & near).sum()) * px])
     if (faint & near).any():
         return Sighting("faint", event, areas=[float((faint & near).sum()) * px])
-    visible = float(np.isfinite(power[event.ground]).mean())
-    return Sighting("hidden" if visible < MIN_VISIBLE else "gone", event)
+    if side is not None and event.sides and side not in event.sides:
+        return Sighting("hidden", event)    # it could not be seen from there before either
+    visible = np.isfinite(power[event.ground])
+    return Sighting("hidden" if visible.size and visible.mean() < MIN_VISIBLE else "gone",
+                    event)
 
 
-def _over(sensed_at: str, last: str | None, gone: int, confirmed: bool,
-          needed: int) -> bool:
-    """Has the ground of an event looked normal for long enough? ``gone`` is on how many
-    dates in a row.
+def _over(quiet, normal, confirmed, needed: int):
+    """Has the ground of an event looked normal for long enough? ``quiet`` is for how many
+    days, ``normal`` on how many dates in a row. For one event, or for many pieces of ground.
 
-    One that was never confirmed has less to lose: as many normal dates in a row as it
+    What was never confirmed has less to lose: as many normal dates in a row as it
     would have taken to confirm it, and it was nothing, or it is over."""
     days = float(config.get("alerts.cooldown_days", 45))
-    return bool(last) and _dt(sensed_at) - _dt(last) >= timedelta(days=days) or (
-        not confirmed and gone >= max(2, needed))
+    return (quiet >= days) | (np.logical_not(confirmed) & (normal >= max(2, needed)))
 
 
 @dataclass
@@ -482,6 +643,8 @@ class Rehearsed:
     last: str
     #: The dates on which there would have been something to tell.
     told: list[str] = field(default_factory=list)
+    log: list[Entry] = field(default_factory=list)
+    sides: set = field(default_factory=set)
     gone: int = 0
 
 
@@ -492,10 +655,16 @@ def rehearse(dates: Iterable[tuple[str, dict]], past: list[dict], *, needed: int
     each date with what :func:`judge` has to know about it."""
     found: list[Rehearsed] = []
     going: dict[int, Rehearsed] = {}
-    before: deque = deque(maxlen=MAX_LOOKS)         # as they were stored: half the size
+    before: deque[Look] = deque(maxlen=MAX_LOOKS)
     for at, date in dates:
-        for s in judge([r.event for r in going.values()], at, needed=needed,
-                       before=(power.astype("float64") for power in before),
+        sides = _still_coming({i: r.sides for i, r in going.items()}, _day(at), before)
+        for i, held in what_is_left({i: r.log for i, r in going.items()}, sides, before,
+                                    date["power"].shape, needed).items():
+            r = going[i]
+            r.event = replace(r.event, **held, sides=sides[i])
+            if held["over"].any():
+                r.log.append(Entry(at, np.flatnonzero(held["over"]), "over"))
+        for s in judge([r.event for r in going.values()], at, needed=needed, before=before,
                        past=[h for h in past if h["at"] < at], **date, **rules):
             if s.event is None:
                 blank = np.zeros_like(s.mask)
@@ -508,18 +677,23 @@ def rehearse(dates: Iterable[tuple[str, dict]], past: list[dict], *, needed: int
             if s.reasons:
                 e, firm = r.event, s.confidence == "confirmed"
                 r.told.append(at)
+                r.log.append(Entry(at, np.flatnonzero(s.mask), s.confidence))
                 r.event = replace(
                     e, ground=e.ground | s.mask, settled=e.settled | s.mask if firm else
                     e.settled, confidence="confirmed" if firm else e.confidence)
                 if firm or e.confidence != "confirmed":
                     r.event.severity, r.event.severity_basis = s.severity, s.severity_basis
+            if s.state == "seen":
+                r.sides |= {date.get("side")} - {None}
             if s.state in ("seen", "faint"):
                 r.last, r.gone = at, 0
             elif s.state == "gone":
                 r.gone += 1
-                if _over(at, r.last, r.gone, r.event.confidence == "confirmed", needed):
+                if _over(_day(at) - _day(r.last), r.gone, r.event.confidence == "confirmed",
+                         needed):
                     del going[r.event.id]
-        before.appendleft(date["power"].astype("float32"))
+        before.appendleft(Look(at, **{k: date.get(k) for k in (
+            "power", "level", "exit_at", "smallest", "side")}))
     return found
 
 
@@ -536,7 +710,7 @@ def quiet_reason(sightings: list[Sighting], any_crossing: bool) -> str | None:
     return "below_mmu" if any_crossing else "below_threshold"
 
 
-def lead(s: Sighting, needed: int) -> str | None:
+def lead(s: Sighting, needed: int, apart: timedelta = timedelta(0)) -> str | None:
     """The opening line of an alert: what is new about this event."""
     if "grew" in s.reasons:
         known = " and is now confirmed" if "confirmed" in s.reasons else ""
@@ -544,18 +718,23 @@ def lead(s: Sighting, needed: int) -> str | None:
                 " The new part has been seen once so far.")
         return f"This event has grown{known}: {area(s.new_area_m2)} of it are new.{once}"
     if "confirmed" in s.reasons:
-        return (f"Seen on {s.streak} clear images in a row, so this change is now confirmed."
-                if s.streak > 1 else "This change is now confirmed.")
+        if s.streak <= 1:
+            return "This change is now confirmed."
+        seen = (f"Seen again on images at least {apart.days} days apart" if apart else
+                f"Seen on {s.streak} clear images in a row")
+        return f"{seen}, so this change is now confirmed."
     if "stronger" in s.reasons:
         return "This event is now more severe than before."
     if s.confidence == "provisional":
-        return f"First sighting. {_still_needed(needed)}"
+        return f"First sighting. {_still_needed(needed, apart)}"
     return None
 
 
-def _still_needed(needed: int) -> str:
-    return (f"It takes {needed} clear images in a row to confirm it." if needed > 1 else
-            "A later image has to confirm it.")
+def _still_needed(needed: int, apart: timedelta) -> str:
+    if needed <= 1:
+        return "A later image has to confirm it."
+    images = f"images at least {apart.days} days apart" if apart else "clear images in a row"
+    return f"It takes {needed} {images} to confirm it."
 
 
 # --- writing ---------------------------------------------------------------
@@ -574,9 +753,11 @@ class Draft:
 def commit(con, run_id: int, *, project_id: int, methodology_id: int, sensed_at: str,
            polarity: str, threshold: float, aoi_area_m2: float, title: str,
            sightings: list[Sighting], drafts: dict[int, Draft], needed: int = 1,
-           awaited: Collection[int] | None = None) -> list[dict]:
+           awaited: Collection[int] | None = None, over: dict[int, dict] | None = None
+           ) -> list[dict]:
     """Write what this date showed. ``drafts`` holds one entry for each sighting that has
-    something to tell, by its position. Call it in the transaction that stores the run.
+    something to tell, by its position, and ``over`` the outline of what is no longer part of
+    an event. Call it in the transaction that stores the run.
 
     ``awaited`` is given when past images are scored again: the events somebody still has
     to be told about, so that those which take their place are not forgotten."""
@@ -611,7 +792,7 @@ def commit(con, run_id: int, *, project_id: int, methodology_id: int, sensed_at:
             raised.append({"alert": uuid, "incident_id": incident_id,
                            "severity": s.severity, "confidence": s.confidence,
                            "reason": s.reasons[0], "instead_of": instead_of})
-        record(con, run_id, incident_id, s, sensed_at, polarity, needed)
+        record(con, run_id, incident_id, s, sensed_at, polarity, needed, (over or {}).get(i))
     return raised
 
 
@@ -688,11 +869,12 @@ def _successors(con, old: int, decided_at: str) -> list[int]:
 
 
 def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
-           polarity: str, needed: int = 1) -> None:
+           polarity: str, needed: int = 1, over: dict | None = None) -> None:
     """Note what this date showed at the event's place, and close the event if its ground
     has now looked normal for long enough."""
-    con.execute("INSERT OR REPLACE INTO sighting(incident_id,run_id,state,area_m2,score)"
-                " VALUES (?,?,?,?,?)", (incident_id, run_id, s.state, s.area_m2, s.score))
+    con.execute("INSERT OR REPLACE INTO sighting(incident_id,run_id,state,area_m2,score,"
+                "over_geojson) VALUES (?,?,?,?,?,?)",
+                (incident_id, run_id, s.state, s.area_m2, s.score, over and json.dumps(over)))
     if s.state == "seen" and s.score is not None:
         pick = "MIN" if polarity == LOWER else "MAX"
         con.execute(f"UPDATE incident SET peak_score={pick}(peak_score,?),"
@@ -700,7 +882,7 @@ def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
                     " opened_at=MIN(opened_at,?) WHERE id=?",
                     (s.score, s.area_m2, sensed_at, incident_id))
     elif s.state == "gone":
-        if _over(sensed_at, last_seen(con, incident_id),
+        if _over(_day(sensed_at) - _day(last_seen(con, incident_id) or sensed_at),
                  _gone_in_a_row(con, incident_id, sensed_at),
                  s.event.confidence == "confirmed", needed):
             con.execute("UPDATE incident SET state='closed', closed_at=? WHERE id=?",
@@ -730,9 +912,10 @@ def last_seen(con, incident_id: int) -> str | None:
 def status_for_new_alert(con, incident_id: int, s: Sighting, sensed_at: str,
                          replay: bool = False) -> str:
     """A verdict covers the ground it was given for. New ground needs a new look, and so
-    does a confirmation of what somebody was not sure about; anything else about an event
-    already judged stays judged. So does what an old image shows when it is scored again:
-    it was there when they made up their mind."""
+    does a confirmation of what somebody was not sure about, or took for a false alarm: they
+    had one image to go by. Anything else about an event already judged stays judged. So does
+    what an old image shows when it is scored again: it was there when they made up their
+    mind."""
     verdict, decided = con.execute("SELECT user_status, decided_at FROM incident WHERE id=?",
                                    (incident_id,)).fetchone()
     old_news = replay and (not decided or _dt(sensed_at) <= _dt(decided))
@@ -743,7 +926,7 @@ def status_for_new_alert(con, incident_id: int, s: Sighting, sensed_at: str,
 
 
 def _needs_a_new_look(reasons: Collection[str], verdict: str) -> bool:
-    return "grew" in reasons or verdict == "unclear" and "confirmed" in reasons
+    return "grew" in reasons or verdict in ("unclear", "false") and "confirmed" in reasons
 
 
 VERDICTS = ("new", "acknowledged", "true", "false", "unclear")
@@ -836,17 +1019,22 @@ def certainty(con, alert) -> dict:
         f" confidence='confirmed' AND {db.live_alert()}) sure,"
         " (SELECT COUNT(*) FROM sighting s JOIN run ON run.id=s.run_id WHERE"
         f" s.incident_id=:event AND s.state='seen' AND {db.live_run()}) seen,"
-        " (SELECT params_json FROM project_methodology WHERE id=:method) params",
-        {"event": alert["incident_id"], "method": alert["methodology_id"]}).fetchone()
+        " (SELECT params_json FROM project_methodology WHERE id=:method) params,"
+        " (SELECT detector_id FROM run WHERE id=:run) detector",
+        {"event": alert["incident_id"], "method": alert["methodology_id"],
+         "run": alert["run_id"]}).fetchone()
     needed = int(json.loads(r["params"] or "{}").get("consecutive_confirmations") or 1)
+    between = apart(r["detector"])
     if alert["confidence"] == "confirmed":
-        return {"label": "confirmed", "text": "Enough clear images in a row show it."
-                if needed > 1 else "One clear image is enough for this method."}
+        return {"label": "confirmed", "text": "One clear image is enough for this method."
+                if needed <= 1 else
+                f"Enough images, at least {between.days} days apart, show it." if between else
+                "Enough clear images in a row show it."}
     if r["sure"]:
         return {"label": "growth not confirmed yet", "text":
                 "The change itself is confirmed. That it has grown was seen once so far."}
     often = {0: "once", 1: "once", 2: "twice"}.get(r["seen"], f"{r['seen']} times")
-    return {"label": f"seen {often}", "text": _still_needed(needed)}
+    return {"label": f"seen {often}", "text": _still_needed(needed, between)}
 
 
 # --- telling someone -------------------------------------------------------
@@ -938,3 +1126,8 @@ def mark_told(con, incident_id: int, channel: str, now_iso: str) -> None:
 def _dt(iso: str) -> datetime:
     d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _day(iso: str) -> float:
+    """Days since 1970, to calculate with."""
+    return _dt(iso).timestamp() / 86400

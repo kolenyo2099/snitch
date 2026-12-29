@@ -261,6 +261,37 @@ def test_it_is_said_what_a_change_still_needs_to_be_confirmed(client, records):
                               "It takes 3 clear images in a row to confirm it."}
 
 
+@pytest.mark.parametrize("confidence, still_needed, enough", [
+    ("provisional", "It takes 2 images at least 3 days apart to confirm it.", None),
+    ("confirmed", None, "Enough images, at least 3 days apart, show it.")])
+def test_images_from_several_orbits_have_to_lie_apart(client, records, confidence, still_needed,
+                                                      enough):
+    """Two of them can pass within hours. That they show the same rain confirms nothing."""
+    site = records.site(recipe="battle_damage_radar")
+    run = records.run(site, "2025-05-01")
+    records.con.execute("UPDATE run SET detector_id='pwtt_damage' WHERE id=?", (run,))
+    records.alert(site, "2025-05-01", run=run, confidence=confidence)
+    e, = client.get(f"{V1}/events").json()["items"]
+    assert e["certainty"]["text"] == (still_needed or enough)
+    apart = {r["id"]: r["days_apart"] for r in client.get(f"{V1}/recipes").json()}
+    assert apart.pop("battle_damage_radar") == 3 and set(apart.values()) == {0}
+
+
+def test_what_one_image_showed_is_not_called_the_largest_a_change_has_been(client, records):
+    """Wet snow marks a whole town for a day, on top of the block that is really gone. A flood
+    whose size was confirmed before it ran off is another matter."""
+    site = records.site()
+    snow, flood = records.event(site, "2025-05-01"), records.event(site, "2025-05-01")
+    first, then = records.run(site, "2025-05-01"), records.run(site, "2025-05-06")
+    for event, claimed in ((snow, "provisional"), (flood, "confirmed")):
+        records.alert(site, "2025-05-01", event, first, area=900_000, confidence=claimed)
+        records.alert(site, "2025-05-06", event, then, area=20_000, reason="confirmed")
+        records.con.execute("UPDATE incident SET cumulative_area_m2=900000 WHERE id=?", (event,))
+    said = {e["id"]: (e["largest_area_m2"], e["largest_confirmed"])
+            for e in client.get(f"{V1}/events").json()["items"]}
+    assert said == {snow: (900_000, False), flood: (900_000, True)}
+
+
 def test_a_speck_that_came_and_went_asks_nobody_for_a_decision(client, records):
     site = records.site()
     speck = records.alert(site, "2025-05-01", records.event(site, "2025-05-01", "closed"),

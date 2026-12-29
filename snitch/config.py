@@ -178,8 +178,8 @@ SETTINGS: dict[str, Setting] = {
                                   "Then the next source is asked.", minimum=1, maximum=3600),
     "adapters.max_pixels": Setting(
         "Largest site, in pixels", 50_000_000,
-        "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
-        "memory.", minimum=1, maximum=1000000000),
+        "50 million pixels of 10 m are about 5,000 km². For every 1,000 km² the worker needs "
+        "about 5 GB of memory.", minimum=1, maximum=1000000000),
 
     "explanations.vlm_enabled": Setting(
         "Describe pictures with a vision model", False,

@@ -32,9 +32,13 @@ SOURCES = {"S2": ["earthsearch", "planetary"], "S1": ["planetary"]}
 #: Sources of earlier versions, which wanted an account. See ``elsewhere``.
 RETIRED = {"cdse": "Copernicus Data Space", "gee": "Google Earth Engine"}
 
-#: The most pixels one image may have. A large site is slow, not wrong, but beyond this the
-#: worker would run out of memory. 50 million of 10 m are 5,000 km².
+#: The most pixels one image may have: 50 million of 10 m are 5,000 km². A large site is slow,
+#: not wrong, as long as the computer has the memory for it.
 MAX_GRID_PIXELS = 50_000_000
+
+#: The memory that the worker needs, most of it while it learns what is normal. Measured from 50 to
+#: 400 km² with photographs. Battle damage takes about three.
+GB_PER_1000_KM2 = 5.0
 
 
 #: A search that reaches this many items is cut off, and says so. Three years over the
@@ -363,7 +367,7 @@ def too_large(km2: float, res: float = 10.0) -> str | None:
     if km2 <= limit:
         return None
     return (f"Images are read for the whole rectangle around an area, which here is {km2:,.0f} "
-            f"km². This installation has room for {limit:,.0f} km² at once. Draw a smaller area, "
+            f"km². This installation reads at most {limit:,.0f} km² at once. Draw a smaller area, "
             "or split it into several sites.")
 
 
@@ -380,13 +384,25 @@ def analysis_grid(aoi: dict, crs: str, res: float, buffer_px: int = 0):
             height + 2 * buffer_px, width + 2 * buffer_px)
 
 
+def _key(assets: dict, band: str) -> str | None:
+    """What one band is called. Earth Search goes by its colour, the others by its number."""
+    return next((k for k in (band, band.lower(), _ALIASES.get(band, band)) if k in assets),
+                None)
+
+
 def _asset(item: dict, band: str) -> str:
-    """The address of one band. Earth Search calls it by its colour, the others by number."""
-    assets = item["assets"]
-    for key in (band, band.lower(), _ALIASES.get(band, band)):
-        if key in assets:
-            return assets[key]["href"]
-    raise KeyError(f"band {band} not in {item['id']}: {sorted(assets)}")
+    """The address of one band."""
+    key = _key(item["assets"], band)
+    if key is None:
+        raise KeyError(f"band {band} not in {item['id']}: {sorted(item['assets'])}")
+    return item["assets"][key]["href"]
+
+
+def carries(scene: SceneRef, bands: list[str]) -> bool:
+    """Whether an image has all of these bands, as far as the catalogue says. Radar was sent out
+    in one polarisation only for some of the early images, and in another one near the poles."""
+    assets = scene.item.get("assets")
+    return not assets or all(_key(assets, b) for b in bands)
 
 
 def _boa_offset(item: dict) -> float:
@@ -508,8 +524,11 @@ def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
         except Exception as e:  # noqa: BLE001 - the next one may have it
             trouble = e
             continue
-        if near:            # two satellites can pass within that time close to the poles
-            found = min(acquisitions(near, aoi), key=lambda s: abs(s.at - scene.at))
+        # Whoever asks gets whole days. And two satellites can pass within that time close to
+        # the poles.
+        near = [s for s in acquisitions(near, aoi) if abs(s.at - scene.at) <= SAME_PASS]
+        if near:
+            found = min(near, key=lambda s: abs(s.at - scene.at))
             return source, replace(found, scene_id=scene.scene_id, datetime=scene.datetime)
     raise LookupError(f"The image of {scene.datetime[:10]} came from {title(scene.adapter)}, "
                       "which is no longer asked, and no other source has it"

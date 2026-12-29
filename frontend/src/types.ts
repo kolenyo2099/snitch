@@ -122,6 +122,8 @@ export interface SiteEvent {
   area_m2: number;
   new_area_m2: number | null;
   largest_area_m2: number | null;
+  /** Whether that is confirmed, and not what a single image showed. */
+  largest_confirmed: boolean;
   /** The alert that stands for it as it is now, which is also the address of the event. */
   alert: string;
   sensed_at: string;
@@ -332,6 +334,8 @@ export interface Recipe {
   semantics: string;
   needs_baseline: boolean;
   needs_orbit: boolean;
+  /** How far apart two images have to be to confirm each other. 0 if it does not matter. */
+  days_apart: number;
 }
 
 export interface Orbit {
@@ -347,6 +351,8 @@ export interface Supply {
 }
 export interface AreaPreview {
   aoi: Shape; area_km2: number; slow: boolean;
+  /** What the worker needs for it. */
+  memory_gb: number;
   /** Why no image could be read for this area, or null. */
   too_large: string | null;
 }

@@ -52,6 +52,9 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 Both have to run. If one of them stops, the other one tells you.
 
+Either way, 2 GB of free memory are enough for sites of up to 200 km². Larger ones take about 5 GB for
+every 1,000 km².
+
 ## First steps
 
 1. **New site**: draw the area or load a GeoJSON or KML file, choose what to watch for, give it a
@@ -65,8 +68,9 @@ Both have to run. If one of them stops, the other one tells you.
 
 You hear about a change when further images confirm it, or at first sight if it is large or strong
 for this site. Each one gets one page: before and after, where, since when, and the question whether
-it is real. Your answer silences it, unless it grows. Too many alerts, or too few? In the settings of
-the site you can move the threshold and see at once what it would have reported so far.
+it is real. Your answer silences it. You are asked again if it grows, or if later images confirm what
+you took for a false alarm. Too many alerts, or too few? In the settings of the site you can move the
+threshold and see at once what it would have reported so far.
 
 Once a week a short message says that the watch goes on. If it stays away, look after Snitch: it
 cannot tell you that its own computer is off.

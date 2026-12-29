@@ -541,6 +541,12 @@ def test_one_bad_image_among_good_ones_is_no_reason_for_alarm(site):
     sky.broken = lambda day: day == bad
     next_night(con, p)
     assert problems(con)["RUN_FAILED"]["severity"] == "warning"
+    db.resolve(con, p["id"], "RUN_FAILED")
+    con.execute("DELETE FROM job")
+    con.execute("UPDATE run SET summary_json=json_set(summary_json,'$.valid_pixels',0)")
+    next_night(con, p)
+    assert problems(con)["RUN_FAILED"]["severity"] == "error", "compared with nothing since"
+    con.execute("UPDATE run SET summary_json=json_remove(summary_json,'$.valid_pixels')")
     newest = without(con, -1)
     sky.broken = lambda day: day in (bad, newest)
     next_night(con, p)
@@ -628,14 +634,61 @@ def test_an_image_is_scored_once_whichever_archive_it_comes_from(two_archives, m
     assert _names(runs(con)) == had
 
     # A method that joins now has yet to see them, and calls them what the site calls them.
-    joined = con.execute(
-        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
-        "status,created_at,updated_at) SELECT id, 'burn_severity_optical', 'x', '{}', 'on',"
-        " created_at, updated_at FROM project").lastrowid
+    joined = _joined(con, "burn_severity_optical")
     night(con, p)
     assert _names(runs(con, methodology_id=joined)) == had
     assert con.execute("SELECT COUNT(*) n FROM observation GROUP BY substr(sensed_at,1,10)"
                        " ORDER BY n DESC").fetchone()["n"] == 1
+
+
+def _joined(con, recipe):
+    """A second method on the same site."""
+    return con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) SELECT id, ?, 'x', '{}', 'on', created_at, updated_at"
+        " FROM project", (recipe,)).lastrowid
+
+
+def test_two_methods_call_an_image_the_same_whichever_archive_each_of_them_reached(
+        two_archives):
+    """The first archive was down for a moment, just when the first of them asked."""
+    con, first, second, p = two_archives
+    assert method(con, p)["recipe_id"] != "burn_severity_optical"
+    _joined(con, "burn_severity_optical")
+    last, asked = str(ago(3).date()), []
+    first.shown = second.shown = lambda day: day != last
+    night(con, p)
+    first.shown = second.shown = lambda day: True
+
+    def health():
+        asked.append(1)
+        return {"adapter": first.name, "ok": len(asked) > 1}
+    first.health = health
+    night(con, p)
+    scored = [r for r in runs(con) if r["sensed_at"][:10] == last]
+    assert [r["scene_id"] for r in scored] == [f"planetary_{last}"] * 2 and len(asked) > 1
+    assert len({r["methodology_id"] for r in scored}) == 2
+    assert con.execute("SELECT COUNT(*) n FROM observation WHERE sensed_at LIKE ?",
+                       (last + "%",)).fetchone()["n"] == 1
+
+
+def test_an_image_is_not_the_one_before_itself(two_archives):
+    """A cloud is told from bright ground by the images before: what they show too is no cloud.
+    So one that is on record under another name must not count as one of them."""
+    con, first, second, p = two_archives
+    night(con, p)
+    recipe = RECIPES[p["recipe_id"]]
+    day = str(ago(3).date())
+    itself = second._scene(datetime.fromisoformat(f"{day}T00:00:00+00:00"))
+    look = pipeline._read(p, recipe, second, itself)
+    before = pipeline._earlier_looks(con, p, recipe, look)
+    on_record = [r["scene_id"] for r in con.execute(
+        "SELECT scene_id FROM observation ORDER BY sensed_at DESC LIMIT 4")]
+    assert on_record[0] == f"earthsearch_{day}" and itself.scene_id == f"planetary_{day}"
+    look.scene = replace(itself, datetime=(itself.at + timedelta(minutes=40)).isoformat())
+    assert len(before) == len(pipeline._earlier_looks(con, p, recipe, look)) == 3
+    wanted = [pipeline._LOOKS[(p["uuid"], name)] for name in on_record[1:]]
+    assert all(a is b for a, b in zip(pipeline._earlier_looks(con, p, recipe, look), wanted))
 
 
 def test_what_was_learned_from_the_second_archive_is_learned_again_from_the_first(two_archives):
@@ -970,6 +1023,10 @@ def test_an_event_says_between_which_images_it_happened(site):
     assert answer() == before[0]["uuid"]
     shows(before[0], np.nan)
     assert answer() == before[1]["uuid"], "nobody could see the ground on the first"
+    shows(before[0], 0.0)
+    con.execute("UPDATE run SET summary_json=json_set(summary_json,'$.valid_pixels',0)"
+                " WHERE id=?", (before[0]["id"],))
+    assert answer() == before[1]["uuid"], "it was compared with nothing, so 0 says nothing"
     shows(before[1], 50.0)
     assert answer() is None
 
@@ -1354,25 +1411,36 @@ def test_a_cloud_over_a_pixel_does_not_make_a_sequential_method_forget_it(site, 
     newest[:, :20] = np.nan
     older = np.full(SHAPE, 0.4, "float32")
     older[:10] = np.nan
-    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter([newest, older]))
-    prior = pipeline._prior_probability(con, 1, "2025", TRANSFORM, SHAPE, default=0.05)
+    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter(
+        [("2025-01-06", None, newest), ("2025-01-01", None, older)]))
+    prior = pipeline._prior_probability(con, None, 1, "2025", TRANSFORM, SHAPE, default=0.05)
     assert prior[20, 30] == pytest.approx(0.9)      # seen last time
     assert prior[20, 5] == pytest.approx(0.4)       # hidden last time, seen before
     assert prior[0, 0] == pytest.approx(0.05)       # never seen
     assert np.isfinite(prior).all()
 
 
-def test_ground_that_had_already_changed_is_not_new(site, monkeypatch):
-    con, _, pipeline = site
+def test_ground_that_had_already_changed_is_not_new(site):
+    from snitch import alerting
+    _, _, pipeline = site
     newest = np.zeros(SHAPE, "float32")
     newest[CLEAR, CLEAR] = np.nan                   # under cloud on the last date
     older = np.zeros(SHAPE, "float32")
     older[CLEAR, CLEAR] = 9.0
     newest[30:, ::4] = 9.0                          # a few bright pixels, not a change
-    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter([newest, older]))
-    standing = pipeline._standing(con, 1, "2025", TRANSFORM, SHAPE, 2.0,
-                                  "higher_is_more_change", smallest=20)
+
+    def look(day, score, side=None):
+        return alerting.Look(day, alerting.strength(score, "higher_is_more_change"), level=3.0,
+                             exit_at=2.0, smallest=20, side=side)
+    standing = pipeline._standing([look("2025-01-06", newest), look("2025-01-01", older)],
+                                  SHAPE, None)
     assert standing[CLEAR, CLEAR].all() and not standing[0, 0] and not standing[32:].any()
+    # What another orbit did not show last time may well have stood there.
+    blank = np.zeros(SHAPE, "float32")
+    sides = [look("2025-01-07", blank, 64), look("2025-01-01", older, 137),
+             look("2024-12-27", np.full(SHAPE, 9.0, "float32"), 64)]
+    standing = pipeline._standing(sides, SHAPE, {64, 137})
+    assert standing[CLEAR, CLEAR].all() and not standing[0, 0]
 
 
 def test_reading_ahead_keeps_the_order_and_survives_a_bad_scene(site):
@@ -1398,9 +1466,10 @@ def test_one_overpass_under_two_names_is_one_look(site):
     p = _project(con)
     night(con, p)
     last = datetime.fromisoformat(runs(con, status="ok")[-1]["sensed_at"].replace("Z", "+00:00"))
+    det = pipeline.DETECTORS[runs(con)[-1]["detector_id"]]
 
     def looks(at, **k):
-        return len(list(pipeline._nearby_scores(con, method(con, p)["id"], at.isoformat(),
+        return len(list(pipeline._nearby_scores(con, det, method(con, p)["id"], at.isoformat(),
                                                 TRANSFORM, SHAPE, limit=40, **k)))
     before = looks(last)
     assert looks(last + timedelta(seconds=10)) == before

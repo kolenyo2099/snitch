@@ -30,6 +30,8 @@ MASK_SOURCES = {
     "water_permanent": "Permanent water is left out.",
     "built_up": "Only ground that was built up in the year before the fighting is judged, by "
                 "the land cover map of Impact Observatory, Esri and Microsoft (CC BY 4.0).",
+    "reference": "Ground that too few images from before the fighting show from the same angle "
+                 "is left out.",
 }
 
 SOURCES = {"calibrated": "chosen by looking at what it would have reported on past images "

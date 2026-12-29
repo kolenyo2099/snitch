@@ -119,6 +119,14 @@ def test_a_site_whose_images_could_never_be_read_is_refused_at_once(client):
         assert refused(client, aoi_geojson=aoi_of(shape)) == seen["too_large"]
 
 
+def test_a_large_area_says_how_much_memory_it_takes(client):
+    from shapely.geometry import box
+    seen = client.post(f"{V1}/aoi/preview", json={"aoi_geojson": aoi_of(
+        box(10, 0, 10.285, 0.285))}).json()
+    assert seen["area_km2"] == pytest.approx(1000, rel=0.02)
+    assert seen["slow"] and not seen["too_large"] and seen["memory_gb"] == 5.0
+
+
 @pytest.mark.parametrize("corner", [(0.02, 0.02), (0.05, 0.001)])
 def test_the_limit_that_lets_a_site_in_is_the_one_its_images_are_read_under(
         client, monkeypatch, corner):

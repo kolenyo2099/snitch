@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import adapters, baseline, db, geo, landcover, pipeline, pwtt, worker
+from snitch import adapters, baseline, db, geo, landcover, pipeline, pwtt, scheduler, worker
 from snitch.adapters import SceneRef
 from snitch.detectors import REGISTRY
 from snitch.recipes import REGISTRY as RECIPES
@@ -181,7 +181,7 @@ def test_a_town_that_changed_as_a_whole_is_a_reason_for_doubt(learned, everywher
     assert bool(r.notes) == bool(said)
     assert r.aux["scene_shift_db"]["vv"] == pytest.approx(everywhere, abs=0.15)
     if said:
-        assert said in r.notes[0] and "The next image tells" in r.notes[0]
+        assert said in r.notes[0] and "some days later tells" in r.notes[0]
 
 
 def test_few_images_from_before_are_a_reason_for_doubt(learned):
@@ -207,6 +207,8 @@ class Radar:
         self.orbits = {64: (2, 900), 137: (7, 900), 100: (4, 900), 8: (5, 80)}
         self.destroyed = self.now - timedelta(days=HIT)
         self.broken, self.read, self.hidden = False, [], set()
+        self.unreadable = set()             #: names of images that cannot be had just now
+        self.spoil = lambda scene, bands: None
 
     def health(self):
         return {"adapter": self.name, "ok": True}
@@ -235,7 +237,7 @@ class Radar:
                                      "ascending" if orbit % 2 else "descending"}})
 
     def load(self, scene, aoi, bands, resolution, target_crs, buffer_px):
-        if self.broken:
+        if self.broken or scene.scene_id in self.unreadable:
             raise ConnectionError("the archive hung up")
         self.read.append(scene.scene_id)
         transform, height, width = adapters.analysis_grid(aoi, target_crs, resolution,
@@ -250,6 +252,7 @@ class Radar:
                 out[b][40:56, 40:56] *= 4
             if scene.scene_id in self.hidden:       # half of it was never sent to the ground
                 out[b][:, : width // 2] = np.nan
+        self.spoil(scene, out)
         return {**{b: v.astype("float32") for b, v in out.items()}, "_crs": target_crs,
                 "_transform": transform, "_resolution_m": resolution}
 
@@ -291,7 +294,6 @@ def _site(con, radar, recipe="battle_damage_radar", version=None, **params):
 
 
 def _watch(con, m):
-    from snitch import scheduler
     scheduler.check_now(con, m["project_id"])
     for _ in range(60):
         if not worker.run_one(con):
@@ -304,6 +306,57 @@ def _watch(con, m):
 def _problems(con):
     return {(d["code"], d["severity"]): d["message"] for d in con.execute(
         "SELECT * FROM diagnostic WHERE resolved_at IS NULL")}
+
+
+def _night(con, m):
+    """A check, and everything that follows from it, tried as often as it takes."""
+    scheduler.check_now(con, m["project_id"])
+    return _work(con, m)
+
+
+def _work(con, m):
+    for _ in range(300):
+        con.execute("UPDATE job SET available_at=? WHERE status='queued' AND kind!='notify'",
+                    (db.now(),))
+        if not worker.run_one(con):
+            return db.methodology(con, m["project_id"], m["id"])
+    raise AssertionError("the queue never emptied")
+
+
+def _later(radar, monkeypatch, cycles=1):
+    """Every orbit has come by again."""
+    radar.now += timedelta(days=12 * cycles)
+    radar.orbits = {o: (last, back + 12 * cycles) for o, (last, back) in radar.orbits.items()}
+    monkeypatch.setattr(pipeline, "_now", lambda: radar.now)
+
+
+def _day(radar, ago):
+    return (radar.now - timedelta(days=ago)).date().isoformat()
+
+
+def _change(client, con, m, **params):
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    r = client.patch(f"/api/v1/projects/{uuid}/methodologies/{m['id']}", json={"params": params})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _known(con, m):
+    """The orbits that a site knows from before the fighting."""
+    return pwtt.orbits((pipeline._baseline_meta(con, m["baseline_artifact_id"])
+                        or {"bands": ()})["bands"])
+
+
+def _counting(con):
+    """The results that count, oldest first."""
+    return con.execute(f"SELECT * FROM run WHERE status!='failed' AND {db.live_run()}"
+                       " ORDER BY sensed_at").fetchall()
+
+
+def _went_by(con):
+    """Which start of the fighting each of them went by, and what it was compared with."""
+    return {(json.loads(r["params_json"])["war_start"],
+             json.loads(r["summary_json"])["baseline_artifact_id"]) for r in _counting(con)}
 
 
 def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(town):
@@ -337,6 +390,17 @@ def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(
     assert 16_000 < area < 60_000, "160 by 160 m, and some of what is next to it"
     before, after = (_picture(con, alerts[1], k) for k in ("before", "after"))
     assert before["taken"] < radar.destroyed.isoformat()[:10] < after["taken"]
+
+
+def test_an_alert_says_what_confirms_it(town):
+    con, radar = town
+    _watch(con, _site(con, radar))
+    first, second = [r["explanation_text"] for r in con.execute("SELECT * FROM alert ORDER BY"
+                                                                " sensed_at")]
+    assert first.startswith("First sighting. It takes 2 images at least 3 days apart to confirm "
+                            "it.")
+    assert second.startswith("Seen again on images at least 3 days apart, so this change is now "
+                             "confirmed.")
 
 
 def test_an_alert_and_its_image_agree_on_what_it_was_compared_with(town, client):
@@ -455,10 +519,13 @@ def test_what_could_be_seen_is_a_share_of_what_is_judged(town):
         built[25:75, 25:75] = True
         return built
     radar.built = middle
+    radar.hidden = {f"S1_64_{radar.now - timedelta(days=2):%Y%m%d}"}
     _watch(con, _site(con, radar))
     texts = [a["explanation_text"] for a in con.execute("SELECT * FROM alert")]
     assert texts and all(" of the ground this method judges could be seen that day." in t
                          and "of the site could be seen" not in t for t in texts)
+    left_out, = con.execute("SELECT summary_json FROM run WHERE status='skipped'")
+    assert "60% of the ground this method judges was visible" in left_out["summary_json"]
 
 
 def test_a_site_that_is_mostly_fields_says_what_is_watched(town):
@@ -579,9 +646,9 @@ def test_a_long_war_can_be_looked_back_on_as_a_whole(town, client, monkeypatch):
     the most that the page offered."""
     con, radar = town
     m = _watch(con, _site(con, radar))
-    began = (radar.now - timedelta(days=365 * 9)).date().isoformat()
+    began = (radar.now - timedelta(days=365 * 9)).date()
     con.execute("UPDATE project_methodology SET params_json=json_set(params_json,"
-                "'$.war_start',?)", (began,))
+                "'$.war_start',?)", (began.isoformat(),))
     asked = []
     monkeypatch.setattr(pipeline, "_backtest_baseline",
                         lambda *a: asked.append(a[-1].date().isoformat()) or (None, "enough"))
@@ -591,7 +658,9 @@ def test_a_long_war_can_be_looked_back_on_as_a_whole(town, client, monkeypatch):
                            ).status_code == 202
         while worker.run_one(con):
             pass
-    assert asked == [began, (radar.now - timedelta(days=730)).date().isoformat()]
+    # That day began at 21:42 the evening before in Greenwich.
+    assert asked == [(began - timedelta(days=1)).isoformat(),
+                     (radar.now - timedelta(days=730)).date().isoformat()]
 
 
 def test_an_orbit_whose_images_turn_out_useless_is_left_out(town):
@@ -603,26 +672,369 @@ def test_an_orbit_whose_images_turn_out_useless_is_left_out(town):
               if s.relative_orbit == 64]
     radar.hidden = {s.scene_id for s in scenes[::2]}
     m = _watch(con, _site(con, radar))
-    planes = json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?",
-                                    (m["baseline_artifact_id"],)).fetchone()["meta_json"])
-    assert len(scenes) > 24 and pwtt.orbits(planes["bands"]) == {64, 137}
+    assert len(scenes) > 24 and _known(con, m) == {64, 137}
     con.execute("DELETE FROM job")
     radar.hidden = {s.scene_id for s in scenes[5:]}
-    from snitch import pipeline
     out = pipeline.fit_baseline(con, None, {"project_id": m["project_id"],
                                             "methodology_id": m["id"]})
     assert out["fitted"]
+    assert _known(con, db.methodology(con, m["project_id"], m["id"])) == {137}
+
+
+def _before_the_war(radar, orbit):
+    war = radar.now - timedelta(days=WAR)
+    return [s.scene_id for s in radar.search(AOI, war - timedelta(days=366), war)
+            if s.relative_orbit == orbit]
+
+
+def test_an_orbit_is_not_given_up_because_two_images_could_not_be_read(town, monkeypatch):
+    """One that is left out sees nothing any more, and that would have been for good."""
+    con, radar = town
+    radar.orbits = {64: (2, 900), 137: (7, 180)}
+    few = _before_the_war(radar, 137)
+    assert len(few) == 13, "it needs twelve"
+    radar.unreadable = set(few[:2])
+    m = _site(con, radar)
+    scheduler.check_now(con, m["project_id"])
+    while worker.run_one(con):
+        pass
     m = db.methodology(con, m["project_id"], m["id"])
-    planes = json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?",
-                                    (m["baseline_artifact_id"],)).fetchone()["meta_json"])
-    assert pwtt.orbits(planes["bands"]) == {137}
+    assert not m["baseline_artifact_id"], "it is worth another try, minutes later"
+    assert not _problems(con)
+
+    m = _work(con, m)               # but not for ever: the other orbit can see something
+    assert _known(con, m) == {64}
+    said = _problems(con)["BASELINE_TOO_SHORT", "warning"]
+    assert said.startswith("2 radar images from before the fighting could not be read.")
+    assert "does not know yet how this site looked from orbit 137" in said
+    first = m["baseline_artifact_id"]
+    assert _night(con, m)["baseline_artifact_id"] == first, "not again every night"
+
+    # A week later it is tried again, once: nobody reads a year of images three times over
+    # when the site is being watched.
+    def tried():
+        last = con.execute("SELECT * FROM job WHERE kind='baseline' ORDER BY id DESC").fetchone()
+        return last["id"], last["status"], last["attempts"]
+    before, *_ = tried()
+    _later(radar, monkeypatch)
+    m = _night(con, m)
+    assert _known(con, m) == {64} and tried()[0] > before and tried()[1:] == ("done", 1)
+
+    # Now the archive has lost others. What is known is not given up for that.
+    had = m["baseline_artifact_id"]
+    _later(radar, monkeypatch)
+    radar.unreadable = set(_before_the_war(radar, 64))
+    m = _night(con, m)
+    assert m["baseline_artifact_id"] == had and tried()[1:] == ("done", 1)
+    assert "orbit 137" in _problems(con)["BASELINE_TOO_SHORT", "warning"]
+
+    _later(radar, monkeypatch)
+    radar.unreadable = set()
+    m = _night(con, m)
+    assert _known(con, m) == {64, 137} and not _problems(con)
+    _night(con, m)                  # and from now on it is watched from both sides again
+    assert {r["scene_id"].split("_")[1] for r in _counting(con)[-2:]} == {"64", "137"}
+
+
+def test_an_orbit_that_knows_too_little_of_the_town_is_not_used(town):
+    """Every image shows three quarters of it, and every time another part is missing. No
+    place has been seen twelve times, so none of its images could be compared with anything."""
+    con, radar = town
+    radar.orbits = {64: (2, 900), 137: (7, 180)}
+
+    def strip(scene, bands):
+        if scene.relative_orbit == 137:
+            for b in ("VV", "VH"):
+                w = bands[b].shape[1]
+                n = (radar.now - scene.at).days // 12 % 5
+                bands[b][:, w * n // 5:w * (n + 1) // 5] = np.nan
+    radar.spoil = strip
+    m = _watch(con, _site(con, radar))
+    assert _known(con, m) == {64} and not _problems(con)
+    assert {r["scene_id"].split("_")[1] for r in _counting(con)} == {"64"}
+
+
+def test_ground_that_nothing_is_known_about_is_not_called_unchanged(town):
+    """A quarter of the town is missing on two of three images from before the fighting, and
+    there the houses were destroyed. "Nothing differed from normal" would be a lie."""
+    con, radar = town
+    radar.orbits = {64: (2, 900)}
+    war = radar.now - timedelta(days=WAR)
+
+    def gap(scene, bands):
+        if scene.at < war and (radar.now - scene.at).days // 12 % 3:
+            for b in ("VV", "VH"):
+                w = bands[b].shape[1]
+                bands[b][:, int(w * 0.42):int(w * 0.66)] = np.nan
+    radar.spoil = gap
+    _watch(con, _site(con, radar))
+    seen = json.loads(_counting(con)[-1]["summary_json"])
+    unknown = seen["mask_summary"]["reference"]
+    assert unknown > 1000 and seen["changed_area_m2"] < 5000
+    assert seen["valid_fraction"] == pytest.approx(0.72, abs=0.05)
+    assert seen["valid_pixels"] + unknown == pytest.approx(
+        seen["valid_pixels"] / seen["valid_fraction"], rel=0.01)
+
+
+def test_an_image_without_anything_to_compare_with_says_why(town):
+    """The same, for an orbit that was dropped when the date was corrected."""
+    con, radar = town
+    radar.orbits = {64: (2, 1400), 137: (7, 520)}
+    radar.destroyed = radar.now - timedelta(days=300)
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 200)))
+    assert _known(con, m) == {64, 137}
+    assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] == 0, \
+        "the ruins are what everything is compared with"
+    db.enqueue(con, "reanalyse", {"project_id": m["project_id"], "methodology_id": m["id"],
+                                  "relearn": True}, m["project_id"])
+    pipeline._set_params(con, m["id"], {"war_start": _day(radar, 400)})
+    m = _work(con, m)
+    assert _known(con, m) == {64}
+    by_orbit = {}
+    for r in _counting(con):
+        by_orbit.setdefault(r["scene_id"].split("_")[1], []).append(r)
+    assert {r["status"] for r in by_orbit["64"]} == {"ok"}
+    assert {r["status"] for r in by_orbit["137"]} == {"skipped"}, "not: nothing has changed"
+    assert json.loads(by_orbit["137"][0]["summary_json"])["no_alert_reason_text"] == (
+        "Not scored: 0% of the site could be compared with enough images from before the "
+        "fighting, taken from the same angle, and this method needs at least 70%.")
+    event, = con.execute("SELECT * FROM incident WHERE state='open'").fetchall()
+    assert con.execute("SELECT confidence FROM alert WHERE incident_id=? ORDER BY id DESC",
+                       (event["id"],)).fetchone()["confidence"] == "confirmed"
+
+
+def test_images_that_cannot_be_compared_are_not_learned_from(town):
+    """Some early ones were sent out in one polarisation only, and some entries of the
+    catalogue do not say from which orbit an image was taken."""
+    con, radar = town
+    radar.orbits = {64: (2, 900), 137: (7, 900), 8: (5, 900)}
+    make = radar._scene
+
+    def scene(orbit, at):
+        s = make(orbit, at)
+        s.item["assets"] = {b: {"href": "x"} for b in (("vv",) if orbit == 137 else
+                                                       ("vv", "vh"))}
+        if orbit == 8:
+            s.relative_orbit = None
+        return s
+    radar._scene = scene
+    m = _watch(con, _site(con, radar))
+    assert _known(con, m) == {64} and not _problems(con)
+    assert not [name for name in radar.read if name.startswith(("S1_137", "S1_8_"))]
+
+
+def test_the_day_the_fighting_began_is_a_day_of_the_place(town, monkeypatch):
+    """In Myanmar an attack at two in the morning happens the evening before in Greenwich, and
+    so does the image taken at sunrise. It shows the ruins already, and does not belong to the
+    images from before."""
+    con, radar = town
+    there = {"type": "Polygon", "coordinates": [[[x + 62.0, y - 10.0] for x, y in
+                                                 AOI["coordinates"][0]]]}
+    monkeypatch.setitem(globals(), "AOI", there)
+    began = (radar.now - timedelta(days=27)).replace(hour=0, minute=0, second=0)
+    radar.destroyed = began - timedelta(hours=4, minutes=30)
+    sunrise = began - timedelta(minutes=25)
+    make = radar._scene
+
+    def scene(orbit, at):
+        s = make(orbit, at)
+        s.item["geometry"]["coordinates"] = [[[95, 20], [98, 20], [98, 23], [95, 23], [95, 20]]]
+        return s
+
+    def search(aoi, start, end, *a, **k):       # a catalogue answers with whole days
+        start, end = start.replace(hour=0, minute=0), end.replace(hour=23, minute=59)
+        return [scene(64, at) for at in (sunrise + timedelta(days=12 * n) for n in range(-60, 3))
+                if start <= at <= min(end, radar.now)]
+    radar.search = search
+    m = _watch(con, _site(con, radar, war_start=began.date().isoformat()))
+    assert m["baseline_end"] < (sunrise - timedelta(days=11)).isoformat()
+    first = _counting(con)[0]
+    assert first["sensed_at"] == sunrise.isoformat()
+    assert json.loads(first["summary_json"])["changed_area_m2"] > 20_000
+
+
+def test_a_site_whose_images_all_end_halfway_is_told_so(town):
+    con, radar = town
+    radar.orbits = {100: (4, 900)}
+    m = _watch(con, _site(con, radar))
+    assert "too few of them show at least 70% of it" in m["baseline_error"]
+    remedy = json.loads(con.execute("SELECT detail_json FROM diagnostic").fetchone()[0])["remedy"]
+    assert "track ends inside this site" in remedy
+
+
+@pytest.mark.parametrize("began, late", [("2016-10-17", True), ("2017-08-25", True),
+                                         ("2018-03-01", False)])
+def test_a_war_from_before_the_first_map_is_judged_by_a_map_from_within_it(
+        town, monkeypatch, began, late):
+    """What had been destroyed and cleared by then is not on it, and nobody would know why
+    nothing is reported there."""
+    con, radar = town
+    radar.orbits = {64: (2, 4600)}
+    radar.destroyed = radar.now - timedelta(days=17)
+    monkeypatch.setattr(landcover, "built_up", lambda crs, transform, shape, year:
+                        (np.ones(shape, bool), max(year, 2017)))
+    m = _watch(con, _site(con, radar, war_start=began))
+    assert _known(con, m) == {64}
+    said = _problems(con).get(("AREA_EXCLUDED", "warning"), "")
+    assert ("That is the oldest map there is, but the fighting had started by then" in said) \
+        == late
+
+
+def test_a_wrong_date_that_was_corrected_leaves_no_problem_behind(town, client):
+    con, radar = town
+    m = _watch(con, _site(con, radar))
+    right, first = json.loads(m["params_json"])["war_start"], m["baseline_artifact_id"]
+    _change(client, con, m, war_start="2014-03-01")
+    m = _work(con, m)
+    assert "there is no radar image of this site" in _problems(con)["BASELINE_TOO_SHORT", "error"]
+    job = con.execute("SELECT * FROM job WHERE kind='reanalyse' ORDER BY id DESC").fetchone()
+    assert job["progress_note"].endswith(
+        "Until then, it goes on with what it learned before.")
+    assert _went_by(con) == {(right, first)}
+    _change(client, con, m, war_start=right)
+    m = _work(con, m)
+    assert not _problems(con) and m["baseline_artifact_id"] == first
+
+
+def test_six_days_into_the_fighting_no_orbit_is_missing_yet(town):
+    """The satellite takes twelve days for all of them."""
+    con, radar = town
+    radar.orbits = {64: (8, 900), 137: (9, 900), 8: (2, 80)}
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 6)))
+    assert _known(con, m) == {64, 137} and not _problems(con)
+    pipeline._set_params(con, m["id"], {"war_start": _day(radar, 40)})
+    radar.orbits = {8: (2, 80)}
+    _watch(con, m)
+    assert "No radar image on orbit 64 or 137" in _problems(con)["ORBIT_MISMATCH", "error"]
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["in one go", "with a restart"])
+def test_a_corrected_date_reaches_every_result(town, client, stopped):
+    """Whoever corrects it gets results that all go by the new one, also when the computer is
+    restarted while they are being made."""
+    con, radar = town
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    old, n = m["baseline_artifact_id"], len(_counting(con))
+    assert n > 3 and _went_by(con) == {(_day(radar, 300), old)}
+    assert _change(client, con, m, war_start=_day(radar, 100))["relearning"]
+    if stopped:
+        again = []
+
+        def stop(scene, bands):
+            if db.methodology(con, m["project_id"], m["id"])["baseline_artifact_id"] != old:
+                again.append(scene.scene_id)
+                if len(again) == 2:
+                    raise worker.StopWorker("docker compose up -d")
+        radar.spoil = stop
+        with pytest.raises(worker.StopWorker):
+            _work(con, m)
+        assert len(_went_by(con)) == 2, "one has the new date, the others the old one"
+        radar.spoil = lambda scene, bands: None
+    m = _work(con, m)
+    assert m["baseline_artifact_id"] != old and len(_counting(con)) == n
+    assert _went_by(con) == {(_day(radar, 100), m["baseline_artifact_id"])}
+
+
+def test_a_result_left_behind_catches_up_the_next_time(town, client):
+    """One image could not be read when the date was corrected, and keeps its old result. When
+    the past is scored again it must not be compared with the old reference once more."""
+    con, radar = town
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    before = _went_by(con)
+    radar.unreadable = {_counting(con)[2]["scene_id"]}
+    _change(client, con, m, war_start=_day(radar, 100))
+    m = _work(con, m)
+    new = (_day(radar, 100), m["baseline_artifact_id"])
+    assert _went_by(con) == before | {new}
+    radar.unreadable = set()
+    uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    assert client.patch(f"/api/v1/projects/{uuid}/methodologies/{m['id']}",
+                        json={"rescore": True}).status_code == 200
+    _work(con, m)
+    assert _went_by(con) == {new}
+
+
+def test_a_corrected_date_is_not_forgotten_when_the_archive_is_down(town, client, monkeypatch):
+    """Three attempts and then never again: the site would have gone on with the wrong date,
+    while the settings showed the right one."""
+    con, radar = town
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    old, wanted = m["baseline_artifact_id"], _day(radar, 100)
+    radar.broken = True
+    _change(client, con, m, war_start=wanted)
+    m = _work(con, m)
+    assert m["baseline_artifact_id"] == old
+    d = con.execute("SELECT * FROM diagnostic WHERE code='RUN_FAILED' AND resolved_at IS NULL"
+                    ).fetchone()
+    assert "Snitch tries again with the next check" in json.loads(d["detail_json"])["remedy"]
+    radar.broken = False
+    _later(radar, monkeypatch)
+    m = _night(con, m)
+    assert _went_by(con) == {(wanted, m["baseline_artifact_id"])} and not _problems(con)
+
+
+def test_that_nothing_was_scored_again_is_not_called_done(town, client):
+    """Results from the time of Google: the site has yet to learn anything itself."""
+    from snitch import recipes
+    con, radar = town
+    m = _site(con, radar, version="1.0", post_interval=2.0)
+    p = con.execute("SELECT * FROM project").fetchone()
+    for scene in radar.search(AOI, radar.now - timedelta(days=30), radar.now)[:3]:
+        obs = pipeline._write_observation(con, p, scene, 1.0, {}, "usable")
+        pipeline._insert_run(con, {
+            "uuid": db.new_uuid(), "project_id": p["id"], "methodology_id": m["id"],
+            "kind": "forward", "detector_id": "pwtt_damage", "detector_version": "1.0",
+            "params_json": "{}", "started_at": scene.datetime, "scene_id": scene.scene_id,
+            "sensed_at": scene.datetime, "status": "ok", "summary_json": "{}",
+            "compute_backend": "gee", "target_observation_id": obs})
+    recipes.upgrade(con)
+
+    def score_again():
+        db.enqueue(con, "reanalyse", {"project_id": p["id"], "methodology_id": m["id"]}, p["id"])
+        _work(con, m)
+        return con.execute("SELECT progress_note FROM job WHERE kind='reanalyse' ORDER BY id"
+                           " DESC").fetchone()["progress_note"], {
+            r["detector_version"] for r in _counting(con)}
+    orbits, radar.orbits = radar.orbits, {8: (5, 80)}
+    note, by = score_again()
+    assert note.startswith("Stopped: From ") and "needs at least 12" in note and by == {"1.0"}
+    radar.orbits = orbits
+    assert score_again() == ("Done: 3 dates scored again", {"2.0"})
+
+
+def test_what_an_earlier_version_measured_is_not_compared_with(town, client):
+    """Their numbers mean something else. Neither may they confirm a change, nor say what the
+    method would have reported."""
+    con, radar = town
+    m = _watch(con, _site(con, radar))
+    det, last = REGISTRY["pwtt_damage"], _counting(con)[-1]
+    grid = baseline.load(con, m["baseline_artifact_id"])["meta"]
+
+    def before():
+        return len(list(pipeline._nearby_scores(con, det, m["id"], radar.now.isoformat(),
+                                                *_grid_of(con, last))))
+    p = con.execute("SELECT * FROM project").fetchone()
+    n = len(_counting(con))
+    assert grid and before() == n == pipeline.rehearse(con, p, m, {})["images"]
+    con.execute("UPDATE run SET detector_version='1.9' WHERE id=?", (last["id"],))
+    assert before() == n - 1 == pipeline.rehearse(con, p, m, {})["images"]
+    # Nor with one that had nothing to judge. The first version stored "nothing differed".
+    con.execute("UPDATE run SET detector_version='2.0', summary_json=json_set(summary_json,"
+                " '$.valid_pixels', 0) WHERE id=?", (last["id"],))
+    assert before() == n - 1 == pipeline.rehearse(con, p, m, {})["images"]
+
+
+def _grid_of(con, run):
+    import rasterio
+    from snitch import artifacts
+    with rasterio.open(artifacts.local_path(con, run["score_raster_id"])) as src:
+        return src.transform, src.shape
 
 
 def test_an_archive_that_hangs_up_is_no_lack_of_images(town):
     con, radar = town
     radar.broken = True
     m = _site(con, radar)
-    from snitch import scheduler
     scheduler.check_now(con, m["project_id"])
     for _ in range(5):
         worker.run_one(con)

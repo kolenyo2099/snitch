@@ -349,6 +349,7 @@ def aoi_preview(body: AoiIn):
     aoi = _area(body.aoi_geojson)
     ground = adapters.frame_km2(aoi)
     return {"aoi": aoi, "area_km2": geo.area_km2(aoi), "slow": ground > SLOW_KM2,
+            "memory_gb": round(ground / 1000 * adapters.GB_PER_1000_KM2, 1),
             "too_large": adapters.too_large(ground), "analysis_crs": geo.utm_crs(aoi)}
 
 
@@ -1062,7 +1063,8 @@ def _described(recipe: dict | None) -> dict | None:
     spec = DETECTORS[recipe["detector"]].spec
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe)}
+            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe),
+            "days_apart": alerting.apart(spec.id).days}
 
 
 @app.get(f"{V1}/detectors")

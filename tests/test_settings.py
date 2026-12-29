@@ -187,6 +187,18 @@ def test_a_vision_model_without_an_address_describes_nothing(client):
     assert out["applied"] == sorted([on, where, model])
 
 
+def test_a_corrected_vision_model_is_no_problem_any_more(client, records):
+    """Whether this one answers, the next alert shows."""
+    def open_problems():
+        return [d["code"] for d in client.get(f"{V1}/overview").json()["problems"]]
+    db.condition(records.con, "VISION_MODEL", "warning", "It did not answer.")
+    assert open_problems() == ["VISION_MODEL"]
+    put(client, alerts__cooldown_days=20)
+    assert open_problems() == ["VISION_MODEL"]
+    put(client, explanations__vlm_model="llava")
+    assert open_problems() == []
+
+
 def test_a_topic_is_one_that_the_server_takes(client):
     name = "notifications.ntfy.topic"
     for bad in ("two words", "a/b", "é", "x" * 65):

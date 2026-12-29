@@ -275,8 +275,8 @@ class Detector:
 ```
 
 A baseline is stored as a GeoTIFF with one band per quantity, next to a JSON file that names the
-images it was learned from. Fitting works strip by strip, so that a large site does not need more
-memory than a small one.
+images it was learned from. Fitting works strip by strip, and the images wait on the disk, so that
+their number makes no difference to the memory it takes.
 
 ### 7.2 Rules
 
@@ -378,13 +378,23 @@ program, which only runs in Google Earth Engine; `snitch/pwtt.py` lists them. Th
 - **Every new image is tested by itself.** The program averages the images of two months, to map all
   damage up to a day. As a monitor that is slow and restless: destruction showed after 30 to 60
   days, and because the average goes on wandering, there was news on 43 of 44 dates in a city where
-  nothing had happened (Denver). Now a patch has to cover 2,000 m² at a threshold of 3.3, and the next
-  image has to show the same ground again.
-- **An image from another side is simply the next image,** and can confirm. The program compares every
-  orbit with its own past too, but then takes the largest value of all. An orbit needs 12 images from
-  before the fighting; with so few, chance marks about twice as much, and below 20 the result says so.
+  nothing had happened (Denver). Now a patch has to cover 2,000 m² at a threshold of 3.3, and other
+  images have to show the same ground.
+- **Every orbit is compared with its own past, and one confirms the other.** The program does the
+  first too, but then takes the largest value of all. Two orbits can pass within hours, with the same
+  rain on both images, so only images at least three days apart count. And one side may not show what
+  the other does: of the burnt ground in Talent that stood out reliably, less than half did from both
+  (2.9 of 7.4 ha). So the third image from one side confirms as well, whatever the others show (§10).
 - **The images and the map of built-up ground are others:** gamma0 corrected for terrain instead of
   sigma0, and one land cover map for the year before (§8.1) instead of the mean of Dynamic World.
+
+An orbit is used if it has shown at least 70% of the ground twelve times before the fighting. With so
+few images chance marks about twice as much, and below 20 the result says so. Ground that it has not
+shown that often does not count as visible on its images, or "no change" would be said about ground
+that nothing is known of. If images from before cannot be read, Snitch watches with the orbits it
+knows, says which one is missing, and tries again every week. The day on which the fighting began is a
+day at the place, by the sun: in the far east it begins when it is still the afternoon before in
+Greenwich, and an image of the first ruins must not end up among those from before.
 
 What it finds was tried on real images, night by night through the whole of §6. In Santa Rosa (October
 2017) and Talent (September 2020) wildfires burnt down parts of a town. What was destroyed is known
@@ -392,18 +402,18 @@ from photographs of before and after:
 
 | Destroyed area | How many | Seen on the first image, 2 to 4 days later | Confirmed in the end | After |
 |---|---|---|---|---|
-| over 10 ha | 7 | 6 | 6 | 5 to 14 days |
-| 2 to 10 ha | 8 | 5 | 6 | 5 to 38 days |
-| 0.5 to 2 ha | 22 | 4 | 3 | 5 to 28 days |
+| over 10 ha | 7 | 6 | 6 | 10 to 14 days |
+| 2 to 10 ha | 8 | 5 | 7 | 10 to 38 days |
+| 0.5 to 2 ha | 22 | 4 | 3 | 10 to 28 days |
 
 And what it marks where nothing was destroyed, in 330 days:
 
 | | Built up | Confirmed places a year, per 10 km² | Dates on which somebody is told something |
 |---|---|---|---|
-| Louisville | 15 km² | 4 | 12 of 25 |
-| Denver | 16 km² | 3 | 13 of 44 |
-| Phoenix | 16 km² | 10 | 16 of 27 |
-| Minneapolis | 16 km² | 10 | 15 of 27 |
+| Louisville | 15 km² | 6 | 14 of 25 |
+| Denver | 16 km² | 8 | 17 of 44 |
+| Phoenix | 16 km² | 13 | 17 of 27 |
+| Minneapolis | 16 km² | 12 | 17 of 27 |
 
 Building sites are among them: the test sees that something changed, and not what. So this is a method
 for a town where there is fighting, not for one that might see some.
@@ -412,7 +422,7 @@ Heavy rain, frost and wet snow move the echo of a whole town. Taking such a shif
 do, would be a mistake here, because mass destruction is one as well: where the fire had razed three
 quarters of a neighbourhood, the share of it that is marked fell from 91% to 29%, and what still stood
 was marked instead. So a result only says when the town as a whole returned 1.5 dB more or less than
-before the fighting, and the next image tells which it was.
+before the fighting, and an image from some days later tells which it was.
 
 ### 8.1 Masks
 
@@ -429,6 +439,7 @@ and never makes a clear day look cloudy.
 | `slope`, `hand` | Steep ground, and ground high above the nearest stream |
 | `water_permanent` | An optional layer |
 | `built_up` | Ground that was not built up in the year before the fighting (R9) |
+| `reference` | Ground of which this radar orbit has shown too little before the fighting (R9) |
 
 Terrain comes from the Copernicus elevation model (`snitch/dem.py`): public files on AWS of 30 m, of
 90 m for the countries that are left out of those, and sea where there is neither. The model includes
@@ -518,10 +529,19 @@ Each scored date is compared with every open event, and that event was, on that 
    each other, and a cloudy date neither confirms nor breaks the row. Each piece of ground looks
    back for itself, over up to 40 images where clouds were in the way, whatever else goes on at the
    site. R2 and R6 have their own published rules.
+   R9 uses the images from every radar orbit, and there two more things count. Two orbits can pass
+   within hours, and then one night of rain is on both images: only images at least three days apart
+   confirm each other (`alerting.SAME_WEATHER`). And radar sees a wall from one side and not from the
+   other: one image more than usual, all from the same orbit, confirms as well, whatever the other
+   orbits show in between.
 4. **Places.** A patch belongs to the event it overlaps, or to one less than 250 m away; otherwise
    it opens a new one. More than eight new places on one date are one widespread event. An event
    ends when its ground has looked normal for `alerts.cooldown_days` (45). One that was never
    confirmed ends after as many normal dates as it would have taken to confirm it, two at least.
+   Every part of an event ends in the same way, and what happens on that ground next is news.
+   Otherwise a night of frost that marked a whole town would hide all that is destroyed there later,
+   for as long as a single block of it lies in ruins. A radar orbit that never showed an event cannot
+   say that it is over, unless none of those that did has come by for a month (`alerting.LOST`).
 5. **News.** An alert is raised when an event opens, is confirmed, grows, or rises to high severity
    or past a bar that somebody has set for messages. Growth is new ground that has been seen often
    enough and is at least a tenth of what was known, or new ground seen once that is at least as
@@ -529,16 +549,18 @@ Each scored date is compared with every open event, and that event was, on that 
    is decided in §13.4.
 6. **Severity** is how unusual this is *for this site*, by strength or by size: above 90% of the
    dates before the event began is medium, above 99% high. With fewer than ten such dates, size
-   alone decides. An event keeps the worst it has been, and one that stays as it is stays as severe
-   as it is. New ground counts for it once it is confirmed.
+   alone decides, and what an earlier version of the method measured does not count. An event keeps
+   the worst it has been, and one that stays as it is stays as severe as it is. New ground counts
+   for it once it is confirmed.
 
 The newest alert stands for the event, on screen and in messages. Growth that one image showed and
 the next one did not is the exception: a cloud's shadow must not double a clearing for good
 (`alerting.speaks_first`).
 
 A verdict (real change, false alarm, not sure) is about the event and silences it. If the event
-grows, there is new ground to look at, and it comes back for review. "Not sure" also comes back
-when the event is confirmed. Every verdict can be undone.
+grows, there is new ground to look at, and it comes back for review. "Not sure" and "false alarm" also
+come back when later images confirm the event: what was right about one image of wet snow is not right
+about rubble. Every verdict can be undone.
 
 A verdict is given for an alert, and counts for what that alert showed. If one of those two things
 has happened since, it is refused, and the page shows the event as it is now. Otherwise a list that
@@ -858,9 +880,9 @@ from the image or when the data folder cannot be written to.
 
 **Settled questions**
 
-- *Large areas* are slow, not wrong: a warning above 500 km², no refusal, up to the size that fits
-  into memory (`adapters.max_pixels`, about 5,000 km²). What counts is the rectangle around the
-  site, because that is read of every image.
+- *Large areas* are slow, not wrong: above 500 km² the page says so, and how much memory it takes,
+  about 5 GB for every 1,000 km². Refused is only what lies beyond `adapters.max_pixels`, about 5,000
+  km². What counts is the rectangle around the site, because that is read of every image.
 - *Sites across the 180° line*: no. Two sites, one on each side.
 - *Several radar orbits for one site*: no. Two orbits are two sites. Only battle damage uses all of
   them, because the time before the fighting is known for each.

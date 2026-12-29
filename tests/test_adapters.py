@@ -203,7 +203,7 @@ class Shelf:
     def search(self, aoi, start, end, collection, max_cloud):
         if self.down:
             raise httpx.ConnectError("[Errno 111] Connection refused")
-        return [s for s in self.scenes if start <= s.at <= end]
+        return [s for s in self.scenes if start.date() <= s.at.date() <= end.date()]
 
 
 def _shelves(monkeypatch, *shelves):
@@ -217,6 +217,8 @@ def test_an_image_from_a_source_that_wanted_an_account_is_found_elsewhere(monkey
     old = _tile("S2B_MSIL2A_20230501T081609_N0509_R121_T34HBH_20230501T120000", began, "cdse")
     same = _tile("S2B_34HBH_20230501_0_L2A", began + timedelta(minutes=30))
     others = [_tile(f"day {d}", began + timedelta(days=d, minutes=30)) for d in (-5, 5)]
+    # Catalogues answer with whole days, and in the far north the next track is seen that day.
+    others.append(_tile("S2A_34HBH_20230501_1_L2A", began + timedelta(hours=10)))
     earlier = _tile("S2A_34HBH_20230501_0_L2A", began - timedelta(minutes=40))
     _shelves(monkeypatch, Shelf("earthsearch", *others, earlier, same),
              Shelf("planetary", down=True))

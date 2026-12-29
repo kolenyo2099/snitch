@@ -232,6 +232,20 @@ def test_a_photograph_from_after_it_was_gone_is_no_photograph_of_it(records, arc
     assert not archive.asked and not shown(records.con, event)["error"]
 
 
+def test_months_of_cloud_do_not_end_the_search(records, archive, found, monkeypatch):
+    """The first job looks at some of the images only. Later it said that there had been no
+    clear one since, without ever having looked at the others."""
+    site, event, _ = found
+    monkeypatch.setattr(photographs, "TRIES", 3)
+    archive.cloudy = lambda day: ago(28) < day < ago(4)
+    look(records.con, site)
+    assert not shown(records.con, event)["after"]
+    assert photographs.wanted(records.con, site["id"]), "there is more to look at"
+    look(records.con, site)
+    assert shown(records.con, event)["after"]["taken"] == ago(0)
+    assert len(archive.opened) == len(set(archive.opened)), "nothing is looked at twice"
+
+
 def test_a_place_that_is_never_clear_is_given_up_on(records, archive, found):
     site, event, _ = found
     archive.cloudy = lambda day: True

@@ -163,8 +163,9 @@ function Seen({ area, supply, asking, optical }: {
   const o = supply?.optical, r = supply?.radar;
   return (
     <div className="seen" role="status">
-      <p><strong>{km2(area.area_km2)}</strong>{area.slow
-        && ". That is large: learning and looking back will take hours."}</p>
+      <p><strong>{km2(area.area_km2)}</strong>{area.slow && <>. That is large: learning and looking
+        back will take hours, and the computer needs
+        about {Math.round(area.memory_gb)} GB of free memory.</>}</p>
       {asking && <Loading what="Asking the archives how often this place is seen" />}
       {o && <p>Photographs: {o.images_per_year
         ? <>about {plural(o.images_per_year, "image")} a year, {o.clear_per_year} of them mostly free

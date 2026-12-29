@@ -946,7 +946,8 @@ class PwttDamage:
                 f"The town as a whole returned {abs(largest):.1f} dB "
                 f"{'more' if largest > 0 else 'less'} than before the fighting. Heavy rain, "
                 "frost and wet snow do that, and then places are marked where nothing happened. "
-                "So does the destruction of a large part of a town. The next image tells which it was.")
+                "So does the destruction of a large part of a town. An image from some days later "
+                "tells which it was.")
         if before.images < self.ENOUGH:
             doubts.append(
                 f"From this angle there are only {before.images} images from before the "

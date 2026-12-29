@@ -351,6 +351,9 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
         f" WHERE s.incident_id=? AND {db.live_run()} ORDER BY run.sensed_at DESC LIMIT 1",
         (incident["id"],)).fetchone()
     a = dict(alert)
+    sure = con.execute("SELECT MAX(changed_area_m2) m2 FROM alert WHERE incident_id=? AND"
+                       f" confidence='confirmed' AND {db.live_alert()}",
+                       (incident["id"],)).fetchone()["m2"] or 0.0
     return {
         "id": incident["id"], "state": incident["state"],
         "opened_at": incident["opened_at"], "closed_at": incident["closed_at"],
@@ -364,6 +367,8 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
         "severity": a["severity"], "severity_basis": a["severity_basis"],
         "headline": notify.headline(a), "area_m2": a["changed_area_m2"],
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
+        # Wet snow marks a whole town for a day. Growth of less than a tenth is not told.
+        "largest_confirmed": incident["cumulative_area_m2"] < 1.2 * sure,
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
         "n_alerts": n_alerts, "caveats": explain.caveats(json.loads(a["caveats_json"])),
         "pictures": _pictures(con, a["before_chip_id"], a["after_chip_id"],

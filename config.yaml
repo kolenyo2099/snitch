@@ -36,7 +36,8 @@ alerts:
 adapters:
   earthsearch: {enabled: true}  # photographs by Sentinel-2
   planetary: {enabled: true}    # radar by Sentinel-1, and photographs when the first is down
-  # Largest site, in 10 m pixels: about 5,000 km². Beyond it the worker runs out of memory.
+  # Largest site, in 10 m pixels: about 5,000 km². For every 1,000 km² the worker needs
+  # about 5 GB of memory.
   max_pixels: 50000000
 
 explanations:

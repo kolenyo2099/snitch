@@ -105,7 +105,10 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         # A check is made again until it works. That it has not for an hour is worth saying.
         if (status == "failed" or job["attempts"] > len(db.PAUSES)) \
                 and not isinstance(e, Reported):
-            by_hand = {"remedy": "Start it again in the settings of this site."} \
+            by_hand = {"remedy": "Nothing to do. Snitch tries again with the next check of this "
+                                 "site, and goes on with what it learned before until then."} \
+                if payload.get("relearn") else \
+                {"remedy": "Start it again in the settings of this site."} \
                 if job["kind"] in ("backtest", "reanalyse") else {}
             db.gave_up(con, job, f"{doing(job['kind'], payload)} failed: {in_a_line(err)}",
                        {"traceback": err, **by_hand})

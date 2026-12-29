@@ -20,7 +20,7 @@ def path_for(sha: str) -> str:
     return os.path.join(_root(), sha[:2], sha[2:4], sha + ".bin")
 
 
-def put_bytes(con, blob: bytes, media_type: str, meta: dict | None = None) -> int:
+def put_bytes(con, blob: bytes | memoryview, media_type: str, meta: dict | None = None) -> int:
     sha = hashlib.sha256(blob).hexdigest()
     dest = path_for(sha)
     row = con.execute("SELECT id FROM artifact WHERE sha256=?", (sha,)).fetchone()
@@ -50,9 +50,10 @@ def put_file(con, src: str, media_type: str, meta: dict | None = None) -> int:
         return put_bytes(con, f.read(), media_type, meta)
 
 
-def put_cog(con, array: np.ndarray, crs: str, transform, meta: dict | None = None,
-            nodata=np.nan) -> int:
-    """Write a float32 GeoTIFF, one band or several, and store it.
+def put_cog(con, planes: np.ndarray | list[np.ndarray], crs: str, transform,
+            meta: dict | None = None, nodata=np.nan) -> int:
+    """Write a float32 GeoTIFF of one plane or a list of them, and store it. They are written
+    one at a time, because all of a large site at once would be several gigabytes.
 
     What it is goes into the file as well (tag ``snitch``). A raster copied out of the store
     then still says what it shows, and two baselines that happen to hold the same numbers are
@@ -60,23 +61,21 @@ def put_cog(con, array: np.ndarray, crs: str, transform, meta: dict | None = Non
     import rasterio
     from rasterio.io import MemoryFile
 
-    a = np.asarray(array)
-    profile = dict(driver="GTiff", height=a.shape[-2], width=a.shape[-1],
-                   count=1 if a.ndim == 2 else a.shape[0],
-                   dtype="float32" if a.dtype != bool else "uint8",
-                   crs=crs, transform=transform, tiled=True,
-                   blockxsize=256, blockysize=256, compress="deflate")
-    if a.dtype != bool:
+    planes = [planes] if isinstance(planes, np.ndarray) else planes
+    dtype = "uint8" if planes[0].dtype == bool else "float32"
+    profile = dict(driver="GTiff", height=planes[0].shape[0], width=planes[0].shape[1],
+                   count=len(planes), dtype=dtype, crs=crs, transform=transform, tiled=True,
+                   blockxsize=256, blockysize=256, compress="deflate", interleave="band")
+    if dtype == "float32":
         profile["nodata"] = nodata
     with MemoryFile() as mem:
         with mem.open(**profile) as dst:
-            dst.write(a.astype(profile["dtype"]) if a.ndim == 3
-                      else a.astype(profile["dtype"])[None])
+            for n, plane in enumerate(planes, 1):
+                dst.write(plane.astype(dtype, copy=False), n)
             if meta:
                 dst.update_tags(snitch=json.dumps(meta, sort_keys=True, default=str))
             dst.build_overviews([2, 4, 8], rasterio.enums.Resampling.average)
-        blob = mem.read()
-    return put_bytes(con, blob, "image/tiff; application=geotiff", meta)
+        return put_bytes(con, mem.getbuffer(), "image/tiff; application=geotiff", meta)
 
 
 def local_path(con, artifact_id: int) -> str | None:

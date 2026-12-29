@@ -264,7 +264,7 @@ NO_ALERT_REASONS = {
     "below_mmu": "Some spots passed the threshold, but none was as large as the smallest "
                  "change to report.",
     "awaiting_confirmation": "A change is visible, but this method asks to see it on more "
-                             "dates in a row before calling it confirmed.",
+                             "images before calling it confirmed.",
     "continuing": "The change that was known already is still there, with little or no "
                   "new ground.",
     "hysteresis": "The change that was known already is still faintly visible, below the "

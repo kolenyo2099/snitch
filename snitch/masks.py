@@ -99,8 +99,15 @@ def built_up(data: dict, params: dict) -> np.ndarray | None:
     return None if built is None else ~built
 
 
+def reference(data: dict, params: dict) -> np.ndarray | None:
+    """Ground that the images from before the fighting show too rarely, from the angle of this
+    one, to know what was normal there. It comes with what the method has learned."""
+    return data.get("_unknown")
+
+
 CHAIN = {"scl_shadow": scl_shadow, "snow": snow, "nodata": nodata, "slope": slope,
-         "hand": hand, "water_permanent": water_permanent, "built_up": built_up}
+         "hand": hand, "water_permanent": water_permanent, "built_up": built_up,
+         "reference": reference}
 
 #: Masks that describe the ground rather than the day.
 STATIC = ("slope", "hand", "water_permanent", "built_up")
@@ -117,7 +124,8 @@ LABELS = {"nodata": "Missing data", "scl_shadow": "Sentinel-2's own cloud mask",
           "snow": "The snow mask", "slope": "The steep terrain mask",
           "hand": "The height above river mask",
           "water_permanent": "The permanent water mask",
-          "built_up": "The map of built-up ground"}
+          "built_up": "The map of built-up ground",
+          "reference": "The count of images from before the fighting"}
 
 #: Why ground could not be seen or was left out, for somebody looking at one image.
 CAUSES = {"nodata": "No data in the image",
@@ -126,6 +134,7 @@ CAUSES = {"nodata": "No data in the image",
           "snow": "Snow or ice", "slope": "Steep ground",
           "hand": "Too high above the river to flood", "water_permanent": "Permanent water",
           "built_up": "Not built up before the fighting",
+          "reference": "Too few images from before the fighting, from this angle",
           "coregistration_edges": "Edges lost when the image was lined up",
           # On record from earlier versions. Where the layer was missing, and that was nearly
           # everywhere, Sentinel-2's own map stood in for it under the same name.

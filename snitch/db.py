@@ -266,6 +266,8 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 _ADDED_COLUMNS = {
     # The whole site as this image shows it: {artifact_id, corners, bands, about, covered}.
     "observation": (("picture_json", "TEXT"),),
+    # The part of an event that had looked normal for long enough by that date.
+    "sighting": (("over_geojson", "TEXT"),),
     "job": (("progress_done", "INTEGER NOT NULL DEFAULT 0"),
             ("progress_total", "INTEGER"), ("progress_note", "TEXT")),
     # Which scene a run attempted, and when that scene was taken. Without them a scene

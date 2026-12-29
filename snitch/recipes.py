@@ -257,7 +257,7 @@ def upgrade(con) -> int:
                 + (" These settings start again from the new default: "
                    f"{', '.join(PARAMS[k].label for k in lost)}." if lost else ""),
                 project_id=m["project_id"],
-                detail={"recipe": recipe["id"], "from": m["recipe_version"],
+                detail={"key": recipe["id"], "from": m["recipe_version"],
                         "to": recipe["version"], "before": {k: old[k] for k in lost}})
     return moved
 

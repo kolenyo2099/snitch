@@ -601,13 +601,15 @@ def resolve(con, project_id: int | None, *codes: str, key: str | None = None) ->
 
 
 def drop_orphans(con, project_id: int) -> None:
-    """End the problems of methods that are off or gone, and of a kind of image that no
-    method looks at any more. A site that was given radar because of the clouds would
+    """End the problems of methods that are off or gone, and of a kind of image or mask that
+    no method uses any more. A site that was given radar because of the clouds would
     otherwise say for ever that it cannot see."""
+    from .masks import KNOWN
     from .recipes import REGISTRY
     on = [m for m in ensure_methodologies(con, project_id) if m["status"] != OFF]
     recipes = [REGISTRY[m["recipe_id"]] for m in on if m["recipe_id"] in REGISTRY]
-    unused = {*REGISTRY, "S1", "S2"} - {r[k] for r in recipes for k in ("id", "sensor")}
+    unused = {*REGISTRY, *KNOWN, "S1", "S2"}.difference(
+        *((r["id"], r["sensor"], *r["mask_chain"]) for r in recipes))
     working = {str(m["id"]) for m in on}
     for r in con.execute(
             "SELECT id, json_extract(detail_json, '$.key') key FROM diagnostic WHERE"

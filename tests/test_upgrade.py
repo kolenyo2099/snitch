@@ -125,6 +125,13 @@ def test_every_page_of_an_old_installation_opens(taken_over, client):
         page: 200 for page in pages}
 
 
+def test_every_method_that_works_differently_now_is_named(taken_over):
+    """They were taken for one and the same problem, of which only the last was shown."""
+    site, = status.overview(taken_over)["sites"]
+    said = [g["message"].split(" works")[0] for g in site["problems"]]
+    assert sorted(said) == ["Flooding", "Site activity (radar)"]
+
+
 def test_a_new_version_names_settings_as_the_form_does(taken_over):
     said = taken_over.execute("SELECT message FROM diagnostic WHERE code='METHOD_UPDATED' AND"
                               " message LIKE 'Site activity%'").fetchone()["message"]

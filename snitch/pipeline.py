@@ -546,9 +546,9 @@ def _report_masks(con, project, recipe, look: Look) -> None:
         db.condition(con, "CLOUD_MASK_SUBSTITUTED", "info",
                      f"{look.adapter} does not publish the {' or '.join(substitutes)} "
                      "cloud layer, so clouds are masked with Sentinel-2's own scene "
-                     "classification.", project_id=pid)
+                     "classification.", project_id=pid, key=recipe["sensor"])
     elif recipe["sensor"] == "S2":
-        db.resolve(con, pid, "CLOUD_MASK_SUBSTITUTED")
+        db.resolve(con, pid, "CLOUD_MASK_SUBSTITUTED", key=recipe["sensor"])
     key = recipe["id"]
     if look.data.get("_scoreable_fraction", 1.0) < 0.5:
         db.condition(con, "AREA_EXCLUDED", "warning",

@@ -96,6 +96,7 @@ def test_what_was_wrong_with_a_method_ends_when_it_is_switched_off(client, recor
                                    "s1_relative_orbit": 110}).json()["id"]
     for code, key in (("BASELINE_TOO_SHORT", "vegetation_loss_optical"),
                       ("PERSISTENT_OCCLUSION", "S2"), ("ORBIT_MISMATCH", "S1"),
+                      ("MASK_UNAVAILABLE", "s2cloudless"),
                       ("RUN_FAILED", f"baseline:{s['mid']}"), ("RUN_FAILED", f"run:{radar}")):
         db.condition(con, code, "error", "...", project_id=s["id"], key=key)
     assert client.patch(f"{url}/{s['mid']}", json={"on": False}).json()["state"] == "off"

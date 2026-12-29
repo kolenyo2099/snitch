@@ -126,6 +126,31 @@ def test_values_that_would_break_something_are_refused(client, path):
     assert put(client, notifications__webhook__url="http://localhost:9000/x")["rejected"] == {}
 
 
+@pytest.mark.parametrize("address, taken", [
+    ("https://hooks.example.org/x", True), ("https://1.1.1.1/x", True),
+    ("http://127.0.0.1:9000/x", True), ("http://[::1]:9000", True),
+    ("http://192.168.1.20:8123/x", True), ("http://ntfy:80", True),
+    ("http://100.101.102.103/x", True),             # a private network over the internet
+    ("http://nas.local/x", True), ("http://host.docker.internal:11434", True),
+    ("http://example.org/x", False), ("http://1.1.1.1/x", False),
+    ("http://169.254.169.254/latest", False), ("http://", False), ("ftp://nas/x", False),
+    ("nas.local", False), ("http://[::1", False)])
+def test_only_what_stays_in_the_house_may_be_sent_unencrypted(client, address, taken):
+    for key in ("notifications.webhook.url", "notifications.ntfy.server",
+                "explanations.vlm_endpoint"):
+        assert (put(client, **{key.replace(".", "__"): address})["rejected"] == {}) == taken
+
+
+def test_a_topic_is_one_that_the_server_takes(client):
+    name = "notifications.ntfy.topic"
+    for bad in ("two words", "a/b", "é", "x" * 65):
+        out = put(client, notifications__ntfy__topic=bad)["rejected"]
+        assert "letters, digits" in out[name]
+    assert put(client, notifications__ntfy__topic="snitch-x_7")["applied"] == [name]
+    on = {"notifications__ntfy__topic": "", "notifications__ntfy__enabled": True}
+    assert put(client, **on)["rejected"].keys() == {name, "notifications.ntfy.enabled"}
+
+
 def test_settings_of_services_that_are_no_longer_used_are_passed_over(
         client, path, saved, monkeypatch):
     """Files and variables of an earlier version still name Copernicus and Earth Engine."""

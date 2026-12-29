@@ -8,8 +8,8 @@ import {
   Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Segmented, Spinner, Switch,
 } from "../components/ui";
 import {
-  ago, area, capital, CHANNEL, coordinates, dates, day, moment, percent, score, SEVERITY,
-  story, tight,
+  ago, area, capital, CHANNEL, coordinates, dates, day, percent, score, SEVERITY, story, tight,
+  workedOut,
 } from "../format";
 import { useAction, useApi, useRemembered, useTitle, Waiting } from "../hooks";
 import { SiteMap } from "../map";
@@ -330,8 +330,7 @@ function Details({ a, e }: { a: AlertDetail; e: Event }) {
           score(a.threshold, e.method.polarity)})`],
         ["Share of the site", percent(a.changed_fraction)],
         ["Detector", `${r.detector_id} ${r.detector_version}`],
-        ["Worked out", `${moment(r.finished_at)}, ${r.compute_backend === "local"
-          ? "on this installation" : `on ${r.compute_backend}`}`],
+        ["Worked out", workedOut(r)],
         ["Image", <Link to={`/runs/${r.uuid}`}>{r.scene_id}</Link>],
         ["Everything about it", <a href={download.alert(a.uuid)} download>
           <Icon name="download" size={15} /> Pictures, outline, numbers and settings (ZIP)</a>],

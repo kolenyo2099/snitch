@@ -85,7 +85,6 @@ export interface Site {
 /** One site on its own page: the same, and what can be changed about it. */
 export interface SiteDetail extends Site {
   created_at: string;
-  gee_enabled: boolean;
   s1_relative_orbit: number | null;
   s1_pass_direction: "ASCENDING" | "DESCENDING" | null;
 }
@@ -229,7 +228,7 @@ export interface RunDetail extends Run {
   }[];
   replaced_by: string | null;
   image: {
-    scene_id: string; platform: string | null; adapter: string | null; status: string;
+    scene_id: string; platform: string | null; source: string; status: string;
     valid_fraction: number | null; rejection_reason: string | null; picture: Picture | null;
   } | null;
   /** Where each mask took ground away, as rasters to lay on the map. */
@@ -375,9 +374,5 @@ export interface Health {
   problems: Problem[];
   adapters: { adapter: string; ok: boolean; status?: number; error?: string }[] | null;
   credentials: Record<string, Record<string, boolean>>;
-  gee: {
-    configured: boolean; monthly_budget: number; monthly_used: number;
-    daily_cap: number; daily_used: number;
-  };
   storage: { artifact_bytes: number; disk_free_bytes: number; gc_enabled: boolean };
 }

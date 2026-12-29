@@ -1,11 +1,10 @@
-"""Optional, isolated vision-language explanation layer.
+"""Optional, isolated vision-language explanation layer, for a model people run themselves.
 
 This module can only add prose after an alert decision and never receives authority to
 change the run, severity, confidence, geometry, or notification decision.
 """
 from __future__ import annotations
 import base64
-import os
 
 import httpx
 
@@ -24,14 +23,10 @@ def describe(con, chip_ids: dict, deterministic_summary: str) -> str | None:
     ids = [chip_ids.get(k) for k in ("before", "after", "overlay")]
     if not endpoint or not model or not all(ids):
         return None
-    from urllib.parse import urlparse
-    u = urlparse(endpoint)
-    if u.scheme != "https" and (u.hostname or "") not in (
-            "localhost", "127.0.0.1", "::1"):
-        # The bearer key and the site's before/after imagery ride in this request.
+    if not config.nobody_listens(endpoint):     # config.yaml is not checked when it is saved
         from .log import log
         log.warning("vlm endpoint refused", extra={"extra": {
-            "reason": "explanations.vlm_endpoint must be https (localhost excepted)"}})
+            "reason": "explanations.vlm_endpoint must be https, except in your own network"}})
         return None
     content = [{"type": "text", "text": (
         "Describe only visually apparent differences that support or qualify this "
@@ -43,12 +38,9 @@ def describe(con, chip_ids: dict, deterministic_summary: str) -> str | None:
                     {"type": "image_url",
                      "image_url": {"url": _data_url(artifacts.read(con, artifact_id)),
                                    "detail": "low"}}]
-    headers = {"content-type": "application/json"}
-    if token := os.environ.get("SNITCH_VLM_API_KEY"):
-        headers["authorization"] = f"Bearer {token}"
     with httpx.Client(timeout=45) as client:
-        response = client.post(endpoint, headers=headers,
-                               json={"model": model, "temperature": 0,
-                                     "messages": [{"role": "user", "content": content}]})
+        response = client.post(endpoint, json={
+            "model": model, "temperature": 0,
+            "messages": [{"role": "user", "content": content}]})
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"].strip()

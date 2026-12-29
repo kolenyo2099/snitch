@@ -7,7 +7,8 @@ monitor that has gone blind looks exactly like a quiet site.
 What is worth saying, and to which channel, is decided in ``alerting.worth_telling``. This
 module puts it into words, delivers it, and keeps a record of what happened."""
 from __future__ import annotations
-import contextlib, functools, hashlib, json, os, re, shutil, smtplib, ssl, subprocess, sys, time
+import base64, contextlib, functools, hashlib, json, os, re, shutil, smtplib, ssl, subprocess
+import sys, time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -16,7 +17,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import alerting, artifacts, config, db, explain, geo
+from . import alerting, artifacts, chips, config, db, explain, geo
 from .log import log
 from .recipes import REGISTRY as RECIPES
 from .worker import handler
@@ -91,7 +92,7 @@ def enabled() -> dict[str, dict]:
 
 
 #: What a channel cannot do without.
-NEEDS = {"webhook": ("url",), "slack": ("webhook_url",), "matrix": ("homeserver", "room_id"),
+NEEDS = {"ntfy": ("topic", "server"), "webhook": ("url",), "slack": ("webhook_url",), "matrix": ("homeserver", "room_id"),
          "email": ("to", "from", "smtp_host")}
 
 
@@ -114,6 +115,53 @@ def incomplete(changes: dict) -> dict[str, str]:
         if lacking and on in changes:
             out[on] = "Fill in the rest first."
     return out
+
+
+@channel("ntfy")
+def _ntfy(m: Message, cfg):
+    """Phones, without an account (https://docs.ntfy.sh/publish/). Nothing but the topic goes
+    into the address, because addresses end up in the records of a server."""
+    server, topic = cfg["server"].rstrip("/"), cfg["topic"]
+    said = {"title": m.title, "message": _within(m.text, NTFY_BYTES),
+            "priority": _urgency(m.data), "sequence_id": m.id}
+    if config.get("ui.base_url"):       # localhost leads nowhere on a phone
+        said["click"] = m.url
+    rows: dict[str, list[bytes]] = {}
+    for name, png in m.pictures.items():
+        rows.setdefault(name.rpartition("-")[0], []).append(png)
+    if rows:
+        # Many servers take no files, and the public one only so many a day. Then the text
+        # goes alone. It has the same number, so that a phone never shows both.
+        with contextlib.suppress(httpx.TransportError, OSError):    # OSError: a broken picture
+            if httpx.put(f"{server}/{topic}", content=chips.side_by_side(list(rows.values())),
+                         headers={"X-Filename": "change.jpg", **{
+                             f"X-{k.replace('_', '-')}": _in_a_header(str(v))
+                             for k, v in said.items()}}, timeout=60).is_success:
+                return
+    httpx.post(server, content=json.dumps({"topic": topic, **said}, ensure_ascii=False).encode(),
+               timeout=20).raise_for_status()
+
+
+#: The server takes 4096. What is longer it turns into a file.
+NTFY_BYTES = 4000
+
+
+def _within(text: str, most: int) -> str:
+    """As many of its lines as fit into so many bytes."""
+    if len(text.encode()) <= most:
+        return text
+    return text.encode()[:most - 5].decode(errors="ignore").rsplit("\n", 1)[0] + "\n…"
+
+
+def _in_a_header(text: str) -> str:
+    return f"=?UTF-8?B?{base64.b64encode(text.encode()).decode()}?="
+
+
+def _urgency(data: dict) -> int:
+    """4 comes up over whatever the phone is showing, 3 makes a sound, 2 waits in silence."""
+    if data["type"] == "sign_of_life":
+        return 2
+    return 4 if any(a["severity"] == "high" for a in data.get("alerts", ())) else 3
 
 
 @channel("webhook")

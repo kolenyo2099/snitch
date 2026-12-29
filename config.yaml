@@ -6,6 +6,7 @@
 # of the repository.
 
 notifications:
+  ntfy: {enabled: false, topic: null}     # to phones, without an account
   email:
     enabled: false
     to: []

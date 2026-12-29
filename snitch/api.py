@@ -936,15 +936,19 @@ def run_detail(uuid: str, c=Depends(con)):
     d["image"] = _row(o) if o else None
     if o:
         d["image"]["picture"] = status.picture(o["picture_json"])
+        d["image"]["source"] = adapters.title(o["adapter"])
     learned = c.execute(
         "SELECT COUNT(*) n, MIN(sensed_at) first, MAX(sensed_at) last FROM observation"
         " WHERE id IN (SELECT value FROM json_each(?))",
         (r["reference_observation_ids"] or "[]",)).fetchone()
     d["learned_from"] = dict(learned) if learned["n"] else None
     layers = ((d.get("summary") or {}).get("aux") or {}).get("mask_layers") or {}
-    #: What hid part of the site, one raster per reason.
-    d["masks"] = [{"id": i, "label": masks.CAUSES.get(name, name)}
-                  for name, i in layers.items()]
+    #: What hid part of the site, one raster per reason. Two masks of an earlier version have
+    #: the same name, because Sentinel-2's own map stood in for both.
+    named: dict[str, int] = {}
+    for name, i in layers.items():
+        named.setdefault(masks.CAUSES.get(name, name), i)
+    d["masks"] = [{"id": i, "label": label} for label, i in named.items()]
     d["hidden"] = _hidden(d.get("summary") or {})
     for name, sign, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
         near = c.execute(
@@ -958,10 +962,14 @@ def run_detail(uuid: str, c=Depends(con)):
 
 def _hidden(summary: dict) -> list[dict]:
     """What kept part of the site from being judged, and how much of it, largest first."""
-    counted = {k: n for k, n in (summary.get("mask_summary") or {}).items() if n}
+    counted: dict[str, int] = {}
+    for k, n in (summary.get("mask_summary") or {}).items():
+        if n:
+            label = masks.CAUSES.get(k, k)
+            counted[label] = counted.get(label, 0) + n
     unseen, total = 1 - (summary.get("valid_fraction") or 0), sum(counted.values())
-    return [{"label": masks.CAUSES.get(k, k), "share": unseen * n / total}
-            for k, n in sorted(counted.items(), key=lambda kv: -kv[1])]
+    return [{"label": label, "share": unseen * n / total}
+            for label, n in sorted(counted.items(), key=lambda kv: -kv[1])]
 
 
 # --- problems ----------------------------------------------------------------------

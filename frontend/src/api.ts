@@ -140,8 +140,6 @@ export const api = {
   start: (uuid: string) => post<SiteDetail>(`${site(uuid)}/activate`),
   pause: (uuid: string) => post<SiteDetail>(`${site(uuid)}/pause`),
   checkNow: (uuid: string) => post<{ job_id: number }>(`${site(uuid)}/run-now`),
-  setEarthEngine: (uuid: string, enabled: boolean) =>
-    post<{ gee_enabled: boolean }>(`${site(uuid)}/gee`, { enabled }),
   history: (uuid: string, id: number) =>
     get<{ items: Result[] }>(`${site(uuid)}/history${query({ methodology: id })}`),
   images: (uuid: string, show: string, limit: number, cursor?: string | null) =>

@@ -6,7 +6,7 @@ import {
   Back, ErrorBox, Facts, Fold, Icon, Loading, Notice, Tag, useArrows,
 } from "../components/ui";
 import {
-  area, capital, dates, day, moment, percent, plural, satellite, score, SEVERITY, VERDICT,
+  area, capital, dates, day, percent, plural, satellite, score, SEVERITY, VERDICT, workedOut,
 } from "../format";
 import { useApi, useTitle } from "../hooks";
 import { SiteMap } from "../map";
@@ -153,10 +153,9 @@ function Details({ r }: { r: RunDetail }) {
     <Fold title="Settings, numbers and files">
       <Facts items={[
         ["Image", r.scene_id], ["Taken", r.sensed_at && `${r.sensed_at.replace("T", ", ").slice(0, 17)} UTC`],
-        ["Source", r.image?.adapter],
+        ["Source", r.image?.source],
         ["Detector", `${r.detector_id} ${r.detector_version}`],
-        ["Worked out", `${moment(r.finished_at ?? r.started_at)}, ${r.compute_backend === "local"
-          ? "on this installation" : `on ${r.compute_backend}`}`],
+        ["Worked out", workedOut(r)],
         ...shown.map(([k, v]) => [label(k), Array.isArray(v) ? v.join(", ") : String(v)] as
           [string, string]),
         ["Everything about it", <a href={download.run(r.uuid)} download>

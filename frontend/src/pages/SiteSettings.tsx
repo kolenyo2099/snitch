@@ -65,7 +65,6 @@ function Basics({ s, byId, onChange }: {
   const radar = s.methods.some((m) => byId[m.recipe_id]?.needs_orbit);
   const supply = useAction();
   const [found, setFound] = useState<Supply>();
-  const health = useApi(api.health, []);
   const moved = pass.orbit !== s.s1_relative_orbit;
   const changes: Values = {
     ...(name.trim() !== s.name && { name }),
@@ -105,12 +104,6 @@ function Basics({ s, byId, onChange }: {
           normal, because images from the old orbit do not compare with those from the new
           one.</Notice>}
       </>}
-      {health.data?.gee.configured && (
-        <Switch checked={s.gee_enabled} label="Let Google Earth Engine learn and look back"
-                onChange={(on) => run("gee", async () => {
-                  await api.setEarthEngine(s.uuid, on);
-                  onChange({ ...s, gee_enabled: on });
-                })} />)}
       <p className="dim small">The area cannot be changed: results from before and after would not
         compare. Make a new site for a different area.</p>
       {error && <ErrorBox error={error} />}

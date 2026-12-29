@@ -13,6 +13,7 @@ Credentials for other services are read from the environment by name and never s
 returned from, this module."""
 from __future__ import annotations
 import copy
+import ipaddress
 import os
 import re
 import threading
@@ -62,6 +63,8 @@ class Setting:
     secret: bool = False
     minimum: float | None = None
     maximum: float | None = None
+    #: What text has to look like, and how to say so.
+    pattern: tuple[str, str] | None = None
     #: Alert data and sometimes credentials are sent here, so it must be https.
     outbound: bool = False
     #: Shown on the page, but changed in config.yaml or by the environment only.
@@ -110,7 +113,20 @@ SETTINGS: dict[str, Setting] = {
         "An event ends once the site has been seen without it for this many days. Until then, "
         "a new sighting on the same ground belongs to the same event.", minimum=1, maximum=3650),
 
-    "notifications.email.enabled": Setting("Email", False, "Send alerts by email."),
+    "notifications.ntfy.enabled": Setting(
+        "Phone", False, "Send alerts to phones with the free app ntfy. Nobody needs an account "
+                        "for it."),
+    "notifications.ntfy.topic": Setting(
+        "Topic", None, "The name under which the app finds your messages. Whoever knows it can "
+                       "read them too, so keep it long and impossible to guess.", "str",
+        pattern=(r"[-_A-Za-z0-9]{1,64}", "can only have letters, digits, - and _, and no more "
+                                         "than 64 of them")),
+    "notifications.ntfy.server": Setting(
+        "Server", "https://ntfy.sh",
+        "The messages wait there for the phones, usually for 12 hours, and their pictures for 3. "
+        "ntfy.sh is open to everybody.", outbound=True),
+    "notifications.email.enabled": Setting(
+        "Email", False, "Send alerts from an email address of yours."),
     "notifications.email.to": Setting("Recipients", [], "One address per line."),
     "notifications.email.from": Setting("Sender", None, "Address the email is sent from.",
                                         "str"),
@@ -130,7 +146,7 @@ SETTINGS: dict[str, Setting] = {
     "notifications.webhook.enabled": Setting(
         "Webhook", False, "Post every alert as JSON to an address of your own."),
     "notifications.webhook.url": Setting(
-        "Address", None, "It has to be https, except on this computer.", "str",
+        "Address", None, "It has to be https, except in your own network.", "str",
         outbound=True),
     "notifications.matrix.enabled": Setting("Matrix", False, "Post alerts to a Matrix room."),
     "notifications.matrix.homeserver": Setting(
@@ -166,8 +182,10 @@ SETTINGS: dict[str, Setting] = {
         "Describe pictures with a vision model", False,
         "Its text is marked as unverified and never influences whether an alert is raised."),
     "explanations.vlm_endpoint": Setting(
-        "Model address", None, "An OpenAI-compatible chat endpoint. Pictures of your sites are "
-                               "sent there.", "str", outbound=True),
+        "Model address", None,
+        "A model you run yourself, for example with Ollama: "
+        "`http://localhost:11434/v1/chat/completions`. Pictures of your sites are sent there.",
+        "str", outbound=True),
     "explanations.vlm_model": Setting("Model name", None, "The model to ask for.", "str"),
 
     "storage.data_dir": Setting(
@@ -438,13 +456,28 @@ def check(dotted: str, value: Any) -> Any:
         raise ValueError("must be text")
     if s.choices and value not in s.choices:
         raise ValueError("must be one of " + ", ".join(s.choices))
-    if s.outbound:
-        # Alert data goes here, and sometimes a credential.
-        u = urlsplit(value)
-        if not u.hostname or u.scheme != "https" and u.hostname not in (
-                "localhost", "127.0.0.1", "::1"):
-            raise ValueError("must be an https address")
+    if s.pattern and not re.fullmatch(s.pattern[0], value):
+        raise ValueError(s.pattern[1])
+    if s.outbound and not nobody_listens(value):
+        raise ValueError("must be an https address, or one in your own network")
     return value
+
+
+def nobody_listens(url: str) -> bool:
+    """Whether alerts, pictures and passwords can be sent there without strangers reading
+    along: encrypted, or without leaving this computer and its own network."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname or ""
+    except ValueError:                  # half an IPv6 address
+        return False
+    if u.scheme != "http" or not host:
+        return bool(host) and u.scheme == "https"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:                  # a name, and one without a dot is no name on the internet
+        return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa"))
+    return not ip.is_global and not ip.is_link_local
 
 
 def save(updates: dict[str, Any]) -> None:
@@ -478,8 +511,6 @@ def credential_status() -> dict:
         wanted["email"] = ["SMTP_PASSWORD"]
     if get("notifications.matrix.enabled"):
         wanted["matrix"] = [get("notifications.matrix.token_env") or "MATRIX_TOKEN"]
-    if get("explanations.vlm_enabled"):
-        wanted["vlm"] = ["SNITCH_VLM_API_KEY"]
     return {name: {e: bool(os.environ.get(e)) for e in envs}
             for name, envs in wanted.items()}
 

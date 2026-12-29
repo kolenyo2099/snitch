@@ -543,3 +543,17 @@ def test_an_image_says_what_hid_the_ground_and_how_much_of_it(client, records):
     assert [(h["label"], round(h["share"], 3)) for h in cloudy] == [
         ("Cloud or shadow, by Sentinel-2's own map", 0.45), ("Snow or ice", 0.15)]
     assert clear == []
+
+
+def test_a_result_of_an_earlier_version_reads_like_any_other(client, records):
+    """Its two cloud masks have the same name now, and the archive it came from is history."""
+    site = records.site()
+    records.run(site, "2025-05-01", status="skipped", valid_fraction=0.4, mask_summary={
+        "cloudscore_plus": 300, "s2cloudless": 100, "snow": 200}, aux={"mask_layers": {
+            "cloudscore_plus": 7, "s2cloudless": 8, "snow": 9}})
+    records.con.execute("UPDATE observation SET adapter='cdse'")
+    r = client.get(f"{V1}/runs/run-{records.n}").json()
+    assert [(h["label"], round(h["share"], 3)) for h in r["hidden"]] == [
+        ("Cloud or shadow", 0.4), ("Snow or ice", 0.2)]
+    assert r["masks"] == [{"id": 7, "label": "Cloud or shadow"}, {"id": 9, "label": "Snow or ice"}]
+    assert r["image"]["source"] == "Copernicus Data Space"

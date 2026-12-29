@@ -149,8 +149,15 @@ export function story(e: { opened_at: string; now: Now; now_at: string; last_see
 }
 
 export const CHANNEL: Record<string, string> = {
-  email: "Email", slack: "Slack", matrix: "Matrix", webhook: "Webhook", desktop: "Desktop",
+  ntfy: "Phone", desktop: "Desktop", webhook: "Webhook", email: "Email", slack: "Slack",
+  matrix: "Matrix",
 };
+
+/** When and where a result was calculated. An earlier version left some of them to Google. */
+export const workedOut = (r: { started_at?: string | null; finished_at: string | null;
+                               compute_backend: string }) =>
+  `${moment(r.finished_at ?? r.started_at)}, ${r.compute_backend === "local"
+    ? "on this installation" : "by Google Earth Engine"}`;
 
 export function satellite(platform: string | null | undefined): string {
   if (!platform) return "Satellite";

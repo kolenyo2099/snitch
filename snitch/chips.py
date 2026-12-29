@@ -18,10 +18,14 @@ GAMMA = 1.5
 MIN_PX, MAX_PX = 512, 1024
 #: Longest side of a picture of the whole site: 16 km at 10 m without leaving anything out.
 SITE_PX = 1600
+#: Widest sheet of pictures next to each other.
+SHEET_PX = 1600
 #: A change is shown with its surroundings, never less than about a kilometre across at
 #: 10 m: without a road or a field edge nearby nobody can tell what they are looking at.
 CONTEXT_PX = 96
 OUTLINE = (255, 64, 64)
+#: Behind the words under a picture.
+CAPTION = (16, 18, 22)
 
 
 def display_bands(recipe: dict) -> tuple:
@@ -140,7 +144,7 @@ def _outline(img: Image.Image, mask: np.ndarray) -> Image.Image:
 def _captioned(img: Image.Image, title: str, detail: str) -> bytes:
     """The label sits below the picture; on a small chip it used to cover a fifth of it."""
     font, small = ImageFont.load_default(size=16), ImageFont.load_default(size=11)
-    out = Image.new("RGB", (img.width, img.height + 42), (16, 18, 22))
+    out = Image.new("RGB", (img.width, img.height + 42), CAPTION)
     out.paste(img, (0, 0))
     d = ImageDraw.Draw(out)
     d.text((8, img.height + 4), title, fill=(255, 255, 255), font=font)
@@ -179,6 +183,25 @@ def _thinned(data: dict) -> dict:
     planes = {k: v for k, v in data.items() if not k.startswith("_")}
     step = -(-max(next(iter(planes.values())).shape) // SITE_PX)
     return {k: v[::step, ::step] for k, v in planes.items()}
+
+
+def side_by_side(rows: list[list[bytes]]) -> bytes:
+    """Several finished pictures as one, for channels that take a single file and phones that
+    fetch it over the air."""
+    pictures, gap = [[Image.open(io.BytesIO(png)) for png in row] for row in rows], 6
+    width = max(sum(p.width + gap for p in row) for row in pictures) - gap
+    heights = [max(p.height for p in row) + gap for row in pictures]
+    sheet, y = Image.new("RGB", (width, sum(heights) - gap), CAPTION), 0
+    for row, height in zip(pictures, heights):
+        x = 0
+        for p in row:
+            sheet.paste(p, (x, y))
+            x += p.width + gap
+        y += height
+    sheet.thumbnail((SHEET_PX, SHEET_PX * len(rows)))
+    buf = io.BytesIO()
+    sheet.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
 
 
 def render(before: dict | None, after: dict | None, change_mask: np.ndarray, stretch: dict,

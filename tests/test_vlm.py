@@ -11,7 +11,7 @@ def test_vlm_disabled_never_reads_artifacts(monkeypatch):
 
 def test_vlm_is_advisory_and_uses_all_three_chips(monkeypatch):
     values = {"explanations.vlm_enabled": True,
-              "explanations.vlm_endpoint": "https://vlm.invalid/chat",
+              "explanations.vlm_endpoint": "http://ollama:11434/v1/chat/completions",
               "explanations.vlm_model": "vision-test"}
     monkeypatch.setattr(vlm.config, "get", lambda key, default=None: values.get(key, default))
     monkeypatch.setattr(vlm.artifacts, "read", lambda con, aid: f"png-{aid}".encode())
@@ -38,3 +38,10 @@ def test_vlm_is_advisory_and_uses_all_three_chips(monkeypatch):
     assert sum(part["type"] == "image_url"
                for part in body["messages"][0]["content"]) == 3
     assert "Do not assign confidence" in body["messages"][0]["content"][0]["text"]
+    assert "headers" not in captured, "no key: the model is one's own"
+
+    # config.yaml is not checked when somebody saves it.
+    captured.clear()
+    values["explanations.vlm_endpoint"] = "http://vlm.example.org/chat"
+    assert vlm.describe(None, {"before": 1, "after": 2, "overlay": 3}, "x") is None
+    assert not captured

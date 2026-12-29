@@ -11,9 +11,12 @@ import type { Channel, Health, Setting, Settings as All, Values } from "../types
 const RULES = ["alerts.notify_min_severity", "alerts.notify_first_sighting",
   "alerts.notification_cooldown_hours", "alerts.notify_problems", "alerts.sign_of_life_days"];
 const ACCESS = ["ui.base_url", "ui.password", "ui.trust_local"];
-const SOURCES = ["cdse", "earthsearch", "planetary"];
+const SOURCES = ["earthsearch", "planetary"];
 const STORAGE = ["storage.max_artifact_gb", "storage.gc_enabled"];
-const CHANNELS = ["email", "slack", "matrix", "webhook", "desktop"];
+const CHANNELS = {
+  "Without an account": ["ntfy", "desktop", "webhook"],
+  "With an account you have": ["email", "slack", "matrix"],
+};
 
 /** Settings while they are being changed. Nothing counts until it is saved. */
 interface Form {
@@ -77,8 +80,7 @@ export default function Settings() {
     });
   };
   const shown = new Set([...RULES, ...ACCESS, ...STORAGE, ...SOURCES.map((s) => `adapters.${s}.enabled`),
-    ...Object.keys(keys).filter((k) => k.startsWith("notifications.")
-      || k.startsWith("adapters.gee."))]);
+    ...Object.keys(keys).filter((k) => k.startsWith("notifications."))]);
   const rest = Object.keys(keys).filter((k) => !shown.has(k));
 
   return (
@@ -91,9 +93,12 @@ export default function Settings() {
         {!channels.data?.items.some((c) => c.enabled) && channels.data && (
           <Notice tone="warn" icon="bell" title="Nobody is told when something changes">
             <p>Switch on at least one way below, save, and send a test message.</p></Notice>)}
-        <ul className="channels">{CHANNELS.map((id) => (
-          <ChannelCard key={id} id={id} form={form} onTested={channels.reload}
-                       state={channels.data?.items.find((c) => c.id === id)} />))}</ul>
+        {Object.entries(CHANNELS).map(([title, ids]) => (
+          <section key={title} aria-label={title}><h3>{title}</h3>
+            <ul className="channels">{ids.map((id) => (
+              <ChannelCard key={id} id={id} form={form} onTested={channels.reload}
+                           state={channels.data?.items.find((c) => c.id === id)} />))}</ul>
+          </section>))}
         <h3>When to send</h3>
         <Rows keys={RULES} form={form} />
       </Part>
@@ -103,8 +108,8 @@ export default function Settings() {
         <SignOut />
       </Part>
 
-      <Part title="Image sources" text="Where satellite images come from.">
-        <Sources form={form} health={health.data} />
+      <Part title="Image sources" text="Where satellite images come from. Both archives are open to anybody, without an account.">
+        <Sources form={form} />
       </Part>
 
       <Part title="Storage and background work">
@@ -196,12 +201,16 @@ function ChannelCard({ id, form, state, onTested }: {
   const { busy, error, run } = useAction();
   const [sent, setSent] = useState(false);
   const on = !!form.value(key), unsaved = form.changed(prefix);
+  const change = (to: boolean) => {
+    form.set(key, to);
+    if (to && id === "ntfy" && !form.value(TOPIC)) form.set(TOPIC, unguessable());
+  };
   const rest = Object.keys(form.keys).filter((k) => k.startsWith(prefix) && k !== key);
   const last = state?.last;
   return (
     <li className={on ? "on" : ""}>
       <div className="row between wrap">
-        <Switch checked={on} disabled={form.keys[key].readOnly} onChange={(v) => form.set(key, v)}
+        <Switch checked={on} disabled={form.keys[key].readOnly} onChange={change}
                 label={<><strong>{CHANNEL[id]}</strong>
                   <span className="dim block">{form.keys[key].help}</span></>} />
         {state?.enabled && last && <Tag tone={last.error ? "bad" : "good"}
@@ -212,6 +221,8 @@ function ChannelCard({ id, form, state, onTested }: {
       {on && (
         <div className="inside">
           <Rows keys={rest} form={form} />
+          {id === "ntfy" && <Phones topic={String(form.value(TOPIC) ?? "").trim()}
+                                    server={String(form.value(`${prefix}server`) ?? "").trim()} />}
           {state?.enabled && last?.error && !sent
             && <ErrorBox error={`${capital(last.error)}.`} />}
           <div className="row wrap">
@@ -233,6 +244,37 @@ function ChannelCard({ id, form, state, onTested }: {
   );
 }
 
+const TOPIC = "notifications.ntfy.topic";
+
+/** Whoever knows a topic can read along, so chance picks it. No letters that look alike:
+ *  somebody has to type it into a phone. */
+const unguessable = () => "snitch-" + [...crypto.getRandomValues(new Uint8Array(16))]
+  .map((n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join("");
+
+/** What to do on each phone. It goes by what the form says, saved or not. */
+function Phones({ topic, server }: { topic: string; server: string }) {
+  const [, scheme, host] = server.match(/^(https?):\/\/([^/]+)\/*$/) ?? [];
+  if (!topic || !host) return null;
+  const outside = { target: "_blank", rel: "noopener noreferrer" };
+  return (
+    <>
+      <ol className="steps">
+        <li>On each phone, install the app ntfy for{" "}
+          <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" {...outside}>Android</a>
+          {" "}or <a href="https://apps.apple.com/us/app/ntfy/id1625396347" {...outside}>iPhone</a>.</li>
+        <li>In the app, press + and enter the topic above.{host !== "ntfy.sh" && <> Choose to use
+          another server, <code>{scheme}://{host}</code>.</>} If you are reading this on an Android
+          phone, <a href={`ntfy://${host}/${topic}?display=Snitch${
+            scheme === "http" ? "&secure=false" : ""}`}>this link</a> does it for you.</li>
+        <li>Save here and send a test message.</li>
+      </ol>
+      <p className="dim small">No phone at hand? <a href={`${scheme}://${host}/${topic}`} {...outside}>
+        Open the topic in a browser</a> and allow notifications there. If nobody else should have your
+        alerts, <a href="https://docs.ntfy.sh/install/" {...outside}>run a server of your own</a>.</p>
+    </>
+  );
+}
+
 function SignOut() {
   const session = useApi(api.session, []);
   const { busy, error, run } = useAction();
@@ -244,25 +286,16 @@ function SignOut() {
   );
 }
 
-function Sources({ form, health }: { form: Form; health?: Health }) {
+function Sources({ form }: { form: Form }) {
   const [asked, setAsked] = useState<Health["adapters"]>();
   const { busy, error, run } = useAction();
-  const gee = Object.keys(form.keys).filter((k) => k.startsWith("adapters.gee."));
-  const secrets = Object.values(health?.credentials.cdse ?? {});
   return (
     <>
       {SOURCES.map((id) => {
         const found = asked?.find((a) => a.adapter === id);
         return (
           <div key={id} className="row between wrap source">
-            <div className="grow"><Row name={`adapters.${id}.enabled`} form={form} />
-              {id === "cdse" && secrets.length > 0 && !secrets.every(Boolean) && (
-                <p className="small under-switch">Not set up: it needs the environment variables{" "}
-                  <Commands text={Object.keys(health!.credentials.cdse).map((k) => `\`${k}\``)
-                    .join(" and ")} />.{" "}
-                  <a href="https://documentation.dataspace.copernicus.eu/APIs/S3.html"
-                     target="_blank" rel="noopener noreferrer">How to get these keys</a></p>)}
-            </div>
+            <div className="grow"><Row name={`adapters.${id}.enabled`} form={form} /></div>
             {found && <Tag tone={found.ok ? "good" : "bad"} icon={found.ok ? "check" : "warning"}
                            title={found.error}>{found.ok ? "Answers" : "No answer"}</Tag>}
           </div>);
@@ -271,14 +304,6 @@ function Sources({ form, health }: { form: Form; health?: Health }) {
         onClick={() => run("ask", async () => setAsked((await api.health(true)).adapters))}>
         {busy && <Spinner />}See whether they answer</button></div>
       {error && <ErrorBox error={error} />}
-      <Fold title="Google Earth Engine" open={!!form.value("adapters.gee.enabled")}>
-        {health?.gee.configured && (
-          <Facts items={[
-            ["Used this month", `${health.gee.monthly_used.toFixed(1)} of ${health.gee.monthly_budget} EECU-hours`],
-            ["Used today", `${health.gee.daily_used.toFixed(1)} of ${health.gee.daily_cap} EECU-hours`],
-          ]} />)}
-        <Rows keys={gee} form={form} />
-      </Fold>
     </>
   );
 }

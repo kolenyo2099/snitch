@@ -52,8 +52,9 @@ def put_file(con, src: str, media_type: str, meta: dict | None = None) -> int:
 
 def put_cog(con, planes: np.ndarray | list[np.ndarray], crs: str, transform,
             meta: dict | None = None, nodata=np.nan) -> int:
-    """Write a float32 GeoTIFF of one plane or a list of them, and store it. They are written
-    one at a time, because all of a large site at once would be several gigabytes.
+    """Write a GeoTIFF of one plane or a list of them, and store it: yes or no as bytes, whole
+    numbers as they are, and everything else as float32. They are written one at a time, because
+    all of a large site at once would be several gigabytes.
 
     What it is goes into the file as well (tag ``snitch``). A raster copied out of the store
     then still says what it shows, and two baselines that happen to hold the same numbers are
@@ -62,12 +63,14 @@ def put_cog(con, planes: np.ndarray | list[np.ndarray], crs: str, transform,
     from rasterio.io import MemoryFile
 
     planes = [planes] if isinstance(planes, np.ndarray) else planes
-    dtype = "uint8" if planes[0].dtype == bool else "float32"
+    dtype = {"bool": "uint8", "int16": "int16"}.get(planes[0].dtype.name, "float32")
     profile = dict(driver="GTiff", height=planes[0].shape[0], width=planes[0].shape[1],
                    count=len(planes), dtype=dtype, crs=crs, transform=transform, tiled=True,
                    blockxsize=256, blockysize=256, compress="deflate", interleave="band")
-    if dtype == "float32":
+    if dtype != "uint8":
         profile["nodata"] = nodata
+    if dtype == "int16":
+        profile["predictor"] = 2
     with MemoryFile() as mem:
         with mem.open(**profile) as dst:
             for n, plane in enumerate(planes, 1):

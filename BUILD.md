@@ -186,9 +186,24 @@ What the archives do, and Snitch has to undo:
    orbit is chosen when the site is set up; when the satellites stop using it, that is reported.
    Battle damage (R9) uses every orbit it knows from before the fighting, each compared with
    itself.
-3. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
+3. **Every radar image is put in its place before anything is learned from it or compared with it**
+   (`snitch/registration.py`). The archive works out each image from a strip of some 170 km, with an
+   error of up to 40 m that depends on where in the strip a place lies. While the strips are cut alike,
+   nobody notices. When they are cut elsewhere everything jumps by up to 50 m and stays there for
+   months: at every wall and every river bank a change that lasts. So each image is compared with the
+   average of those before it and moved to where they lie, by a shift that may differ within the site.
+   What is new on the ground has no vote in that, nor has chance: an image stays where it is unless
+   moving it fits clearly better than moving it the other way would. This takes some ground to go by, so
+   around a site of less than 2 km more is read. An image more than 80 m off cannot be put right; where
+   that is noticed, its alerts carry a caveat. Nobody knows which of the images lies right, so an
+   outline can lie some tens of metres beside the place.
+   [experiments/](experiments/README.md#5-do-the-radar-images-lie-on-top-of-each-other) has the
+   measurements.
+4. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
    Flooding (R4), battle damage (R9) and forest (R2) average for themselves.
-4. Steep ground is left out (§8.1).
+5. An echo below −40 dB is no data. The radar cannot measure that little, and one damaged file is
+   enough to mark a whole city.
+6. Steep ground is left out (§8.1).
 
 ### 4.4 When the satellites change
 
@@ -239,10 +254,10 @@ Which result counts, when an image was scored more than once, is decided in one 
 |---|---|---|
 | 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90). Images are published days late | No image lately, or source not reachable |
 | 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered | Turned away with a reason |
-| 3 | **Load** the needed bands on the site's grid | Tried again, also at the next checks (§4.1) |
+| 3 | **Load** the needed bands on the site's grid. A radar image is put in its place at once (§4.3) | Tried again, also at the next checks (§4.1) |
 | 4 | **Mask** what could not be seen (§8.1). A picture of the whole site is kept either way | |
 | 5 | **Gate**: is enough of the site visible? | "Could not see". A normal result, on record |
-| 6 | **Align** with the baseline, if moving the image really improves the match | A shift, noted |
+| 6 | **Align** a photograph with the baseline, if moving it really improves the match | A shift, noted |
 | 7 | **Score** every pixel | |
 | 8 | **Judge** the scores against the open events (§10) | Nothing, or news about an event |
 | 9 | **Illustrate** it: before, after, outline (§13.3), explanation (§12) | |
@@ -683,9 +698,15 @@ What only one image shows so far, and is small, is listed apart as "early".
 **When it happened** is not the day of the first alert. It lies between the last image that clearly did
 not show the change (less than a fifth of its ground above the threshold) and the first one since then
 that did (more than half of it). For that, the page goes back through every result there is, so looking
-back over past images can date ruins that are years older than the site in Snitch. Radar may see a
-wall from one side and not from the other. So for battle damage only images from the orbit that found
-the change can say that it was not there yet (`status.dated`).
+back over past images can date ruins that are years older than the site in Snitch.
+
+Battle damage needs another way (`snitch/dating.py`), because it is often found in the average of several
+images, weeks later. The change is what all images since the first alert have in common. Each image
+from before is asked how much of that it shows already, and only those from one orbit are asked, because
+radar may see a wall from one side and not from the other. They are split where they divide best into
+images without the change and images with it. It "most likely" happened between the last one that
+clearly lacks it and the first that clearly has it, and the more the images scatter, the more it takes
+to be clear.
 
 Every screen says within half a minute when the server does not answer. A page that was left open
 must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
@@ -902,7 +923,7 @@ therefore measured up to the last time the process that asks was itself awake, n
 
 ## 18. Tests
 
-`python -m pytest tests -q`. They need no network, and run in about two minutes.
+`python -m pytest tests -q`. They need no network, and run in some minutes.
 
 - **Methods**: synthetic scenes with known change, and the same scenes without it. The false-alarm
   rate of R7 is checked by simulation. R9 is compared with the formulas of the published program.

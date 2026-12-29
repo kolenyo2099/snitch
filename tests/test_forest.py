@@ -427,4 +427,5 @@ def test_a_site_watched_with_the_old_version_moves_to_the_new_one(woods, monkeyp
     radar.mapped.clear()
     m = _next(con, radar, m, monkeypatch)
     assert m["baseline_artifact_id"] != learned and radar.mapped
-    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["detector_version"] == "2.0"
+    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["detector_version"] \
+        == DET.spec.version

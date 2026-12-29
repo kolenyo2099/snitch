@@ -1,5 +1,5 @@
 id: flood_radar
-version: "2.0"
+version: "2.1"
 display_name: "Flooding"
 plain_question: "Is this area flooded?"
 how: >-
@@ -31,6 +31,8 @@ upgrade:
   - to: "2.0"
     note: "The published 1.25 divides decibels, and was applied to linear power by mistake: frozen or freshly ploughed fields were reported as floods. It is now read as published, after averaging over 50 m."
     reset: [threshold, exit_ratio]
+  - to: "2.1"
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared, so that river banks and the edges of fields no longer look like water because of that."
 default_provenance:
   threshold: literature
   threshold_mode: literature

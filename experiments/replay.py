@@ -2,10 +2,13 @@
 moved. What it would have said, night by night.
 
     python experiments/replay.py NAME FROM DAYS [--tag TAG] [--every 2] [--code PATH]
+                                 [--recipe ID] [--orbit N]
 
 NAME is a place in data/ (fetch.py). Monitoring starts on FROM and goes on for DAYS. ``--code`` runs
-another copy of Snitch, to compare versions. Results are added to results/replays.json under
-"TAG NAME"; ``--table TAG...`` prints them. Needs time-machine besides the requirements:
+another copy of Snitch, to compare versions, and ``--recipe`` another radar method than battle
+damage. The others watch from one orbit: ``--orbit``, or the one with most images. Results are added
+to results/replays.json under "TAG NAME"; ``--table TAG...`` prints them. Needs time-machine besides
+the requirements:
 
     pip install time-machine"""
 from __future__ import annotations
@@ -32,6 +35,8 @@ ap.add_argument("days", nargs="?", type=int)
 ap.add_argument("--tag", default="now")
 ap.add_argument("--every", type=int, default=2, help="days between two checks")
 ap.add_argument("--code", help="another copy of Snitch")
+ap.add_argument("--recipe", default="battle_damage_radar")
+ap.add_argument("--orbit", type=int)
 ap.add_argument("--settings", default="{}", help="settings of the method, as JSON")
 ap.add_argument("--keep", action="store_true", help="keep the installation it ran in")
 ap.add_argument("--table", nargs="+", metavar="TAG")
@@ -41,14 +46,14 @@ def table(tags) -> None:
     known = json.loads((places.RESULTS / "replays.json").read_text())
     months = [""]
     for tag in tags:
-        print(f"\n**{tag}**\n\n| Town | Built up, km² | Images | Events | Confirmed | a year per "
+        print(f"\n**{tag}**\n\n| Place | Judged, km² | Images | Events | Confirmed | a year per "
               "10 km² | Dates with a message | Ground ever confirmed | Marked at the end |\n"
               "|---|---|---|---|---|---|---|---|---|")
         for key, r in known.items():
             if key.split(" ", 1)[0] != tag:
                 continue
             months = list(r["marked_by_month"].values())
-            print(f"| {key.split(' ', 1)[1]} | {r['built_up_km2']} | {r['scored']} | {r['events']} "
+            print(f"| {key.split(' ', 1)[1]} | {r['judged_km2']} | {r['scored']} | {r['events']} "
                   f"| {r['confirmed']} | {r['confirmed_a_year_per_10_km2']} | "
                   f"{r['dates_with_a_message']} | {r['ever_confirmed_percent']} % | "
                   f"{months[-1]} % |")
@@ -63,7 +68,8 @@ if args.days is None:
 if args.code:
     sys.path.insert(0, args.code)
 
-home = places.DATA / "replays" / f"{args.tag}-{args.name}"
+home = places.DATA / "replays" / "-".join(filter(None, (
+    args.tag, args.name, args.orbit and str(args.orbit))))
 shutil.rmtree(home, ignore_errors=True)
 home.mkdir(parents=True)
 os.environ.update(SNITCH_DATA_DIR=str(home), SNITCH_ENV_FILES="")
@@ -75,13 +81,13 @@ import time_machine  # noqa: E402
 from pyproj import Transformer  # noqa: E402
 
 from snitch import adapters, artifacts, db, geo, landcover, photographs, worker  # noqa: E402
-from snitch.detectors import DETECTORS  # noqa: E402
+from snitch.detectors import REGISTRY as DETECTORS  # noqa: E402
 from snitch.recipes import REGISTRY as RECIPES  # noqa: E402
 
 place = places.Place.load(args.name)
 HEIGHT, WIDTH = place.stored["VV"].shape[1:]
-#: What the file has around the site: enough for a method that looks a little beyond it.
-MARGIN = 4
+#: What the file has around the site: enough for battle damage, which reads 100 m beyond it.
+MARGIN = 10
 to_degrees = Transformer.from_crs(place.crs, 4326, always_xy=True).transform
 corner = place.transform * (MARGIN, MARGIN)
 wide, high = WIDTH - 2 * MARGIN, HEIGHT - 2 * MARGIN
@@ -118,7 +124,7 @@ class Archive:
     def load(self, scene, area, bands, resolution, target_crs, buffer_px):
         transform, h, w = adapters.analysis_grid(area, target_crs, resolution, buffer_px)
         column, row = (round(v) for v in ~place.transform * (transform.c, transform.f))
-        # What a method reads beyond the stored square is no data, as at the edge of a pass.
+        # What is asked for beyond the stored square is no data, as at the edge of a pass.
         i, out = place.ids.index(scene.item["id"]), {}
         top, left = max(row, 0), max(column, 0)
         bottom, right = min(row + h, HEIGHT), min(column + w, WIDTH)
@@ -138,8 +144,13 @@ once, ask = {}, landcover.built_up
 landcover.built_up = lambda *a: once.get(str(a)) or once.setdefault(str(a), ask(*a))
 
 worker._load_handlers()
-recipe = RECIPES["battle_damage_radar"]
+recipe = RECIPES[args.recipe]
 fighting = f"{place.change:%Y-%m-%d}"
+orbit = None if DETECTORS[recipe["detector"]].spec.every_orbit else (
+    args.orbit or int(np.bincount(place.orbit).argmax()))
+settings = {**recipe["defaults"], **json.loads(args.settings)}
+if "war_start" in settings:
+    settings["war_start"] = settings["war_start"] or fighting
 day = places.moment(args.start)
 last, began = day + timedelta(days=args.days), time.time()
 con = db.connect()
@@ -148,11 +159,11 @@ with time_machine.travel(day, tick=True):
     now = db.now()
     project = con.execute(
         "INSERT INTO project(uuid,name,aoi_geojson,aoi_area_km2,analysis_crs,recipe_id,"
-        "recipe_version,params_json,adapter_preference,schedule_cron,status,created_at,updated_at)"
-        " VALUES (?,?,?,?,?,?,?,?,'[\"planetary\"]','23 3 * * *','active',?,?)",
+        "recipe_version,params_json,s1_relative_orbit,s1_pass_direction,adapter_preference,"
+        "schedule_cron,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,"
+        "'[\"planetary\"]','23 3 * * *','active',?,?)",
         (db.new_uuid(), args.name, json.dumps(site), geo.area_km2(site), geo.utm_crs(site),
-         recipe["id"], recipe["version"], json.dumps({
-             **recipe["defaults"], "war_start": fighting, **json.loads(args.settings)}),
+         recipe["id"], recipe["version"], json.dumps(settings), orbit, orbit and "ASCENDING",
          now, now)).lastrowid
     db.ensure_methodologies(con, project)
 while day <= last:
@@ -169,10 +180,11 @@ if not method["baseline_artifact_id"]:
 learned = con.execute("SELECT meta_json FROM artifact WHERE id=?",
                       (method["baseline_artifact_id"],)).fetchone()
 with rasterio.open(artifacts.local_path(con, method["baseline_artifact_id"])) as f:
-    built = f.read(json.loads(learned["meta_json"])["bands"].index("BUILT:coef0") + 1) > 0.5
-    grid = f.transform
-built &= geo.rasterise(site, place.crs, grid, built.shape)
-hectares = built.sum() / 100
+    bands, grid = json.loads(learned["meta_json"])["bands"], f.transform
+    judged = geo.rasterise(site, place.crs, grid, f.shape)
+    if "BUILT:coef0" in bands:
+        judged &= f.read(bands.index("BUILT:coef0") + 1) > 0.5
+hectares = judged.sum() / 100
 
 runs = [r for r in con.execute("SELECT * FROM run ORDER BY sensed_at") if r["status"] == "ok"]
 alerts = con.execute("SELECT * FROM alert ORDER BY sensed_at, id").fetchall()
@@ -180,9 +192,9 @@ confirmed = [a for a in alerts if a["confidence"] == "confirmed"]
 # Small changes wait for a second image before anybody is told.
 told = {a["sensed_at"] for a in alerts if a["confidence"] == "confirmed"
         or a["severity"] in ("medium", "high", "critical")}
-ever, months = np.zeros(built.shape, bool), {}
+ever, months = np.zeros(judged.shape, bool), {}
 for a in confirmed:
-    ever |= geo.rasterise(json.loads(a["geometry_geojson"]), place.crs, grid, built.shape)
+    ever |= geo.rasterise(json.loads(a["geometry_geojson"]), place.crs, grid, judged.shape)
 for r in runs:
     area = json.loads(r["summary_json"])["changed_area_m2"] / 1e4
     months.setdefault(r["sensed_at"][:7], []).append(100 * area / hectares)
@@ -190,16 +202,18 @@ events = len({a["incident_id"] for a in alerts})
 sure = len({a["incident_id"] for a in confirmed})
 result = {
     "version": DETECTORS[recipe["detector"]].spec.version,
+    "method": recipe["id"], **({"orbit": orbit} if orbit else {}),
     "watched": f"{args.start} for {args.days} days", "change": fighting,
-    "built_up_km2": round(hectares / 100, 1), "scored": len(runs), "events": events,
+    "judged_km2": round(hectares / 100, 1), "scored": len(runs), "events": events,
     "confirmed": sure,
     "confirmed_a_year_per_10_km2": round(sure / (args.days / 365) / (hectares / 1000), 1),
     "dates_with_a_message": f"{len(told)} of {len(runs)}",
-    "ever_confirmed_percent": round(100 * float((ever & built).sum() / built.sum()), 1),
+    "ever_confirmed_percent": round(100 * float((ever & judged).sum() / judged.sum()), 1),
     "marked_by_month": {k: round(float(np.median(v)), 1) for k, v in months.items()},
     "failed_jobs": con.execute("SELECT COUNT(*) FROM job WHERE status='failed'").fetchone()[0]}
-places.write_result("replays.json", f"{args.tag} {args.name}", result)
-print(f"{args.tag} {args.name} in {time.time() - began:.0f} s:",
+key = f"{args.tag} {args.name}" + (f" {orbit}" if orbit else "")
+places.write_result("replays.json", key, result)
+print(f"{key} in {time.time() - began:.0f} s:",
       json.dumps(result, ensure_ascii=False))
 con.close()
 if not args.keep:

@@ -14,20 +14,25 @@ MIT, https://github.com/oballinger/PWTT):
 4. After a median over 3 by 3 pixels it is averaged with its surroundings of 50, 100 and 150 m,
    all of it over built-up ground only.
 
-Three things are different, so the numbers are close to the author's without being the same.
-
 The program averages the images of two months and takes the largest value of all orbits, to draw
-a map of all damage so far. A monitor has to tell soon what is new, and a house that fell
-yesterday hardly moves the mean of two months. So every image is tested alone here, and
-Snitch's rule of two images in a row takes the place of the average. BUILD.md has the numbers.
+a map of all damage so far. A monitor has to tell soon what is new, and must not find something
+every week where nothing happens. So there are two tests here, and the larger result counts.
 
-These images are corrected for the terrain. That multiplies all images of an orbit by the same
-map, which cancels out when logarithms are compared.
+*One image.* The steps above for the newest image alone. A street that burnt down yesterday stands
+out at once.
 
-The map of built-up ground is another one; see ``landcover``.
+*What lasts.* Shelling moves the echo of a house hardly further than the weather does, but it stays
+there. So the last 3, 5 and 8 images of every orbit are averaged as well (:func:`lasting`), and
+then the orbits with each other: noise averages out, damage does not. This is where most of a
+shelled town is found; the first test alone marked about 1% of Bakhmut, Popasna and Rubizhne.
+
+BUILD.md has the numbers. Two more things differ. These images are corrected for the terrain. That
+multiplies all images of an orbit by the same map, which cancels out when logarithms are compared.
+And the map of built-up ground is another one; see ``landcover``.
 """
 from __future__ import annotations
 import calendar
+import itertools
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Iterable
@@ -42,6 +47,26 @@ CIRCLES_M = (50, 100, 150)
 #: How many pixels away the filter and the median look for their neighbours.
 REACH_PX = 2
 DB = 10 / np.log(10)
+
+# What the test of several images goes by. All of it was tried on five destroyed towns and nine
+# where nothing had happened (BUILD.md, R9).
+#: How many images of an orbit are averaged. No single one can mark ground this way.
+WINDOWS = (3, 5, 8)
+#: Images from longer ago than this say nothing about today.
+RECENT = timedelta(days=100)
+#: The part of the usual variation that lasts for weeks, like leaves on the trees or a wet
+#: month. No number of images averages it out.
+LASTS = 0.18
+#: One image counts for so much at most, in usual spreads: not a flood, nor a damaged file.
+MOST = 3.0
+#: What a town as a whole has in common is taken for weather, but only so much of it, in usual
+#: spreads. It is too little to mark a house that still stands, and a small site that was razed
+#: as a whole still shows.
+WEATHER = 1.0
+#: The surroundings a pixel is averaged with here, in metres.
+AROUND_M = 150
+#: This brings it to the scale of the other test, so that one threshold serves both.
+SCALE = 1.75
 
 
 def minus_months(when: datetime, months: float) -> datetime:
@@ -98,6 +123,11 @@ class Before:
             self.mean[b] += step / np.maximum(self.n, 1)
             self.squares[b] += step * np.where(seen, image[b] - self.mean[b], 0)
 
+    def usual(self) -> np.ndarray:
+        """What the town looks like from here, in decibels. The next image is laid on that."""
+        both = (self.mean["VV"] + self.mean["VH"]) / 2 * DB
+        return np.where(self.n > 0, both, np.nan).astype("float32")
+
     def variance(self, band: str) -> np.ndarray:
         """Divided by n and not by n-1, as the published program does."""
         return self.squares[band] / np.maximum(self.n, 1)
@@ -115,35 +145,132 @@ def compare(before: Before, image: dict[str, np.ndarray]) -> np.ndarray:
     return out.astype("float32")
 
 
+def _around(plane: np.ndarray, counts: np.ndarray, radius: float, metres: float) -> np.ndarray:
+    """The mean over a circle around every pixel, of the ground that counts."""
+    from scipy.signal import oaconvolve
+    reach = int(radius // metres)
+    y, x = np.mgrid[-reach:reach + 1, -reach:reach + 1]
+    circle = (x * x + y * y <= (radius / metres) ** 2).astype("float64")
+    inside = np.rint(oaconvolve(counts.astype("float64"), circle, mode="same"))
+    return oaconvolve(np.where(counts, plane, 0).astype("float64"), circle,
+                      mode="same") / np.maximum(inside, 1)
+
+
 def with_surroundings(t: np.ndarray, counts: np.ndarray, metres: float) -> np.ndarray:
     """Step 4. ``counts`` is the ground that takes part, ``metres`` the size of a pixel. NaN
     everywhere else."""
     from scipy.ndimage import median_filter
-    from scipy.signal import oaconvolve
     seen = np.isfinite(t)
     counts = seen & counts
     middle = median_filter(np.where(seen, t, 0).astype("float32"), 3, mode="nearest")
-    value, weight = np.where(counts, middle, 0).astype("float64"), counts.astype("float64")
-    total = value.copy()
+    total = np.where(counts, middle, 0).astype("float64")
     for radius in CIRCLES_M:
-        reach = int(radius // metres)
-        y, x = np.mgrid[-reach:reach + 1, -reach:reach + 1]
-        circle = (x * x + y * y <= (radius / metres) ** 2).astype("float64")
-        inside = np.rint(oaconvolve(weight, circle, mode="same"))
-        total += oaconvolve(value, circle, mode="same") / np.maximum(inside, 1)
+        total += _around(middle, counts, radius, metres)
     return np.where(counts, total / (1 + len(CIRCLES_M)), np.nan).astype("float32")
+
+
+def moved(before: Before, image: dict[str, np.ndarray], counts: np.ndarray,
+          town: dict[str, float] | None = None) -> dict:
+    """How far an image lies from those before the fighting, up or down, at every pixel and
+    measured by how much it varied then: without the weather, as far as the town has it in
+    common, and with a limit to what one image can say. For a part of a town, ``town`` is what
+    :func:`weather` said about the whole."""
+    out = _spreads(before, image, counts)
+    town = _town(out) if town is None else town
+    return {b: np.clip(out[b] - town[b], -MOST, MOST) for b in BANDS}
+
+
+def weather(before: Before, image: dict[str, np.ndarray], counts: np.ndarray) -> dict:
+    """What a town as a whole has in common, up to a limit, in usual spreads."""
+    return _town(_spreads(before, image, counts))
+
+
+def _spreads(before: Before, image: dict[str, np.ndarray], counts: np.ndarray) -> dict:
+    out = {}
+    for b in BANDS:
+        with np.errstate(invalid="ignore", divide="ignore"):
+            d = (image[b] - before.mean[b]) / np.sqrt(before.variance(b))
+        out[b] = np.where(np.isfinite(d) & counts & (before.n >= 2), d, np.nan).astype("float32")
+    return out
+
+
+def _town(spreads: dict) -> dict:
+    known = {b: d[np.isfinite(d)] for b, d in spreads.items()}
+    return {b: float(np.clip(np.median(d), -WEATHER, WEATHER)) if d.size else 0.0
+            for b, d in known.items()}
+
+
+def _distance(summed: dict, seen: np.ndarray, before: Before) -> np.ndarray:
+    """How far the mean of several images lies from before, by the spread that such a mean has
+    where nothing happens. NaN where too few of them showed the ground."""
+    images, learned = np.maximum(seen, 1), np.maximum(before.n, 1)
+    farther = np.maximum(*(np.abs(summed[b]) for b in BANDS)) / images
+    return np.where(seen >= WINDOWS[0],
+                    farther / np.sqrt(1 / images + 1 / learned + LASTS), np.nan)
+
+
+def lasting(orbits: Iterable[tuple[Before, Iterable[dict]]], counts: np.ndarray,
+            metres: float) -> np.ndarray | None:
+    """The second test. ``orbits`` are what each of them showed before the fighting, with its
+    latest images, newest first. None if no orbit has enough of them.
+
+    For every number of images in :data:`WINDOWS`: the distance of their mean from before, the
+    larger one of the two polarisations; the mean of all orbits; and the mean of the ground
+    around. The largest of these counts, so what is plain shows soon, in three images, and what
+    is faint later, in eight."""
+    total = {k: np.zeros(counts.shape, "float32") for k in WINDOWS}
+    sides = {k: np.zeros(counts.shape, "uint8") for k in WINDOWS}
+    for before, images in orbits:
+        summed = {b: np.zeros(counts.shape, "float32") for b in BANDS}
+        seen, after = np.zeros(counts.shape, "uint8"), {}
+        for n, image in enumerate(itertools.islice(images, WINDOWS[-1]), 1):
+            step = moved(before, image, counts)
+            here = np.isfinite(step["VV"]) & np.isfinite(step["VH"])
+            for b in BANDS:
+                summed[b] += np.where(here, step[b], 0)
+            seen += here
+            if n in WINDOWS:
+                after[n] = _distance(summed, seen, before)
+        for k in WINDOWS:               # or of as many images as there are
+            t = after[k] if k in after else _distance(summed, seen, before)
+            total[k] += np.nan_to_num(t)
+            sides[k] += np.isfinite(t)
+    best = np.full(counts.shape, np.nan, "float32")
+    for k in WINDOWS:
+        use = counts & (sides[k] > 0)
+        mean = _around(total[k] / np.maximum(sides[k], 1), use, AROUND_M, metres)
+        best = np.fmax(best, np.where(use, SCALE * mean, np.nan))
+    return best.astype("float32") if np.isfinite(best).any() else None
 
 
 def shift_db(before: Before, image: dict[str, np.ndarray], counts: np.ndarray) -> dict:
     """How much stronger or weaker the echo of the town as a whole is than before.
 
-    It is only reported, never taken out. A downpour does it, or frost; but so does the
-    destruction of most of a town, and taking that out hid it: where a fire had razed three
-    quarters of a neighbourhood, the marked share of that fell from 91 % to 29 %, and what still
-    stood was marked instead."""
+    For the test of one image it is only reported, never taken out. A downpour does it, or
+    frost; but so does the destruction of most of a town, and taking that out hid it: where a
+    fire had razed three quarters of a neighbourhood, the marked share of that fell from 91 % to
+    29 %, and what still stood was marked instead."""
     use = counts & (before.n > 0) & np.isfinite(image["VV"]) & np.isfinite(image["VH"])
     return {b: float(np.median((image[b] - before.mean[b])[use])) * DB if use.any() else 0.0
             for b in BANDS}
+
+
+# --- echoes, as they are stored ------------------------------------------------------------
+
+#: Tenths of a decibel are far below what one image differs from the next. Kept as whole
+#: numbers, they take a third of the room.
+STEPS_PER_DB, NOTHING = 10, -32768
+
+
+def echo(image: dict[str, np.ndarray], counts: np.ndarray) -> list[np.ndarray]:
+    """An image without its speckle, for the test of several images to come back to."""
+    return [np.where(counts & np.isfinite(image[b]), np.rint(
+        np.nan_to_num(image[b]) * DB * STEPS_PER_DB), NOTHING).astype("int16") for b in BANDS]
+
+
+def from_echo(planes: Iterable[np.ndarray]) -> dict[str, np.ndarray]:
+    return {b: np.where(p == NOTHING, np.nan, p / (DB * STEPS_PER_DB)).astype("float32")
+            for b, p in zip(BANDS, planes)}
 
 
 # --- the time before, as it is stored ------------------------------------------------------

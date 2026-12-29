@@ -41,6 +41,31 @@ def _scene(red, swir, date="2025-06-01T10:00:00Z"):
                          "swir16": {"href": str(swir)}}})
 
 
+def test_echoes_weaker_than_radar_can_measure_are_no_data(tmp_path):
+    """One file in three thousand was damaged like this. Read as it is, a whole city is gone."""
+    transform = Affine(10, 0, 499800, 0, -10, 400)
+    files = {}
+    for band, power in (("vv", 10 ** -5.1), ("vh", 0.05)):
+        files[band] = {"href": str(tmp_path / f"{band}.tif")}
+        plane = np.full((1, 60, 60), power, "float32")
+        plane[0, :, 25:] = 0.002                # the quietest water
+        with rasterio.open(files[band]["href"], "w", driver="GTiff", width=60, height=60, count=1,
+                           dtype="float32", crs="EPSG:32631", transform=transform,
+                           nodata=-32768) as f:
+            f.write(plane)
+    scene = SceneRef(
+        scene_id="S1", platform="S1A", datetime="2024-12-17T15:41:10Z", adapter="planetary",
+        collection=adapters.COLLECTIONS["S1"], relative_orbit=87, pass_direction=None,
+        source_uri="fixture", item={"id": "S1", "properties": {}, "assets": files})
+    got = StacAdapter("planetary").load(scene, AOI, ["VV", "VH"], resolution=10,
+                                        target_crs="EPSG:32631")
+    vv, vh = got["VV"].values[0], got["VH"].values[0]
+    town = vh > 0.04
+    assert 0.2 < town.mean() < 0.8
+    assert np.isnan(vv[town]).all() and np.isfinite(vh).all()
+    assert np.isfinite(vv[vh < 0.0021]).all()
+
+
 def test_load_returns_time_y_x_dataset_on_one_analysis_grid(tmp_path):
     red, swir = tmp_path / "red.tif", tmp_path / "swir.tif"
     _tif(red, 2000, 10, 60)

@@ -178,9 +178,10 @@ export interface AlertDetail {
     alerts: EventAlert[];
     sightings: Sighting[];
     /** The last clear look at this ground without the change, and the first one with it. The
-     *  latter has a run of its own only if it is older than the first alert. */
+     *  latter has a run of its own only if it is older than the first alert. `likely`: single
+     *  images show it only faintly, so all of them were weighed against each other. */
     happened: { after: { t: string; run: string } | null;
-                by: { t: string; run: string | null } };
+                by: { t: string; run: string | null }; likely: boolean };
   }) | null;
   replaced_by: { run: string; alert: string | null } | null;
 }

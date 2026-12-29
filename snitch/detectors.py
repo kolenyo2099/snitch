@@ -1,5 +1,6 @@
 """Detector contract and local detector implementations. Pure array code, no I/O."""
 from __future__ import annotations
+import itertools
 import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -32,6 +33,9 @@ class DetectorSpec:
     surroundings_px: int = 0
     #: Compares every radar orbit with itself, so the site need not settle for one.
     every_orbit: bool = False
+    #: Judges an image together with those of so many days before it. The first check of a site
+    #: goes back further by that much, or the first results would know less than later ones.
+    together_with_days: int = 0
     #: What makes a change certain for this method, in words that go on from "once". Beside so
     #: many images in a row, or, for a recipe that does not count images, instead of them.
     proof: str | None = None
@@ -297,7 +301,7 @@ class RaddProbabilistic:
     a clearing back after two to four months, while its trees are as gone as before."""
 
     spec = DetectorSpec(
-        id="radd_probabilistic", version="2.0",
+        id="radd_probabilistic", version="2.1",
         display_name="Probability that forest is gone (S1)", sensor="S1",
         required_bands=["VV", "VH"], needs_baseline=True,
         min_baseline_observations=12, score_units="probability",
@@ -516,7 +520,7 @@ class BuiltupDual:
     """Optical and radar built-up evidence fused on the shared analysis grid."""
 
     spec = DetectorSpec(
-        id="builtup_dual", version="2.1", display_name="Built-up expansion evidence",
+        id="builtup_dual", version="2.2", display_name="Built-up expansion evidence",
         sensor="S2", required_bands=["B02", "B03", "B04", "B08", "B11", "B12"],
         needs_baseline=True, min_baseline_observations=12, score_units="z",
         score_polarity="higher_is_more_change", default_threshold=3.0,
@@ -668,7 +672,7 @@ class S1RatioFlood:
     of 1 dB, which every pixel shows on every other date by speckle alone."""
 
     spec = DetectorSpec(
-        id="s1_ratio_flood", version="2.0",
+        id="s1_ratio_flood", version="2.1",
         display_name="Flood extent (S1 backscatter ratio)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=8,
@@ -714,10 +718,6 @@ class S1RatioFlood:
                 out["coef"][pol] = np.nanmedian(y, axis=0)[None].astype("float32")
                 out["sigma"][pol] = np.nanstd(y, axis=0).astype("float32")
         return out
-
-    def alignment_pair(self, target: dict, baseline: dict):
-        pol = _pols({}, "VH")[0]
-        return baseline["coef"][pol][0], _db(target[pol])
 
     def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
@@ -766,7 +766,7 @@ class WishartOmnibus:
     than speckle this pixel varied during the baseline period."""
 
     spec = DetectorSpec(
-        id="wishart_omnibus", version="2.0",
+        id="wishart_omnibus", version="2.1",
         display_name="Site activity (Wishart omnibus change test)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=8,
@@ -842,9 +842,6 @@ class WishartOmnibus:
         out["sigma"]["UNREST"] = terms.astype("float32")
         return out
 
-    def alignment_pair(self, target: dict, baseline: dict):
-        return baseline["coef"]["VV"][1], _db(target["VV"])
-
     def score(self, day: float, target: dict, baseline: dict,
               params: dict) -> DetectorResult:
         from scipy.ndimage import uniform_filter
@@ -898,24 +895,29 @@ class WishartOmnibus:
 
 
 class PwttDamage:
-    """R9. Pixel-Wise T-Test battle-damage detection (Ballinger 2025), one new image at a time.
-    The arithmetic, and what sets it apart from the published program, is in ``pwtt``.
+    """R9. Pixel-Wise T-Test battle-damage detection (Ballinger 2025), one new image at a time
+    and together with those just before it. The arithmetic, and what sets it apart from the
+    published program, is in ``pwtt``.
 
     ``target`` says which ground counts: the site, where it was built up. The speckle filter
-    needs the ground next to that as well, so the image itself comes as it was recorded."""
+    needs the ground next to that as well, so the image itself comes as it was recorded.
+    ``_echoes`` are the images before it, by orbit and newest first."""
 
     spec = DetectorSpec(
-        id="pwtt_damage", version="2.0",
+        id="pwtt_damage", version="3.0",
         display_name="Battle damage (Pixel-Wise T-Test)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=12,
         kernel_radius_px=pwtt.REACH_PX, every_orbit=True,
+        together_with_days=pwtt.RECENT.days,
         score_units="t_statistic", score_polarity="higher_is_more_change",
         default_threshold=3.3,
         threshold_semantics=("The t statistic of the published test: how far the radar echo lies "
                              "from its mean before the fighting, measured by how much it varied "
-                             "then, and averaged with its surroundings. The publication cuts at "
-                             "3, the application of its author at 3.3."),
+                             "then, and averaged with its surroundings. Worked out for the image "
+                             "alone and for the last images together, on the same scale. The "
+                             "larger one counts. The publication cuts at 3, the application of "
+                             "its author at 3.3."),
         reference={"citation": "Ballinger (2025), RSE 331, 115025.",
                    "url": "https://doi.org/10.1016/j.rse.2025.115025"},
         param_schema={"war_start": {"type": "string", "default": None, "refit": True},
@@ -941,9 +943,16 @@ class PwttDamage:
                  for b in pwtt.BANDS}
         counts = (baseline["coef"]["BUILT"][0] > 0.5) & np.all(
             [np.isfinite(target[b]) for b in pwtt.BANDS], axis=0)
-        score = pwtt.with_surroundings(pwtt.compare(before, image), counts,
-                                       float(target.get("_resolution_m") or 10.0))
+        metres = float(target.get("_resolution_m") or 10.0)
+        score = pwtt.with_surroundings(pwtt.compare(before, image), counts, metres)
         valid = np.isfinite(score)
+        earlier = {orbit: (), **(params.get("_echoes") or {})}
+        lasting = pwtt.lasting(
+            [(known, itertools.chain([image] if o == orbit else (), images))
+             for o, images in earlier.items() if (known := pwtt.unpacked(baseline, o))],
+            valid, metres)
+        if lasting is not None:
+            score = np.fmax(score, lasting)
         shifts = pwtt.shift_db(before, image, valid)
         doubts, largest = [], max(shifts.values(), key=abs)
         if abs(largest) > self.UNUSUAL_DB:
@@ -961,6 +970,7 @@ class PwttDamage:
             score, valid, None,
             {"orbit": orbit, "images_before": before.images,
              "scene_shift_db": {b.lower(): v for b, v in shifts.items()},
+             "weather": pwtt.weather(before, image, valid), "_echo": pwtt.echo(image, valid),
              "_residuals": {f"{b.lower()}_town_db": (image[b] - before.mean[b]) * pwtt.DB
                             for b in pwtt.BANDS}}, doubts)
 

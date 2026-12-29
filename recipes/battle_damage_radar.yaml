@@ -1,12 +1,14 @@
 id: battle_damage_radar
-version: "2.0"
+version: "3.0"
 display_name: "Battle damage"
 plain_question: "Which parts of this town have been destroyed since the fighting started?"
 how: >-
   Every new radar image is compared with the images taken from the same angle in the months before
   the fighting. For every built-up square of 10 m it works out how far the echo has moved, measured
-  by how much it varied before, together with the squares around it. Where that is far, the ground
-  is marked, and another image, at least three days apart, has to show the same.
+  by how much it varied before, together with the squares around it. It does so for the image by
+  itself, which shows a destroyed street within days, and for the average of the last images from
+  every angle, which shows a shelled neighbourhood after some weeks. Where one of the two is far
+  off, the ground is marked, and another image, at least three days apart, has to show the same.
 sensor: S1
 detector: pwtt_damage
 resolution_m: 10
@@ -26,6 +28,8 @@ upgrade:
   - to: "2.0"
     note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
     reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
+  - to: "3.0"
+    note: "Shelling destroys a town house by house, and no single image shows that. Now the average of the last images counts as well, and Snitch says between which days a change most likely happened. The archive also does not always put its images in the same place: for months at a time they lie up to 50 m beside the earlier ones, and every wall looked damaged. Now every image is moved to where the others lie before it is compared."
 default_provenance:
   war_start: heuristic
   pre_interval: literature

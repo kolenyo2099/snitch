@@ -11,8 +11,11 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from affine import Affine
 
-from snitch import adapters, alerting, db, dem, explain, geo, pipeline, scheduler, worker
+from snitch import (
+    adapters, alerting, baseline, db, dem, explain, geo, pipeline, registration, scheduler,
+    worker)
 from snitch.recipes import REGISTRY as RECIPES
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
@@ -38,6 +41,7 @@ class Sky(FakeAdapter):
         self.down = False
         self.changed = None                     # date from which the clearing is there
         self.orbits = (None,)
+        self.around = 0.0                       # degrees east, what the images show
         self.shown = lambda day: True
         self.searches, self.loads = [], []
         self.on_load = lambda scene: None
@@ -58,9 +62,9 @@ class Sky(FakeAdapter):
         for s in super().search(aoi, start, end, limit=10**6):
             if not self.shown(s.datetime[:10]):
                 continue
-            if self.partial(s.datetime[:10]):
-                s.item["geometry"]["coordinates"] = [
-                    [[-1, -1], [0.01, -1], [0.01, 1], [-1, 1], [-1, -1]]]
+            east = 0.01 if self.partial(s.datetime[:10]) else self.around + 1
+            s.item["geometry"]["coordinates"] = [
+                [[-1, -1], [east, -1], [east, 1], [-1, 1], [-1, -1]]]
             for orbit in self.orbits:
                 if orbit is None:
                     out.append(s)
@@ -791,9 +795,41 @@ def test_radar_from_another_orbit_is_never_compared(site):
     assert "now pass this site on 37" in problems(con)["ORBIT_MISMATCH"]["message"]
 
 
+def _drawn_to_fit(con, sky):
+    """A site where its images are here, and as large: 400 m, too little to see by itself where a
+    radar image lies."""
+    west, north, east, south = 500001, 99999, 500399, 99601
+    ring = geo.corners(Affine(east - west, 0, west, 0, south - north, north), (1, 1), "EPSG:32631")
+    con.execute("UPDATE project SET aoi_geojson=?", (json.dumps(
+        {"type": "Polygon", "coordinates": [[*ring, ring[0]]]}),))
+    sky.around = 3.0                            # degrees east, where this is
+
+
+def _with_surroundings(data, px):
+    """As the archives give it to whoever asks for so many pixels around the site."""
+    grid = TRANSFORM @ TRANSFORM.translation(-px, -px)
+    return {b: v if b.startswith("_") else np.pad(v, px, mode="reflect" if px < min(SHAPE) else
+                                                  "symmetric") for b, v in data.items()} | {
+        "_transform": grid}
+
+
 class BothEyes(Sky):
     """Photographs, and radar when the archive for that is asked."""
     radar_down = False
+
+    def __init__(self):
+        super().__init__()
+        self.lies_off = lambda day: 0           # so many pixels further down than the others
+
+    def load(self, scene, aoi, bands, resolution, target_crs, buffer_px):
+        data = _with_surroundings(super().load(scene, aoi, bands), buffer_px)
+        if "VV" in bands:
+            size = data["VV"].shape
+            ground = 10 ** np.random.default_rng(0).normal(-1, 0.3, size)
+            looks = np.random.default_rng(self.day(scene)).gamma(4.4, 1 / 4.4, (2, *size))
+            for band, echo in (("VV", ground * looks[0]), ("VH", ground * looks[1] / 5)):
+                data[band] = np.roll(echo, self.lies_off(scene.datetime[:10]), 0).astype("float32")
+        return data
 
     def search(self, aoi, start, end, collection=None, **asked):
         radar = collection == "sentinel-1-rtc"
@@ -814,6 +850,7 @@ def building_site(site, monkeypatch):
                 " params_json=?", (json.dumps(pipeline.RECIPES["construction_optical"]
                                               ["defaults"]),))
     con.execute("DELETE FROM project_methodology")
+    _drawn_to_fit(con, sky)
     return con, sky, p
 
 
@@ -860,6 +897,34 @@ def test_one_missing_radar_image_is_noted_until_the_next_one_comes(building_site
     sky.radar_down = False
     night(con, p)
     assert not problems(con)
+
+
+def test_a_radar_image_goes_where_those_learned_from_lie(building_site, monkeypatch):
+    con, sky, p = building_site
+    night(con, p)
+    learned = baseline.load(con, con.execute(
+        "SELECT baseline_artifact_id a FROM project_methodology").fetchone()["a"])
+    known = np.isfinite(learned["coef"]["RADAR_VV"][0])
+    assert known[80:120, 80:120].all() and known.sum() == 1600, "what is around is not learned"
+    con.execute("DELETE FROM run")
+    seen, pair = {}, pipeline._pair_radar
+
+    def paired(con, project, recipe, look, base):
+        found = pair(con, project, recipe, look, base)
+        seen.setdefault(look.scene.scene_id, []).append(look.data["VV"][80:120, 80:120])
+        return found
+    monkeypatch.setattr(pipeline, "_pair_radar", paired)
+    night(con, p)
+    con.execute("DELETE FROM run")
+    sky.lies_off = lambda day: 4
+    night(con, p)
+    assert seen and all(np.abs(np.log(there / back)).mean() < 0.03
+                        for there, back in seen.values()), "to the same place"
+    for r in runs(con, status="ok"):
+        s = json.loads(r["summary_json"])
+        assert s["aux"]["radar_scene"]["coregistration"]["shift_yx_px"] == pytest.approx(
+            [-4, 0], abs=0.05)
+        assert any("its radar image about 40 m beside" in n for n in s["notes"])
 
 
 def test_an_orbit_without_radar_images_is_said_to_have_none(building_site):
@@ -1065,11 +1130,11 @@ def test_the_pictures_of_an_alert_say_when_they_were_taken(site):
 
 
 def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
-    """The flood method averages over 50 m, so it reads its images with a margin around the
-    site. The picture from before was read without one, did not fit, and was left out without
-    a word: no flood alert ever showed what the place looks like dry. By the end of the night
-    there are photographs of it as well, for those who cannot read a radar picture."""
-    from affine import Affine
+    """The flood method averages over 50 m, and an image may have to be put in its place, so they
+    are read with a margin around the site. The picture from before was read without one, did not
+    fit, and was left out without a word: no flood alert ever showed what the place looks like dry.
+    By the end of the night there are photographs of it as well, for those who cannot read a radar
+    picture."""
     from snitch import status
     from test_photographs import Archive
     from snitch.recipes import REGISTRY
@@ -1082,30 +1147,28 @@ def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
         if sky.changed and scene.datetime[:10] >= sky.changed:
             for b in ("VV", "VH"):
                 data[b][CLEAR, CLEAR] /= 10             # open water: 10 dB darker
-        return {b: v if b.startswith("_") else np.pad(v, buffer_px, mode="reflect")
-                for b, v in data.items()} | {
-                    "_transform": Affine(10.0, 0, TRANSFORM.c - 10 * buffer_px,
-                                         0, -10.0, TRANSFORM.f + 10 * buffer_px)}
+        return _with_surroundings(data, buffer_px)
     sky.load, sky.orbits = load, (110,)
     archive = Archive()
     monkeypatch.setattr(adapters, "first_healthy",
                         lambda prefs, sensor=None: archive if sensor == "S2" else sky)
     p = _project(con)
+    _drawn_to_fit(con, sky)
     recipe = REGISTRY["flood_radar"]
-    margin = 5
     for dem_layer in ("slope_deg", "hand_m"):
-        monkeypatch.setattr(dem, dem_layer, lambda *a, **k: np.zeros(
-            [n + 2 * margin for n in SHAPE], "float32"))
+        monkeypatch.setattr(dem, dem_layer, lambda crs, transform, shape, *more: np.zeros(shape))
     con.execute("UPDATE project SET recipe_id=?, s1_relative_orbit=110,"
                 " s1_pass_direction='DESCENDING', params_json=?",
                 (recipe["id"], json.dumps(recipe["defaults"])))
     changed = sky.changed = str(ago(12).date())
     night(con, con.execute("SELECT * FROM project WHERE id=?", (p["id"],)).fetchone())
     e = status.events(con)["items"][0]
-    assert set(margins) == {margin}, "every image of a site is read the same way"
+    assert len(set(margins)) == 1, "every image of a site is read the same way"
+    assert 2 * margins[0] + min(SHAPE) >= registration.WIDE_PX, "and with enough ground"
     assert e["pictures"]["before"]["taken"] < changed <= e["pictures"]["after"]["taken"]
-    assert e["pictures"]["before"]["size"] == e["pictures"]["after"]["size"]
     assert e["photographs"]["before"]["taken"] < changed <= e["photographs"]["after"]["taken"]
+    assert len({str(shown[side]["size"]) for shown in (e["pictures"], e["photographs"])
+                for side in ("before", "after")}) == 1, "the same piece of ground"
 
 
 def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):

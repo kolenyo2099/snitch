@@ -82,8 +82,8 @@ CAVEATS = {
     "PERSISTENT_OCCLUSION": ("Hidden before", "The site was hidden on several images in a row "
                              "before this one, so the change may have begun earlier than the "
                              "date shown."),
-    "MISREGISTRATION": ("Image out of place", "This image lay slightly out of place. The edges "
-                        "of fields and roofs can then look like changes."),
+    "MISREGISTRATION": ("Image out of place", "This image did not lie exactly where the others "
+                        "do. The edges of fields and roofs can then look like changes."),
     "BASELINE_TOO_SHORT": ("Short history", "There were fewer past images to learn from than "
                            "this method needs, so it is less certain what is normal here."),
     "BASELINE_SPANS_CONSTELLATION_EVENT": (
@@ -208,7 +208,10 @@ def _direction(direction: dict) -> str:
                 "open water, or ground that has turned smooth" if v < -1 else None))
     town = {k[:2].upper(): direction[k] for k in ("vv_town_db", "vh_town_db")
             if isinstance(direction.get(k), (int, float))}
-    if town:
+    if town and max(map(abs, town.values())) < 1:       # half of it up, and half of it down
+        parts.append("In some spots the radar echo rose, in others it fell. Destruction can do "
+                     "both: rubble throws more of the beam back, missing walls throw back less.")
+    elif town:
         parts.append(f"The radar echo {_by(town)}. Destruction can do either: rubble throws more "
                      "of the beam back, missing walls throw back less.")
     forest = {k[:2].upper(): direction[k] for k in ("vv_forest_db", "vh_forest_db")

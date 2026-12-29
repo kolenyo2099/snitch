@@ -317,7 +317,7 @@ class StacAdapter:
 
         out = twice(read, f"{band} of {item['id']} from {title(self.name)}")
         if sar:
-            out[~np.isfinite(out) | (out <= 0)] = np.nan
+            out[~np.isfinite(out) | (out < FAINTEST)] = np.nan
         elif band not in CATEGORICAL:
             out = out / 10000.0 + _boa_offset(item)
         return out
@@ -418,6 +418,11 @@ def carries(scene: SceneRef, bands: list[str]) -> bool:
     assets = scene.item.get("assets")
     return not assets or all(_key(assets, b) for b in bands)
 
+
+#: Sentinel-1 cannot measure an echo below some -30 dB. What lies below -40 comes from a damaged
+#: file: on 17 December 2024 all of Gaza City was at -51 in one polarisation, and would have been
+#: reported as destroyed in one go.
+FAINTEST = 1e-4
 
 #: Until this pass Earth Search handed most images on as ESA sends them, and since then none.
 _AS_SENT_UNTIL = "2022-02-27T15:00"

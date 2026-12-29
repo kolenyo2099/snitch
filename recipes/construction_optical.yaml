@@ -1,5 +1,5 @@
 id: construction_optical
-version: "2.1"
+version: "2.2"
 display_name: "Construction"
 plain_question: "Is something being built here?"
 how: >-
@@ -33,6 +33,8 @@ upgrade:
     reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
   - to: "2.1"
     note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
+  - to: "2.2"
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now each is moved to where the others lie before it is asked whether something solid has appeared."
 default_provenance:
   threshold: heuristic
   optical_z_threshold: heuristic

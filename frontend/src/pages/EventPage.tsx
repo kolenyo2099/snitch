@@ -247,12 +247,14 @@ const LATEST: Record<Now, string> = {
 };
 
 /** Between which images it happened. Looking back can find it years before the first alert. */
-function Happened({ after, by }: Event["happened"]) {
+function Happened({ after, by, likely }: Event["happened"]) {
   const image = (i: { t: string; run: string | null }) =>
     i.run ? <Link to={`/runs/${i.run}`}>{day(i.t)}</Link> : day(i.t);
   if (!after) return by.run
     ? <>Before {image(by)}. No earlier image shows this ground without it</>
     : <>Before {day(by.t)}, when it was first seen</>;
+  if (likely) return <>Most likely between {image(after)} and {image(by)}, judging by all images
+    from the same angle</>;
   return <>Between {image(after)}, when a clear image did not show it, and {image(by)}
     {by.run && ", when one did"}</>;
 }

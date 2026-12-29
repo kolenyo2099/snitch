@@ -1,5 +1,5 @@
 id: forest_disturbance_radar
-version: "2.0"
+version: "2.1"
 display_name: "Forest disturbance (radar)"
 plain_question: "Has forest been cut or disturbed, even under cloud?"
 how: >-
@@ -29,6 +29,8 @@ upgrade:
   - to: "2.0"
     note: "Held against real clearings, the earlier version reported more than a hundred places a year on 10 km² of forest that still stands. Now what the weather did to the whole forest is taken out first, ground without trees is left out, nothing under half a hectare is reported, and a change is confirmed by how certain it is instead of by counting images."
     reset: [min_mapping_unit_m2]
+  - to: "2.1"
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared. For forest, which is judged over 150 m, that changes little."
 default_provenance:
   threshold: literature
   confirmation_probability: literature

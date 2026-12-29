@@ -191,6 +191,21 @@ class _Registry(dict):
                        "switch the method off.")
 
 
+def margin(recipe: dict, project) -> int:
+    """How many pixels are read around this site. A method may look at the surroundings too, and
+    a radar image may have to be moved."""
+    from . import adapters, registration
+    from .detectors import REGISTRY as DETECTORS
+    spec = DETECTORS[recipe["detector"]].spec
+    around = max(spec.kernel_radius_px, spec.surroundings_px)
+    if "S1" not in (recipe["sensor"], recipe.get("secondary_sensor")):
+        return around
+    _, height, width = adapters.analysis_grid(
+        json.loads(project["aoi_geojson"]), project["analysis_crs"],
+        float(recipe.get("resolution_m") or 10))
+    return registration.margin(height, width, around)
+
+
 def load() -> dict:
     out = _Registry()
     for path in sorted(glob.glob(os.path.join(ROOT, "*.yaml"))):
@@ -292,7 +307,10 @@ def upgrade(con) -> int:
 def verify_references(timeout: float = 20.0) -> dict:
     """A citation that does not resolve is worse than none (spec §19). CI runs this with
     `python -m snitch.recipes`. Building the image does not: whether somebody can install a
-    monitor must not depend on the web server of a publisher."""
+    monitor must not depend on the web server of a publisher.
+
+    ``ok`` is None where a server turns programs away or is out of order. That says nothing
+    about the paper, and a check that fails for it is soon not looked at any more."""
     import httpx
     out = {}
     with httpx.Client(timeout=timeout, follow_redirects=True) as c:
@@ -310,13 +328,25 @@ def verify_references(timeout: float = 20.0) -> dict:
                             "ok": resp.status_code < 400 or doi_resolved}
                 if doi_resolved and resp.status_code >= 400:
                     out[rid]["note"] = "DOI resolved; publisher blocks automated clients"
+                elif resp.status_code >= 400 and resp.status_code not in (404, 410):
+                    out[rid].update(ok=None, note="could not be checked: the server turns "
+                                                  "programs away or is out of order")
+            except httpx.TimeoutException as e:
+                out[rid] = {"url": url, "ok": None, "error": str(e),
+                            "note": "could not be checked: the server did not answer in time"}
             except Exception as e:  # noqa: BLE001
                 out[rid] = {"url": url, "ok": False, "error": str(e)}
     return out
+
+
+def references_hold(checked: dict) -> bool:
+    """No reference leads nowhere, and at least one of them could be looked at."""
+    found = [v["ok"] for v in checked.values()]
+    return False not in found and True in found
 
 
 if __name__ == "__main__":
     import sys
     res = verify_references()
     print(json.dumps(res, indent=2))
-    sys.exit(0 if all(v["ok"] for v in res.values()) else 1)
+    sys.exit(0 if references_hold(res) else 1)

@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import adapters, baseline, db, geo, landcover, pipeline, pwtt, scheduler, worker
+from snitch import (
+    adapters, baseline, db, geo, landcover, pipeline, pwtt, scheduler, worker)
 from snitch.adapters import SceneRef
 from snitch.detectors import REGISTRY
 from snitch.recipes import REGISTRY as RECIPES
@@ -123,6 +124,132 @@ def test_months_are_months_of_the_calendar(when, months, then):
         == datetime.fromisoformat(then)
 
 
+# --- the arithmetic of several images --------------------------------------
+
+def _before(rng, shape, n=30):
+    before = pwtt.Before()
+    for _ in range(n):
+        before.add({b: rng.normal(-2, 0.3, shape).astype("float32") for b in pwtt.BANDS})
+    return before
+
+
+def _images(rng, before, n, by=0.0):
+    """So many images after it, moved by so many usual spreads."""
+    return [{b: (before.mean[b] + np.sqrt(before.variance(b)) * (
+        by + rng.normal(0, 1, before.n.shape))).astype("float32") for b in pwtt.BANDS}
+        for _ in range(n)]
+
+
+def test_what_lasts_is_the_mean_of_the_last_images_of_every_orbit():
+    """Written out for one square after the other, with one orbit that has fewer images, one
+    that does not show all of the ground, and squares that are missing on some images."""
+    rng, shape, metres = np.random.default_rng(5), (31, 34), 10.0
+    counts = rng.random(shape) < 0.8
+    sides = []
+    for n, by in ((10, 0.8), (4, -1.5), (2, 9.0)):
+        before = _before(rng, shape)
+        if n == 4:
+            before.n[:, :6] = 0
+        images = _images(rng, before, n, by * (np.mgrid[:31, :34][1] > 20))
+        for image in images[:2]:
+            image["VV"][5:9, 5:9] = np.nan
+        sides.append((before, images))
+    out = pwtt.lasting([(b, iter(i)) for b, i in sides], counts, metres)
+
+    def far(before, images, y, x):
+        """One orbit and one square: the mean of these images in units of its own noise."""
+        d = {b: [] for b in pwtt.BANDS}
+        for image, off in images:
+            here = {b: (image[b][y, x] - before.mean[b][y, x])
+                    / np.sqrt(before.squares[b][y, x] / before.n[y, x]) for b in pwtt.BANDS}
+            if before.n[y, x] and all(np.isfinite(v) for v in here.values()):
+                for b, v in here.items():
+                    d[b].append(np.clip(v - off[b], -3, 3))
+        n = len(d["VV"])
+        return None if n < 3 else max(abs(np.mean(v)) for v in d.values()) / np.sqrt(
+            1 / n + 1 / before.n[y, x] + 0.18)
+
+    def town(before, image):
+        out = {}
+        for b in pwtt.BANDS:
+            with np.errstate(all="ignore"):
+                d = ((image[b] - before.mean[b]) / np.sqrt(before.variance(b)))[
+                    counts & (before.n > 0)]
+            out[b] = np.clip(np.median(d[np.isfinite(d)]), -1, 1)
+        return out
+    known = [(b, [(i, town(b, i)) for i in images]) for b, images in sides]
+    each = {k: np.full(shape, np.nan) for k in (3, 5, 8)}
+    for k in each:
+        for y, x in zip(*np.nonzero(counts)):
+            t = [f for b, images in known if (f := far(b, images[:k], y, x)) is not None]
+            if t:
+                each[k][y, x] = np.mean(t)
+    gy, gx = np.mgrid[:31, :34]
+    for y, x in [(0, 0), (6, 6), (12, 3), (15, 28), (30, 33), (20, 20)]:
+        near = np.hypot(gy - y, gx - x) * metres <= 150
+        want = max(1.75 * np.nanmean(np.where(near, e, np.nan)) for e in each.values())
+        assert out[y, x] == (pytest.approx(want, rel=1e-4) if counts[y, x]
+                             else pytest.approx(np.nan, nan_ok=True)), (y, x)
+    assert np.isnan(out[~counts]).all()
+
+
+def test_neither_one_odd_image_nor_the_weather_can_mark_ground():
+    """A town under water for a day, a file that arrived damaged, and a wet January. All three
+    marked whole towns when these images were simply averaged."""
+    rng, shape = np.random.default_rng(6), (60, 60)
+    before, all_of_it = _before(rng, shape), np.ones(shape, bool)
+
+    def marked(images):
+        return (pwtt.lasting([(before, images)], all_of_it, 10.0) >= 3.3).mean()
+    calm = _images(rng, before, 8)
+    odd, = _images(rng, before, 1, by=40 * (rng.random(shape) < 0.5))
+    assert marked(calm) == 0 and marked([odd, *calm[1:]]) == 0
+    assert marked([odd, *calm[1:3]]) == 0, "not even among three"
+    wet = _images(rng, before, 8, by=0.95)
+    assert marked(wet) == 0
+    wet = pwtt.lasting([(before, wet)], all_of_it, 10.0)
+    assert np.allclose(wet.mean(), pwtt.lasting([(before, calm)], all_of_it, 10.0).mean(),
+                       rtol=0.1), "it is taken off"
+    destroyed = _images(rng, before, 3, by=3.0)
+    assert marked(destroyed) == 1, "a site that was razed as a whole is not taken for weather"
+
+
+def test_shelling_too_weak_for_one_image_shows_in_several():
+    rng, shape = np.random.default_rng(7), (80, 80)
+    before, counts = _before(rng, shape), np.ones(shape, bool)
+    pattern = np.zeros(shape)
+    pattern[20:60, 20:60] = rng.normal(0, 1.4, (40, 40))        # up here and down there
+    images = _images(rng, before, 8, pattern)
+    one = pwtt.with_surroundings(pwtt.compare(before, images[0]), counts, 10.0)
+    several = pwtt.lasting([(before, images)], counts, 10.0)
+    assert (one >= 3.3).mean() == 0
+    assert (several[33:47, 33:47] >= 3.3).all() and (several[:12] >= 3.3).sum() == 0
+    assert pwtt.lasting([(before, images[:2])], counts, 10.0) is None, "two are not enough"
+    other = _before(rng, shape)
+    assert pwtt.lasting([(before, images[:2]), (other, _images(rng, other, 1))], counts,
+                        10.0) is None, "nor three from different sides"
+
+
+def test_an_image_is_kept_to_a_twentieth_of_a_decibel(tmp_path, monkeypatch):
+    from affine import Affine
+    from snitch import artifacts
+    import rasterio
+    monkeypatch.setenv("SNITCH_DATA_DIR", str(tmp_path))
+    con, rng = db.connect(str(tmp_path / "t.db")), np.random.default_rng(8)
+    image = {b: rng.normal(-3, 1, (50, 60)).astype("float32") for b in pwtt.BANDS}
+    counts = rng.random((50, 60)) < 0.9
+    image["VV"][3, 3] = np.nan
+    id_ = artifacts.put_cog(con, pwtt.echo(image, counts), "EPSG:32636",
+                            Affine(10, 0, 5e5, 0, -10, 3.5e6), nodata=pwtt.NOTHING)
+    with rasterio.open(artifacts.local_path(con, id_)) as src:
+        assert src.dtypes == ("int16", "int16") and src.nodata == pwtt.NOTHING
+        back = pwtt.from_echo(src.read())
+    for b in pwtt.BANDS:
+        use = counts & np.isfinite(image[b])
+        assert np.isnan(back[b][~use]).all()
+        assert np.abs(back[b] - image[b])[use].max() <= 0.0501 / pwtt.DB
+
+
 # --- the detector ----------------------------------------------------------
 
 def _echo(shape, texture, decibels=0.0):
@@ -209,6 +336,7 @@ class Radar:
         self.broken, self.read, self.hidden = False, [], set()
         self.unreadable = set()             #: names of images that cannot be had just now
         self.spoil = lambda scene, bands: None
+        self.lies_off = lambda scene: 0     #: so many pixels further down than the others
 
     def health(self):
         return {"adapter": self.name, "ok": True}
@@ -245,16 +373,25 @@ class Radar:
         texture = np.random.default_rng(scene.relative_orbit).lognormal(-2, 1.2,
                                                                         (height, width))
         rng = np.random.default_rng(int(scene.at.timestamp()))
-        out = {}
-        for b in bands:
-            out[b] = texture * rng.gamma(4.4, 1 / 4.4, (height, width))
-            if scene.at >= self.destroyed:
-                out[b][40:56, 40:56] *= 4
-            if scene.scene_id in self.hidden:       # half of it was never sent to the ground
-                out[b][:, : width // 2] = np.nan
-        self.spoil(scene, out)
-        return {**{b: v.astype("float32") for b, v in out.items()}, "_crs": target_crs,
+        out = {b: texture * rng.gamma(4.4, 1 / 4.4, (height, width)) for b in bands}
+        if scene.at >= self.destroyed:
+            for site in map(_inner, out.values()):
+                site[40:56, 40:56] *= 4
+        if scene.scene_id in self.hidden:           # half of it was never sent to the ground
+            for plane in out.values():
+                plane[:, : width // 2] = np.nan
+        self.spoil(scene, {b: _inner(v) for b, v in out.items()})
+        off = self.lies_off(scene)
+        return {**{b: np.roll(v, off, 0).astype("float32") for b, v in out.items()},
+                "_crs": target_crs,
                 "_transform": transform, "_resolution_m": resolution}
+
+
+def _inner(plane):
+    """The site, without the ground around it that an image is read with so that it can be put
+    in its place."""
+    _, *site = adapters.analysis_grid(AOI, geo.utm_crs(AOI), 10.0, pwtt.REACH_PX)
+    return plane[tuple(slice((n - m) // 2, (n + m) // 2) for n, m in zip(plane.shape, site))]
 
 
 @pytest.fixture
@@ -271,7 +408,9 @@ def town(tmp_path, monkeypatch):
 
     def built_up(crs, transform, shape, year):
         radar.mapped.append(year)
-        return radar.built(shape), year
+        built = np.zeros(shape, bool)
+        _inner(built)[:] = radar.built(_inner(built).shape)
+        return built, year
     monkeypatch.setattr(landcover, "built_up", built_up)
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
     con = db.connect()
@@ -636,37 +775,155 @@ def test_looking_back_dates_destruction_by_the_side_that_sees_it(town, client, m
     from snitch import photographs, status
     con, radar = town
     radar.orbits = {64: (7, 900), 137: (2, 900)}
-    began, radar.destroyed = radar.now - timedelta(days=100), radar.now + timedelta(days=1)
+    began, radar.destroyed = radar.now - timedelta(days=160), radar.now + timedelta(days=1)
 
     def one_side(scene, bands):
         if scene.relative_orbit == 64 and scene.at >= began:
             for band in bands.values():
                 band[40:56, 40:56] *= 4
     radar.spoil = one_side
-    m = _watch(con, _site(con, radar, war_start=(radar.now - timedelta(days=200)).date()
-                          .isoformat()))
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
     event = con.execute("SELECT * FROM incident").fetchone()
     first = con.execute("SELECT * FROM alert ORDER BY id").fetchone()
-    from_the_other_side = con.execute("SELECT * FROM run ORDER BY sensed_at").fetchone()
-    assert "_137_" in from_the_other_side["scene_id"]
+    from_the_other_side = con.execute("SELECT * FROM run WHERE scene_id LIKE '%_137_%'"
+                                      " ORDER BY sensed_at").fetchone()
     assert from_the_other_side["sensed_at"] < event["opened_at"] == first["sensed_at"]
 
     def happened():
         said = status.event(con, event["id"])["happened"]
+        assert said["likely"]
         return said["after"] and said["after"]["t"][:10], said["by"]["t"][:10], said["by"]["run"]
 
     def photographed_before():
         return photographs._last_normal(con, first).date().isoformat()
-    assert happened() == (None, event["opened_at"][:10], None)
-    assert photographed_before() < _day(radar, 200), "it may have happened on the first day"
+    after, by, run = happened()
+    assert (after, by) == (None, _day(radar, 127)) and run, "as far back as the first check went"
+    assert photographed_before() < _day(radar, 300), "it may have happened on the first day"
     asked = []
     monkeypatch.setattr(photographs, "queue", lambda con, site: asked.append(site))
     uuid = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
     client.post(f"/api/v1/projects/{uuid}/backtest?methodology={m['id']}")
     _work(con, m)
     after, by, run = happened()
-    assert (after, by) == (_day(radar, 103), _day(radar, 91)) and run
+    assert (after, by) == (_day(radar, 163), _day(radar, 151)) and run
     assert photographed_before() == after and asked, "so another photograph is needed"
+
+
+def _shelled(radar, began, strength=2.8, where=np.s_[25:65, 25:65]):
+    """A part of the town is hit house by house: the echo goes up here and down there, by about
+    as much as one image differs from the next anyway."""
+    def hit(scene, bands):
+        rng = np.random.default_rng(1000 + scene.relative_orbit)
+        for band in bands.values():
+            some = rng.normal(0, strength, band[where].shape)
+            if scene.at >= began:
+                band[where] *= 10 ** (some / 10)
+    radar.destroyed, radar.spoil = radar.now + timedelta(days=1), hit
+
+
+def test_no_image_shows_shelling_by_itself(town, monkeypatch):
+    """Bakhmut again: at the end of the battle 1% of the town was marked."""
+    con, radar = town
+    _shelled(radar, radar.now - timedelta(days=60))
+    monkeypatch.setattr(pipeline, "_echoes", lambda *a: {})
+    _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    assert not con.execute("SELECT 1 FROM incident").fetchone()
+
+
+def test_shelling_is_found_and_dated(town):
+    from snitch import status
+    con, radar = town
+    _shelled(radar, radar.now - timedelta(days=60))
+    _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    event, = con.execute("SELECT * FROM incident").fetchall()
+    first, *_ = alerts = con.execute("SELECT alert.*, run.kind FROM alert JOIN run ON"
+                                     " run.id=run_id ORDER BY sensed_at").fetchall()
+    assert first["sensed_at"][:10] == _day(radar, 26), "the first image it was watched on"
+    assert {a["kind"] for a in alerts} == {"forward"}
+    assert geo.area_km2(json.loads(alerts[-1]["geometry_geojson"])) > 0.05, "of 16 hectares"
+    assert "In some spots the radar echo rose, in others it fell." in first["explanation_text"]
+    assert ("Also the average of this image and the 15 before it, since "
+            f"{_day(radar, 115)}, because weaker damage only shows in several images together."
+            in first["explanation_text"])
+    said = status.event(con, event["id"])["happened"]
+    assert said["likely"] and said["by"]["run"]
+    assert (said["after"]["t"][:10], said["by"]["t"][:10]) == (_day(radar, 62), _day(radar, 50))
+    # What is kept for that goes when the site goes, and not before.
+    from snitch import artifacts
+    artifacts.gc(con)
+    assert all(artifacts.read(con, json.loads(r["summary_json"])["aux"]["echo_artifact_id"])
+               for r in _counting(con))
+
+
+def test_the_first_check_looks_further_back_and_tells_nobody(town, monkeypatch):
+    """An image is judged together with those before it. The first ones would have had none."""
+    con, radar = town
+    radar.destroyed = radar.now - timedelta(days=80)
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 110)))
+    runs = con.execute("SELECT * FROM run ORDER BY id").fetchall()
+    ago = [(radar.now - datetime.fromisoformat(r["sensed_at"])).days for r in runs]
+    assert ago == sorted(ago, reverse=True) and 98 < ago[0] <= 110
+    assert {k for a, k in zip(ago, (r["kind"] for r in runs)) if a > 30} == {"backtest"}
+    assert {k for a, k in zip(ago, (r["kind"] for r in runs)) if a <= 30} == {"forward"}
+    told = con.execute("SELECT MIN(sensed_at) t FROM alert").fetchone()["t"]
+    assert (radar.now - datetime.fromisoformat(told)).days <= 30
+    _later(radar, monkeypatch)
+    _night(con, m)
+    new = con.execute("SELECT kind FROM run WHERE id>?", (runs[-1]["id"],)).fetchall()
+    assert [r["kind"] for r in new] == ["forward"] * 2, "once is enough"
+
+
+def test_what_is_judged_together(town, monkeypatch):
+    """At most eight images of an orbit, none older than a hundred days, none from before the
+    fighting, and none of an orbit that has not come by for a month."""
+    con, radar = town
+    m = _watch(con, _site(con, radar, war_start=_day(radar, 300)))
+    last = _counting(con)[-1]
+    p = con.execute("SELECT * FROM project").fetchone()
+    scene = radar._scene(64, radar.now - timedelta(days=2))
+    transform, shape = _grid_of(con, last)
+    war = pipeline._day_there(AOI, _day(radar, 300))
+
+    def held(scene=scene, war=war, transform=transform, shape=shape):
+        found = pipeline._echoes(con, m["id"], scene, war, transform, shape)
+        return {o: [(radar.now - at).days for at, _ in images] for o, images in found.items()}
+    assert held() == {64: list(range(14, 98, 12)), 137: list(range(7, 102, 12))}
+    assert held(war=radar.now - timedelta(days=40)) == {64: [14, 26, 38], 137: [7, 19, 31]}
+    assert held(shape=(shape[0] + 1, shape[1])) == {}, "from before the site was drawn anew"
+    assert held(transform=transform * type(transform).translation(1, 0)) == {}
+    late = radar._scene(137, radar.now + timedelta(days=5))
+    assert set(held(late)) == {64, 137}
+    con.execute("UPDATE run SET status='skipped' WHERE sensed_at>?",
+                ((radar.now - timedelta(days=30)).isoformat(),))
+    assert held(late) == {} and p, "31 and 38 days ago are too long for both"
+
+
+@pytest.mark.parametrize("last, shown, after, by", [
+    (1.0, [0.0, 0.1, 0.0, 0.0], 0, None),
+    (1.0, [1.0, 0.9, 1.1, 0.0, 0.1, 0.0], 3, 2),
+    (1.0, [1.0, 0.1, 1.0, 0.9, 0.0, 0.1, 0.0, 0.0], 4, 3),          # one odd image in between
+    (1.0, [1.0, 0.7, 0.4, 0.3, 0.1, 0.0, 0.0, 0.0], 4, 1),          # it grew for weeks
+    (1.0, [1.0, 1.0, 1.0], None, 2),                                # on every image there is
+    (1.0, [], None, None),
+    (0.6, [0.9, float("nan"), 0.0, 0.0, 0.0, 0.0], 2, 0),           # not in view that day
+], ids=["new", "weeks ago", "odd image", "grew", "always", "no image", "not in view"])
+def test_the_images_split_into_those_without_it_and_those_with_it(last, shown, after, by):
+    from snitch import dating
+    assert dating.turn(shown, last) == (after, by)
+
+
+def test_the_more_the_images_differ_the_longer_the_time_that_is_named():
+    from snitch import dating
+    calm = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    restless = [1.4, 0.5, 0.7, 0.3, -0.4, 0.4, -0.3, 0.2, -0.4]
+    (a, b), (c, d) = (dating.turn(s, 1.0) for s in (calm, restless))
+    assert (a, b) == (3, 2) and c > a and d < b
+
+
+def test_older_images_are_not_asked_once_the_change_is_clearly_gone():
+    from snitch import dating
+    assert not dating._long_not([1.0, 1.0] + [0.0] * 7)
+    assert dating._long_not([1.0, 1.0] + [0.0] * 8)
 
 
 def test_looking_back_over_a_large_area_says_how_long_it_takes(town, client, monkeypatch):
@@ -1039,7 +1296,7 @@ def test_that_nothing_was_scored_again_is_not_called_done(town, client):
     note, by = score_again()
     assert note.startswith("Stopped: From ") and "needs at least 12" in note and by == {"1.0"}
     radar.orbits = orbits
-    assert score_again() == ("Done: 3 dates scored again", {"2.0"})
+    assert score_again() == ("Done: 3 dates scored again", {REGISTRY["pwtt_damage"].spec.version})
 
 
 def test_what_an_earlier_version_measured_is_not_compared_with(town, client):

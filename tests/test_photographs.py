@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from snitch import adapters, artifacts, db, geo, photographs, status, worker
+from snitch import adapters, artifacts, dating, db, geo, photographs, status, worker
 
 NOW = datetime.now(timezone.utc)
 #: The satellite comes by at ten in the morning. This was the last time.
@@ -153,10 +153,25 @@ def test_before_means_before_the_last_radar_image_without_it(records, archive, f
     """The change happened somewhere between that image and the first one with it. A
     photograph from in between may show either."""
     site, event, _ = found
-    monkeypatch.setattr(status, "dated", lambda *a: {
-        "after": {"t": f"{ago(36)}T17:00:00Z"}, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None}})
+    monkeypatch.setattr(dating, "dated", lambda *a: {
+        "after": {"t": f"{ago(36)}T17:00:00Z"}, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None},
+        "likely": False})
     look(records.con, site)
     assert shown(records.con, event)["before"]["taken"] == ago(40)
+
+
+@pytest.mark.parametrize("likely, before", [(False, 50), (True, 80)])
+def test_silence_proves_nothing_where_single_images_hardly_show_the_change(
+        records, archive, found, monkeypatch, likely, before):
+    """Shelling is told weeks after it happened. The images before that raised no alert either."""
+    site, event, _ = found
+    records.run(site, ago(45))
+    records.con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
+    archive.cloudy = lambda day: day not in (ago(80), ago(50), ago(20))
+    monkeypatch.setattr(dating, "dated", lambda *a: {
+        "after": None, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None}, "likely": likely})
+    look(records.con, site)
+    assert shown(records.con, event)["before"]["taken"] == ago(before)
 
 
 def test_an_image_that_was_compared_with_nothing_shows_no_ground_without_it(records, archive,

@@ -2,7 +2,9 @@
 again and again. One file per place in ``data/``, which is not part of the repository."""
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -59,9 +61,14 @@ def moment(text) -> datetime:
 
 
 def write_result(name: str, key: str, value) -> None:
-    """Add one entry to a file of results, so that every number in the log can be looked up."""
+    """Add one entry to a file of results, so that every number in the log can be looked up.
+    Several experiments may do that at the same time."""
     RESULTS.mkdir(exist_ok=True)
-    path = RESULTS / name
-    known = json.loads(path.read_text()) if path.exists() else {}
-    known[key] = value
-    path.write_text(json.dumps(dict(sorted(known.items())), indent=1) + "\n")
+    path, lock = RESULTS / name, os.open(RESULTS, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        known = json.loads(path.read_text()) if path.exists() else {}
+        known[key] = value
+        path.write_text(json.dumps(dict(sorted(known.items())), indent=1) + "\n")
+    finally:
+        os.close(lock)

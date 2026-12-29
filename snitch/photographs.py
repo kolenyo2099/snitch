@@ -14,9 +14,9 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import adapters, alerting, artifacts, chips, db, fetch, geo, masks, status
+from . import adapters, alerting, artifacts, chips, dating, db, fetch, geo, masks, status
 from .log import log
-from .recipes import REGISTRY as RECIPES
+from .recipes import REGISTRY as RECIPES, margin
 from .worker import handler
 
 #: How far back the photograph from before may lie. Long, because ground that is watched by
@@ -162,7 +162,7 @@ def _photograph(con, project, alert) -> dict:
                       else began, over := _over(con, incident["id"]))
         after = _first_clear(source, project, window, ground, since)
         if not after and dated_anew:        # nobody had been told yet, but there it was
-            there = _at(status.dated(con, latest)["by"]["t"])
+            there = _at(dating.dated(con, latest)["by"]["t"])
             after = _first_clear(source, project, window, ground, taken(there, began)[::-1])
         # What this job has not come to yet, the next one looks at.
         until = since[TRIES - 1].at if len(since) > TRIES else over
@@ -194,11 +194,14 @@ def _photograph(con, project, alert) -> dict:
 
 def _last_normal(con, first) -> datetime:
     """Until when the ground is known to have been without the change."""
-    happened = status.dated(con, first)
+    happened = dating.dated(con, first)
     if happened["after"]:
         return _at(happened["after"]["t"])
     end = _at(happened["by"]["t"]) - RADAR_REVISIT
-    if any(r["kind"] != "backtest" for r in status.looks_before(con, first)):
+    # That nobody was told before means something, unless single images show the change only
+    # faintly.
+    if not happened["likely"] and any(r["kind"] != "backtest"
+                                      for r in dating.looks_before(con, first)):
         return end
     # The first image of all shows whatever has happened since the ones the method learned
     # from: for a war, that can be years.
@@ -212,7 +215,7 @@ def _window(project, recipe, ground: dict) -> dict:
     from rasterio.windows import Window, transform as corner_of
     transform, *grid = adapters.analysis_grid(
         json.loads(project["aoi_geojson"]), project["analysis_crs"],
-        float(recipe.get("resolution_m") or RESOLUTION_M))
+        float(recipe.get("resolution_m") or RESOLUTION_M), margin(recipe, project))
     rows, cols = chips.focus(geo.rasterise(ground, project["analysis_crs"], transform,
                                            tuple(grid)))
     height, width = rows.stop - rows.start, cols.stop - cols.start

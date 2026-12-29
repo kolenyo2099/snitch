@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, NavLink, useNavigate, useParams } from "react-router";
 import { api, download } from "../api";
 import { Confirm, ErrorBox, Icon, Loading, Spinner, State } from "../components/ui";
-import { dates, daysAgo, km2, relative, schedule } from "../format";
+import { ago, ahead, dates, daysAgo, km2, schedule } from "../format";
 import { useAction, useApi, useTitle } from "../hooks";
 import type { SiteDetail, Work } from "../types";
 import { EventBrowser } from "./Events";
@@ -98,8 +98,8 @@ function Head({ s, onChange, reload }: {
           && <span>{dates(s.state.text)}</span>}
         <span className="dim">{[
           s.last_seen_at ? `Last clear image ${daysAgo(s.last_seen_at)}` : "No clear image yet",
-          s.last_checked_at && `checked ${relative(s.last_checked_at)}`,
-          s.next_check_at && `next check ${relative(s.next_check_at)}`,
+          s.last_checked_at && `checked ${ago(s.last_checked_at)}`,
+          s.next_check_at && `next check ${ahead(s.next_check_at)}`,
         ].filter(Boolean).join(" · ")}</span>
         <span className="dim">{km2(s.area_km2)} · {schedule(s.schedule_cron)}</span>
       </div>

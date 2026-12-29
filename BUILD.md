@@ -390,6 +390,10 @@ A date on which less than `min_valid_fraction` of the site (70%) was visible is 
 does not become a weak alert, it becomes a visible gap. What could be seen is always rounded down:
 69.7% must not read as the 70% it falls short of.
 
+Whether a site can still be seen is judged when the last of the waiting images has had its first
+look, not after each of them. Otherwise every site would begin, and return from every outage, with
+the news that nobody has seen it for weeks.
+
 ### 9.2 Problems
 
 A problem is kept as one open record that says since when, not as one warning per cloudy day, and
@@ -573,7 +577,10 @@ have been, how many confirmed, and on which dates somebody would have been told.
 
 - Before and after always have the same colours, from one range of values per site. Two pictures
   stretched one by one make change up.
-- "Before" is the clearest recent image from before the change began, not simply the last one.
+- "Before" is the clearest recent image from before the change began, not simply the last one. Only
+  images that this method has scored, or learned from, are known to be from before. One that another
+  method could read and this one could not yet may show the change already, and two pictures that
+  look the same make a real change look like a false alarm.
 - The change is outlined, not covered.
 - Every picture says which day it was taken.
 - What radar found is shown on photographs as well (`photographs.py`): the last clear one from

@@ -5,7 +5,7 @@ import { Spark } from "../components/Chart";
 import { EventItem, EventList, keepPlaces, NotSaved, useVerdicts } from "../components/Events";
 import { Problems } from "../components/Problems";
 import { ErrorBox, Icon, Loading, Notice, Segmented, State } from "../components/ui";
-import { daysAgo, plural, relative } from "../format";
+import { ahead, daysAgo, plural } from "../format";
 import { useApi, useMedia, useRemembered, useTitle } from "../hooks";
 import { WorldMap } from "../map";
 import type { Level, Overview as Data, Site, SiteEvent } from "../types";
@@ -189,7 +189,7 @@ function SiteRow({ s }: { s: Site }) {
           <p className="small dim">
             {on.map((m) => m.name).join(", ")}<br />
             {s.last_seen_at ? `Last clear image ${daysAgo(s.last_seen_at)}` : "No image yet"}
-            {s.next_check_at && `, next check ${relative(s.next_check_at)}`}
+            {s.next_check_at && `, next check ${ahead(s.next_check_at)}`}
           </p>
         </div>
         <Spark items={recent.slice(-24)} label={`Ground that differed from normal on the last ${

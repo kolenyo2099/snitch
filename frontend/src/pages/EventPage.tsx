@@ -8,7 +8,7 @@ import {
   Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Segmented, Spinner, Switch,
 } from "../components/ui";
 import {
-  area, capital, CHANNEL, coordinates, dates, day, moment, percent, relative, score, SEVERITY,
+  ago, area, capital, CHANNEL, coordinates, dates, day, moment, percent, score, SEVERITY,
   story, tight,
 } from "../format";
 import { useAction, useApi, useRemembered, useTitle, Waiting } from "../hooks";
@@ -83,7 +83,7 @@ function Inside({ a, e, late, onChange, onLate }: {
           <Verdicts value={e.user_status} what="this event"
                     onChange={(user_status) => save("verdict", { user_status })} />
           <span className="dim small grow" role="status">{busy === "verdict" ? "Saving…"
-            : e.user_status !== "new" && e.decided_at ? `Decided ${relative(e.decided_at)}` : ""}</span>
+            : e.user_status !== "new" && e.decided_at ? `Decided ${ago(e.decided_at)}` : ""}</span>
           {!e.user_note && !writing && (
             <button type="button" className="btn quiet" onClick={() => setWriting(true)}>
               <Icon name="note" size={16} />Add a note</button>)}

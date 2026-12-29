@@ -1,4 +1,4 @@
-import type { Now, Polarity, Severity, Verdict } from "./types";
+import type { Level, Now, Polarity, Severity, Verdict } from "./types";
 
 // --- time --------------------------------------------------------------------
 // Images carry the day they were taken, in UTC, as the satellite's own catalogue does.
@@ -36,12 +36,17 @@ function span(ms: number): string {
   return plural(Math.round(ms / DAY / 365), "year");
 }
 
-/** "3 hours ago", "in 20 minutes". */
-export function relative(iso: string | null | undefined): string {
+/** "3 hours ago". The clock here may be behind the server's: what has happened has happened. */
+export function ago(iso: string | null | undefined): string {
   if (!iso) return "never";
   const ms = Date.now() - Date.parse(iso);
-  if (Math.abs(ms) < MINUTE) return "just now";
-  return ms > 0 ? `${span(ms)} ago` : `in ${span(-ms)}`;
+  return ms < MINUTE ? "just now" : `${span(ms)} ago`;
+}
+
+/** "in 20 minutes", about something that is still to come. */
+export function ahead(iso: string): string {
+  const ms = Date.parse(iso) - Date.now();
+  return ms < MINUTE ? "any moment now" : `in ${span(ms)}`;
 }
 
 /** How long ago an image was taken, in whole days: the hour of the overpass says nothing. */
@@ -123,6 +128,10 @@ export const VERDICT: Record<Verdict, string> = {
   new: "Not reviewed", true: "Real change", false: "False alarm", unclear: "Not sure yet",
   acknowledged: "Seen",
 };
+
+/** Not started, or paused: what has not been learned yet is not being learned either. */
+export const resting = (s: { state: { level: Level } }) =>
+  s.state.level === "setup" || s.state.level === "paused";
 
 const NOW: Record<Now, string> = {
   seen: "still there", faint: "fading", hidden: "under cloud", gone: "no longer visible",

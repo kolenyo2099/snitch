@@ -517,7 +517,7 @@ figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { m
 /* --- settings ------------------------------------------------------------------------------------------ */
 
 .settings .panel > h2 + p { margin-top: 2px; }
-.settings h3 { margin-top: 20px; }
+.settings .panel h3 { margin-top: 20px; }
 .channels { border: 1px solid var(--line); border-radius: var(--round); margin-top: 14px; }
 .channels > li { padding: 14px 16px; }
 .channels > li + li { border-top: 1px solid var(--line); }

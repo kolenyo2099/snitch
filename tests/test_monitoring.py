@@ -756,6 +756,46 @@ def test_the_before_picture_shows_the_site_before_it_changed(site, monkeypatch):
     assert all(before < changed <= after for before, after in seen), seen
 
 
+def test_an_image_only_another_method_could_read_is_not_the_one_from_before(site,
+                                                                              monkeypatch):
+    """The archive did not answer when it was this method's turn. The next image shows the
+    change, and so did the one in between: next to it nobody would see a difference."""
+    from snitch import status
+    con, sky, pipeline = site
+    p = _project(con)
+    this = method(con, p)["id"]
+    con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) SELECT id,'burn_severity_optical','1.0','{}','active',"
+        "created_at,created_at FROM project WHERE id=?", (p["id"],))
+    began = str(sky.passes()[-2].date())
+    sky.changed, real, down = began, pipeline._read, True
+
+    def read(project, recipe, adapter, scene):
+        if down and recipe["id"] == p["recipe_id"] and scene.datetime[:10] == began:
+            raise OSError("the archive did not answer")
+        return real(project, recipe, adapter, scene)
+    monkeypatch.setattr(pipeline, "_read", read)
+    # Without a channel a message waits for one, and these nights skip every pause.
+    monkeypatch.setitem(worker.HANDLERS, "notify", lambda *a: None)
+    sky.shown = lambda day: day <= began
+    next_night(con, p)
+    sky.shown = lambda day: True
+    next_night(con, p)
+    assert con.execute("SELECT 1 FROM observation WHERE status='usable' AND sensed_at LIKE ?",
+                       (began + "%",)).fetchone(), "the other method has seen it"
+
+    def event():
+        return next(e for e in status.events(con)["items"] if e["method"]["id"] == this)
+    assert event()["opened_at"][:10] > began
+    assert event()["pictures"]["before"]["taken"] < began
+    down = False
+    for _ in range(4):
+        next_night(con, p)
+    assert event()["opened_at"][:10] == began
+    assert event()["pictures"]["before"]["taken"] < began
+
+
 def test_an_event_says_between_which_images_it_happened(site):
     """An image with a cloud over that very ground narrows nothing down, and ground that
     looked changed at the first clear look may have been so for years."""

@@ -7,7 +7,7 @@ import { OrbitField, ScheduleField, type Pass } from "../components/SiteFields";
 import {
   Confirm, Dialog, ErrorBox, Field, Fold, Icon, Loading, Notice, Spinner, Switch, Tag, type Tone,
 } from "../components/ui";
-import { day, plural } from "../format";
+import { day, plural, resting } from "../format";
 import { useAction, useApi } from "../hooks";
 import type {
   Method, Recipe, Rehearsal as Rehearsed, Result, SiteDetail, Supply, Values,
@@ -147,7 +147,8 @@ function MethodCard({ s, m, recipe, reload }: {
   const items = history.data?.items ?? [];
   const past = items.filter((i) => i.status !== "failed").length;
   const wrong = Object.keys(draft.errors).length > 0;
-  const state = STATE[m.state], watched = m.state !== "off";
+  const state = m.state === "learning" && resting(s) ? null : STATE[m.state];
+  const watched = m.state !== "off";
 
   const change = (what: string, body: MethodChange, done?: string) => run(what, async () => {
     const got = await api.changeMethod(s.uuid, m.id, body);

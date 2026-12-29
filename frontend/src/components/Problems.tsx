@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { api } from "../api";
 import { useAction } from "../hooks";
-import { dates, relative } from "../format";
+import { ago, dates } from "../format";
 import type { Problem } from "../types";
 import { ErrorBox, Icon, Spinner } from "./ui";
 
@@ -25,7 +25,7 @@ export function Problems({ items, onChange, withSite }: {
                   && <> · <Link to={`/projects/${p.site.uuid}`}>{p.site.name}</Link></>}</h3>
                 <p>{dates(p.message)}</p>
                 {p.remedy && <p className="remedy"><Commands text={p.remedy} /></p>}
-                {!minor && <p className="small dim">Started {relative(p.since)}</p>}
+                {!minor && <p className="small dim">Started {ago(p.since)}</p>}
               </div>
               {!p.blocking && (
                 <button type="button" className="btn quiet small" disabled={busy === key}

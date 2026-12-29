@@ -4,7 +4,7 @@ import { Commands, Problems } from "../components/Problems";
 import {
   Confirm, ErrorBox, Facts, Field, Fold, Icon, Loading, Notice, Spinner, Switch, Tag,
 } from "../components/ui";
-import { bytes, capital, CHANNEL, moment, plural, relative } from "../format";
+import { ago, bytes, capital, CHANNEL, moment, plural } from "../format";
 import { useAction, useApi, useTitle } from "../hooks";
 import type { Channel, Health, Setting, Settings as All, Values } from "../types";
 
@@ -206,7 +206,7 @@ function ChannelCard({ id, form, state, onTested }: {
                   <span className="dim block">{form.keys[key].help}</span></>} />
         {state?.enabled && last && <Tag tone={last.error ? "bad" : "good"}
           icon={last.error ? "warning" : "check"} title={moment(last.at)}>
-          {last.status === "sent" ? "Last sent" : "Last one failed"} {relative(last.at)}</Tag>}
+          {last.status === "sent" ? "Last sent" : "Last one failed"} {ago(last.at)}</Tag>}
       </div>
       {form.errors[key] && <p className="error">{form.errors[key]}</p>}
       {on && (
@@ -294,7 +294,7 @@ function Storage({ form, health, reload }: { form: Form; health?: Health; reload
       {health && (
         <Facts items={[
           ["Background worker", w!.ok ? w!.last_seen_at ? `Running, last sign of life ${
-            relative(w!.last_seen_at)}` : "Has not been started yet"
+            ago(w!.last_seen_at)}` : "Has not been started yet"
             : <span className="bad">{w!.hint && <Commands text={w!.hint} />}</span>],
           ["Pictures and rasters", bytes(health.storage.artifact_bytes)],
           ["Free on the disk", bytes(health.storage.disk_free_bytes)],

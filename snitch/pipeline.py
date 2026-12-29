@@ -1431,7 +1431,7 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
             return _record_blind(con, p, m, recipe, det, params, look, row)
         scored = _score(con, p, m, recipe, det, params, look, base, kind)
         return _conclude(con, p, m, recipe, det, params, look, base, scored, row,
-                         baseline_id, adapter, recent)
+                         baseline_id, recent)
     except Exception as e:  # noqa: BLE001
         # A gap in the history reads as quiet skies, so an attempt that failed for good
         # leaves a row saying so. While the queue will still try again, it does not.
@@ -1484,7 +1484,7 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
 
 
 def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, row: dict,
-              baseline_id, adapter, recent) -> dict:
+              baseline_id, recent) -> dict:
     """Judge, illustrate, and store it all at once."""
     scene, kind, polarity = look.scene, row["kind"], det.spec.score_polarity
     crs, transform = look.data["_crs"], look.data["_transform"]
@@ -1535,7 +1535,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             history=[h["score"] for h in past], valid_fraction=look.valid_fraction,
             caveats=caveats, polarity=polarity,
             lead=alerting.lead(s, needed), notes=scored.layers.get("assumptions"))
-        chip_ids = _render_chips(con, p, recipe, adapter, look, s.mask, params, recent,
+        chip_ids = _render_chips(con, p, recipe, m["id"], base, look, s.mask, params, recent,
                                  before=s.event.opened_at if s.event else scene.datetime)
         llm = None
         try:
@@ -1549,7 +1549,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
                                    caveats=caveats)
     if kind == "backtest" and summary["new_area_m2"]:
         summary["aux"]["calibration_chips"] = _render_chips(
-            con, p, recipe, adapter, look, scored.kept & ~standing, params, recent,
+            con, p, recipe, m["id"], base, look, scored.kept & ~standing, params, recent,
             before=scene.datetime)
 
     def store(array, **meta):
@@ -1612,8 +1612,13 @@ def _cloud_near(look: Look, mask: np.ndarray, distance_px: int = 20) -> bool:
 
 # --- pictures --------------------------------------------------------------
 
-def _before_frame(con, project, recipe, bands, before: str, like: Look, recent):
-    """The clearest recent look from before the change began, as (data, date) or None."""
+def _before_frame(con, project, recipe, bands, methodology_id: int, base, before: str,
+                  like: Look, recent):
+    """The clearest recent look from before the change began, as (data, date) or None.
+
+    Only images that this method has scored, or learned from, are known to be from before.
+    One that it could not read yet, but another method could, may show the change already,
+    and two pictures that look the same make a real change look like a false alarm."""
     shape = next(v.shape for k, v in like.data.items() if not k.startswith("_"))
     held = [l for l in recent or [] if l.scene.datetime < before]
     if held:
@@ -1621,9 +1626,13 @@ def _before_frame(con, project, recipe, bands, before: str, like: Look, recent):
         return best.shown, best.scene.datetime[:10]
     rows = con.execute(
         "SELECT stac_item_json, adapter, scene_id, sensed_at FROM observation"
-        f" WHERE project_id=? AND status='usable' AND {_of_sensor(recipe['sensor'])}"
-        " AND sensed_at<? ORDER BY sensed_at DESC LIMIT 12",
-        (project["id"], before)).fetchall()
+        f" WHERE project_id=:site AND status='usable' AND {_of_sensor(recipe['sensor'])}"
+        " AND sensed_at<:before AND (:learned IS NULL"
+        " OR id IN (SELECT value FROM json_each(:learned)) OR id IN (SELECT"
+        " target_observation_id FROM run WHERE methodology_id=:method AND status='ok'))"
+        " ORDER BY sensed_at DESC LIMIT 12",
+        {"site": project["id"], "before": before, "method": methodology_id,
+         "learned": json.dumps(base["meta"]["observation_ids"]) if base else None}).fetchall()
     clear = con.execute(
         "SELECT scene_id FROM observation WHERE project_id=? AND valid_fraction>=0.95",
         (project["id"],)).fetchall()
@@ -1680,12 +1689,13 @@ def _site_picture(con, project, recipe, params, look: Look) -> dict | None:
                                    look.data["_crs"])}
 
 
-def _render_chips(con, project, recipe, adapter, look: Look, mask, params, recent,
-                  before: str) -> dict:
+def _render_chips(con, project, recipe, methodology_id: int, base, look: Look, mask, params,
+                  recent, before: str) -> dict:
     """Before frame is the last usable pre-event observation, same stretch as after."""
     bands = chips.display_bands(recipe)
     stretch = _stretch(params, look, bands)
-    frame = _before_frame(con, project, recipe, bands, before, look, recent)
+    frame = _before_frame(con, project, recipe, bands, methodology_id, base, before, look,
+                          recent)
     # As recorded, clouds included: whoever judges the change should see what the satellite
     # saw, not a picture with holes in it.
     pngs = chips.render(frame[0] if frame else None, look.shown, mask, stretch,

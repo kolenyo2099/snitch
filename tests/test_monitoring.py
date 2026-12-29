@@ -206,6 +206,26 @@ def test_one_method_in_trouble_does_not_stop_the_other(site, monkeypatch):
     assert db.pending(con, "baseline", p["id"], methodology_id=second)
 
 
+def test_a_method_that_is_off_learns_nothing_and_has_no_problems(site):
+    """Switched off while its work was under way, or by an earlier version."""
+    con, sky, _ = site
+    p = _project(con)
+    off = con.execute(
+        "INSERT INTO project_methodology(project_id,recipe_id,recipe_version,params_json,"
+        "status,created_at,updated_at) VALUES (?,'general_change_optical','2.0','{}','off',"
+        "?,?)", (p["id"], db.now(), db.now())).lastrowid
+    con.execute("INSERT INTO project_methodology(project_id,recipe_id,recipe_version,"
+                "params_json,status,created_at,updated_at) SELECT id,recipe_id,"
+                "recipe_version,params_json,'on',created_at,updated_at FROM project")
+    db.condition(con, "BASELINE_TOO_SHORT", "error", "...", p["id"],
+                 key="general_change_optical")
+    db.enqueue(con, "baseline", {"project_id": p["id"], "methodology_id": off}, p["id"])
+    worker.run_one(con)
+    assert not sky.loads
+    night(con, p)
+    assert sky.loads and not problems(con)
+
+
 def test_after_two_months_offline_the_gap_is_filled(site):
     con, sky, _ = site
     p = _project(con)
@@ -447,6 +467,114 @@ def test_radar_from_another_orbit_is_never_compared(site):
     sky.orbits = (37,)                          # the satellite was moved
     night(con, p)
     assert "now pass this site on 37" in problems(con)["ORBIT_MISMATCH"]["message"]
+
+
+class BothEyes(Sky):
+    """Photographs, and radar when the archive for that is asked."""
+    radar_down = False
+
+    def search(self, aoi, start, end, collection=None, **asked):
+        if collection and self.radar_down:
+            raise ConnectionError("the radar archive did not answer")
+        self.orbits = (110,) if collection else (None,)
+        return super().search(aoi, start, end, collection, **asked)
+
+
+@pytest.fixture
+def building_site(site, monkeypatch):
+    con, _, pipeline = site
+    sky = BothEyes()
+    monkeypatch.setattr(pipeline.adapters, "first_healthy", lambda prefs, sensor=None: sky)
+    monkeypatch.setattr(pipeline.adapters, "get_adapter", lambda name: sky)
+    p = _project(con)
+    con.execute("UPDATE project SET recipe_id='construction_optical', s1_relative_orbit=110,"
+                " params_json=?", (json.dumps(pipeline.RECIPES["construction_optical"]
+                                              ["defaults"]),))
+    con.execute("DELETE FROM project_methodology")
+    return con, sky, p
+
+
+def _streams(con):
+    return [json.loads(r["summary_json"])["aux"]["streams"] for r in runs(con, status="ok")]
+
+
+def test_building_work_is_watched_without_radar_and_with_it_once_that_is_back(building_site):
+    """The archive was down for the hour in which the site learned. That was called an
+    outage of the site, though it was being watched, and it stayed without radar for good."""
+    from snitch import status
+    con, sky, p = building_site
+    sky.radar_down = True
+    night(con, p)
+    assert _streams(con) and all(s == ["optical"] for s in _streams(con))
+    wrong, now = problems(con), status.overview(con)["sites"][0]
+    assert wrong.keys() == {"RADAR_MISSING"} and "did not answer" in \
+        wrong["RADAR_MISSING"]["message"]
+    assert now["state"]["level"] == "watching"
+
+    sky.radar_down = False
+    con.execute("DELETE FROM run")
+    night(con, p)
+    assert problems(con).keys() == {"RADAR_MISSING"}, "not again every night"
+    con.execute("DELETE FROM run")
+    con.execute("UPDATE project_methodology SET baseline_attempted_at=?",
+                (ago(8).isoformat(),))
+    night(con, p)
+    con.execute("DELETE FROM run")
+    night(con, p)
+    assert all(s == ["optical", "radar"] for s in _streams(con))
+    assert not problems(con)
+
+
+def test_one_missing_radar_image_is_noted_until_the_next_one_comes(building_site):
+    con, sky, p = building_site
+    night(con, p)
+    assert not problems(con)
+    con.execute("DELETE FROM run")
+    sky.radar_down = True
+    night(con, p)
+    assert "judged by the photograph alone" in problems(con)["RADAR_MISSING"]["message"]
+    con.execute("DELETE FROM run")
+    sky.radar_down = False
+    night(con, p)
+    assert not problems(con)
+
+
+def test_an_orbit_without_radar_images_is_said_to_have_none(building_site):
+    """"Only 0 radar images were found", and a hint to check the internet connection."""
+    con, sky, p = building_site
+    con.execute("UPDATE project SET s1_relative_orbit=37")
+    night(con, p)
+    said = problems(con)["RADAR_MISSING"]
+    assert "there are no radar images of this site from its orbit" in said["message"]
+    assert "another orbit" in json.loads(said["detail_json"])["remedy"]
+
+
+def test_looking_back_too_far_is_no_problem_of_the_site(site):
+    """There is nothing from before 2017. A site that was being watched said for ever that
+    it had too few images to learn from, and sent that out."""
+    from snitch import status
+    con, _, pipeline = site
+    p = _project(con)
+    night(con, p)
+    db.enqueue(con, "backtest", {"project_id": p["id"], "years": 4}, p["id"])
+    _drain(con, 50)
+    job = con.execute("SELECT * FROM job WHERE kind='backtest'").fetchone()
+    assert job["status"] == "done" and "Found 0 clear images" in job["progress_note"]
+    assert not problems(con)
+    assert status.overview(con)["sites"][0]["state"]["level"] == "watching"
+
+
+def test_a_site_that_learned_from_few_images_is_being_watched_all_the_same(site):
+    from snitch import status
+    con, sky, _ = site
+    sky.shown = lambda day: day[8] in "01" or day > str(ago(60).date())
+    kept = [d for d in sky.passes() if sky.shown(str(d.date()))]
+    sky.passes = lambda: kept[-25:]
+    p = _project(con)
+    night(con, p)
+    said = problems(con)["BASELINE_TOO_SHORT"]
+    assert said["severity"] == "warning" and "Its scores are less certain" in said["message"]
+    assert status.overview(con)["sites"][0]["state"]["level"] == "watching"
 
 
 def test_silence_from_the_satellite_is_reported(site):

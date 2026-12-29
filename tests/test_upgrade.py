@@ -104,6 +104,14 @@ def test_an_old_event_is_no_larger_than_its_site_and_new_only_once(taken_over):
         "new change", "change still there", "change still there"]
 
 
+def test_what_is_normal_is_not_learned_once_for_every_image_that_waited(taken_over):
+    """The first version queued it again with each of them: an hour of reading images for
+    a site that had been switched on with a month to catch up on."""
+    left = {r["kind"]: r["n"] for r in taken_over.execute(
+        "SELECT kind, COUNT(*) n FROM job WHERE status IN ('queued','leased') GROUP BY kind")}
+    assert left == {"run": 1}, "the image that waited is still there, and asks for it"
+
+
 def test_every_page_of_an_old_installation_opens(taken_over, client):
     v1 = "/api/v1"
     p, *_ = client.get(f"{v1}/projects").json()["items"]

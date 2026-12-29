@@ -35,7 +35,8 @@ def problems(con, project_id: int | None = None) -> list[dict]:
         seen = r["last_seen_at"] or r["occurred_at"]
         detail = json.loads(r["detail_json"] or "{}")
         key = detail.get("key")
-        title = (f"{doing(key, {})} failed" if r["code"] == "RUN_FAILED" and key
+        title = (f"{doing(key.partition(':')[0], {})} failed"
+                 if r["code"] == "RUN_FAILED" and key
                  else explain.problem_title(r["code"]))
         g = groups.setdefault((r["project_id"], r["code"], key), {
             "code": r["code"], "title": title, "ids": [],

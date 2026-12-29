@@ -33,6 +33,7 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 | Thin cloud and its shadow were changes | The site's own clear weather shows them |
 | Steep ground was never left out, because the elevation could not be read without an account | It is read from public files. Forest edges no longer count as cliffs, nor the floor of a narrow valley as a slope |
 | One message for every patch, and one for every small change seen once, half of which are gone on the next image | One message per site and night. Small changes wait for a second image |
+| Snitch cried wolf about itself too. A method kept its error after it was switched off, and a site that was being watched was "not being watched properly" because someone had looked back to years without images | Only what keeps a method that is on from seeing is a problem of the site |
 
 ## Who gets in
 
@@ -62,6 +63,8 @@ opening it. What changed, is it real, and is anything being missed?
   that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
+- Two installations that the first version had run itself were taken over: verdicts and notes are still
+  there, old problems are closed, and the work it had queued up a dozen times over is done once.
 - All screens were used in a browser on that data, from 320 to 1,360 pixels wide.
 - The terrain rules were compared on the real elevation of 13 places.
 

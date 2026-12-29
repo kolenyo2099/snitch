@@ -86,13 +86,13 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
     done = threading.Event()
     threading.Thread(target=_keep_alive, args=(job["id"], job["kind"], done),
                      daemon=True).start()
-    about = {"job": job["id"], "kind": job["kind"]}
+    about, key = {"job": job["id"], "kind": job["kind"]}, db.work_key(job["kind"], payload)
     try:
         if fn is None:
             raise KeyError(f"no handler for job kind {job['kind']!r}")
         fn(con, job, payload)
         db.finish(con, job["id"])
-        db.resolve(con, job["project_id"], "RUN_FAILED", key=job["kind"])
+        db.resolve(con, job["project_id"], "RUN_FAILED", key=key)
         log.info("job done", extra={"extra": about})
     except StopWorker:
         _rollback(con)              # never leave a half-open transaction behind
@@ -112,7 +112,7 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
             by_hand = {"remedy": "Start it again in the settings of this site."} \
                 if job["kind"] in ("backtest", "reanalyse") else {}
             db.condition(con, "RUN_FAILED", "error", f"{doing(job['kind'], payload)} failed: {why}",
-                         project_id=job["project_id"], key=job["kind"],
+                         project_id=job["project_id"], key=key,
                          detail={"traceback": err, "job_id": job["id"], **by_hand})
     finally:
         done.set()

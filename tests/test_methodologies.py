@@ -85,6 +85,29 @@ def test_radar_can_be_added_to_a_site_that_so_far_had_only_optical_images(client
         "the source list Snitch chose has to grow with the site"
 
 
+def test_what_was_wrong_with_a_method_ends_when_it_is_switched_off(client, records):
+    """Advised to add a radar method because of the clouds, and to do without the other, one
+    had a site that said for ever that it could not see."""
+    con = records.con
+    s = records.site(recipe="vegetation_loss_optical", learned=False)
+    con.execute("UPDATE project SET adapter_preference='[\"earthsearch\",\"planetary\"]'")
+    url = f"/api/v1/projects/{s['uuid']}/methodologies"
+    radar = client.post(url, json={"recipe_id": "site_activity_radar",
+                                   "s1_relative_orbit": 110}).json()["id"]
+    for code, key in (("BASELINE_TOO_SHORT", "vegetation_loss_optical"),
+                      ("PERSISTENT_OCCLUSION", "S2"), ("ORBIT_MISMATCH", "S1"),
+                      ("RUN_FAILED", f"baseline:{s['mid']}"), ("RUN_FAILED", f"run:{radar}")):
+        db.condition(con, code, "error", "...", project_id=s["id"], key=key)
+    assert client.patch(f"{url}/{s['mid']}", json={"on": False}).json()["state"] == "off"
+
+    now = client.get("/api/v1/overview").json()["sites"][0]
+    assert {g["code"] for g in now["problems"]} == {"ORBIT_MISMATCH", "RUN_FAILED"}, \
+        "those of the method that goes on are still there"
+    assert con.execute("SELECT json_extract(detail_json,'$.key') FROM diagnostic WHERE"
+                       " code='RUN_FAILED' AND resolved_at IS NULL").fetchone()[0] == \
+        f"run:{radar}"
+
+
 def test_a_source_list_somebody_chose_is_not_changed_behind_their_back(client):
     p = _create(client, recipe_id="vegetation_loss_optical", s1_relative_orbit=88,
                 adapter_preference=["earthsearch"])

@@ -295,30 +295,34 @@ _BACKFILL = {
                          " WHERE o.id=run.target_observation_id)",
     ("run", "sensed_at"): "UPDATE run SET sensed_at=(SELECT sensed_at FROM observation o"
                           " WHERE o.id=run.target_observation_id)",
-    # Verdicts and notes used to belong to single alerts. The event takes over the last
-    # verdict anybody gave, and every note.
-    ("incident", "user_status"):
-        "UPDATE incident SET user_status=COALESCE((SELECT user_status FROM alert a"
-        " WHERE a.incident_id=incident.id AND a.user_status!='new'"
-        " ORDER BY a.sensed_at DESC, a.id DESC LIMIT 1), 'new')",
-    ("incident", "user_note"):
-        "UPDATE incident SET user_note=(SELECT group_concat(user_note, char(10)) FROM"
-        " (SELECT user_note FROM alert a WHERE a.incident_id=incident.id AND"
-        " TRIM(user_note)!='' GROUP BY user_note ORDER BY MIN(a.sensed_at)))",
-    # Areas used to be added up over all dates, so an event could be larger than its site.
-    ("incident", "told_json"):
-        "UPDATE incident SET cumulative_area_m2=COALESCE((SELECT MAX(changed_area_m2) FROM"
-        " alert a WHERE a.incident_id=incident.id), cumulative_area_m2)",
-    ("alert", "reason"):
-        "UPDATE alert SET reason=CASE WHEN EXISTS (SELECT 1 FROM alert e WHERE"
-        " e.incident_id=alert.incident_id AND (e.sensed_at, e.id)<(alert.sensed_at, alert.id))"
-        " THEN 'seen' ELSE 'opened' END",
-    # Problems were never closed when they were over, so a site that is fine would open
-    # with a list of old ones for ever. What still holds is reported again at the next check.
-    ("diagnostic", "last_seen_at"):
-        "UPDATE diagnostic SET resolved_at=strftime('%Y-%m-%dT%H:%M:%S+00:00','now')"
-        " WHERE resolved_at IS NULL",
 }
+
+#: What the first version wrote down that this one would misread. Put right once, when a
+#: database of that version is opened for the first time.
+_FROM_FIRST_VERSION = (
+    # Verdicts and notes belonged to single alerts. The event takes over the last verdict
+    # anybody gave, and every note.
+    "UPDATE incident SET user_status=COALESCE((SELECT user_status FROM alert a"
+    " WHERE a.incident_id=incident.id AND a.user_status!='new'"
+    " ORDER BY a.sensed_at DESC, a.id DESC LIMIT 1), 'new')",
+    "UPDATE incident SET user_note=(SELECT group_concat(user_note, char(10)) FROM"
+    " (SELECT user_note FROM alert a WHERE a.incident_id=incident.id AND"
+    " TRIM(user_note)!='' GROUP BY user_note ORDER BY MIN(a.sensed_at)))",
+    # Areas were added up over all dates, so an event could be larger than its site.
+    "UPDATE incident SET cumulative_area_m2=COALESCE((SELECT MAX(changed_area_m2) FROM"
+    " alert a WHERE a.incident_id=incident.id), cumulative_area_m2)",
+    # Every date raised an alert, and none said why.
+    "UPDATE alert SET reason=CASE WHEN EXISTS (SELECT 1 FROM alert e WHERE"
+    " e.incident_id=alert.incident_id AND (e.sensed_at, e.id)<(alert.sensed_at, alert.id))"
+    " THEN 'seen' ELSE 'opened' END",
+    # Problems were never closed when they were over, so a site that is fine would open
+    # with a list of old ones for ever. What still holds is reported by the next check.
+    "UPDATE diagnostic SET resolved_at=strftime('%Y-%m-%dT%H:%M:%S+00:00','now')"
+    " WHERE resolved_at IS NULL",
+    # Learning what is normal was queued again for every image that waited for it. The
+    # first of those images asks for it again, once.
+    "DELETE FROM job WHERE kind='baseline' AND status IN ('queued','leased')",
+)
 
 
 def _columns(con, table: str) -> set[str]:
@@ -332,6 +336,7 @@ def _migrate(con) -> None:
         if "methodology_id" not in _columns(con, table):
             con.execute(f"ALTER TABLE {table} ADD COLUMN methodology_id INTEGER"
                         f" REFERENCES project_methodology(id)")
+    first_version = "told_json" not in _columns(con, "incident")
     for table, cols in _ADDED_COLUMNS.items():
         have = _columns(con, table)
         for col, decl in cols:
@@ -340,6 +345,9 @@ def _migrate(con) -> None:
                 backfill = _BACKFILL.get((table, col))
                 if backfill:
                     con.execute(backfill)
+    if first_version:       # or a new database, where there is nothing to put right
+        for statement in _FROM_FIRST_VERSION:
+            con.execute(statement)
     # Every alert raised before sightings were recorded is itself one.
     if not con.execute("SELECT 1 FROM sighting LIMIT 1").fetchone():
         con.execute("INSERT OR IGNORE INTO sighting(incident_id, run_id, state, area_m2,"
@@ -477,12 +485,21 @@ def reap(con) -> int:
         (now(), "The worker stopped without finishing this job on every attempt; it may "
                 "have run out of memory.", now())).fetchall()
     for job in dead:
+        payload = json.loads(job["payload_json"])
         condition(con, "RUN_FAILED", "error",
                   f"A {job['kind']} job was abandoned: the worker stopped {job['attempts']}"
                   " times while running it, which usually means it ran out of memory. Try "
-                  "a smaller area.", project_id=job["project_id"], key=job["kind"],
+                  "a smaller area.", project_id=job["project_id"],
+                  key=work_key(job["kind"], payload),
                   detail={"job_id": job["id"], "kind": job["kind"]})
     return len(dead)
+
+
+def work_key(kind: str, payload: dict) -> str:
+    """Which failures are the same problem: this kind of work, for this method. By kind
+    alone, one method's success would hide that another one fails on every image."""
+    method = payload.get("methodology_id")
+    return f"{kind}:{method}" if method else kind
 
 
 def beat(con, name: str, detail: str | None = None) -> None:
@@ -540,14 +557,9 @@ def finish(con, job_id: int, error: str | None = None):
     return status
 
 
-def _normalise(code: str, severity: str, detail: dict | None) -> tuple[str, dict]:
+def _with_remedy(code: str, detail: dict | None) -> dict:
     from .explain import DIAGNOSTICS
-    expected_severity, _, remedy = DIAGNOSTICS.get(code, (severity, "", None))
-    # Preserve an intentionally stronger call-site severity, but normalize ordinary
-    # writes to the stable taxonomy.
-    levels = {"info": 0, "warning": 1, "error": 2}
-    severity = max((severity, expected_severity), key=lambda s: levels.get(s, 0))
-    return severity, {**(detail or {}), "remedy": (detail or {}).get("remedy", remedy)}
+    return {"remedy": DIAGNOSTICS.get(code, ("", None))[1], **(detail or {})}
 
 
 def condition(con, code: str, severity: str, message: str, project_id: int | None = None,
@@ -558,8 +570,9 @@ def condition(con, code: str, severity: str, message: str, project_id: int | Non
     One open row per project, code and ``key``, refreshed in place, so a monitor that has
     been blind for a month reads "blind since 3 June" rather than thirty separate
     warnings. An acknowledged condition stays acknowledged until it clears; ``resolve``
-    closes it, and only then can it be raised again."""
-    severity, detail = _normalise(code, severity, detail)
+    closes it, and only then can it be raised again. An "error" keeps a site from being
+    watched, and is what people get a message about."""
+    detail = _with_remedy(code, detail)
     if key is not None:
         detail["key"] = key
     t = now()
@@ -587,11 +600,28 @@ def resolve(con, project_id: int | None, *codes: str, key: str | None = None) ->
     return con.execute(sql, args).rowcount
 
 
+def drop_orphans(con, project_id: int) -> None:
+    """End the problems of methods that are off or gone, and of a kind of image that no
+    method looks at any more. A site that was given radar because of the clouds would
+    otherwise say for ever that it cannot see."""
+    from .recipes import REGISTRY
+    on = [m for m in ensure_methodologies(con, project_id) if m["status"] != OFF]
+    recipes = [REGISTRY[m["recipe_id"]] for m in on if m["recipe_id"] in REGISTRY]
+    unused = {*REGISTRY, "S1", "S2"} - {r[k] for r in recipes for k in ("id", "sensor")}
+    working = {str(m["id"]) for m in on}
+    for r in con.execute(
+            "SELECT id, json_extract(detail_json, '$.key') key FROM diagnostic WHERE"
+            " project_id=? AND resolved_at IS NULL", (project_id,)).fetchall():
+        method = (r["key"] or "").partition(":")[2]
+        if r["key"] in unused or (method and method not in working):
+            con.execute("UPDATE diagnostic SET resolved_at=? WHERE id=?", (now(), r["id"]))
+
+
 def diagnostic(con, code: str, severity: str, message: str,
                project_id: int | None = None, detail: dict | None = None):
     """Report something that happened once, usually to one scene. For a state that
     persists, use ``condition``."""
-    severity, detail = _normalise(code, severity, detail)
+    detail = _with_remedy(code, detail)
     # A scene-scoped fact is recorded once while it stays open: backtests and
     # re-analyses revisit the same scenes constantly, and without this the same
     # warning refloods the panel on every pass (4,305 copies of one fact). The next

@@ -113,6 +113,19 @@ def test_a_job_that_is_long_silent_keeps_its_lease(con, tmp_path, monkeypatch):
     assert renewed > job["lease_expires_at"]
 
 
+def test_one_method_that_works_does_not_hide_that_another_fails(con):
+    @worker.handler("moody")
+    def _moody(c, job, payload):
+        if payload["methodology_id"] == 1:
+            raise RuntimeError("not this one")
+    for method in (1, 2):
+        db.enqueue(con, "moody", {"methodology_id": method})
+        con.execute("UPDATE job SET max_attempts=1")
+        assert worker.run_one(con)
+    said = con.execute("SELECT * FROM diagnostic WHERE resolved_at IS NULL").fetchone()
+    assert "not this one" in said["message"]
+
+
 def test_a_job_that_works_again_takes_its_complaint_back(con):
     works = []
 
@@ -170,11 +183,12 @@ def test_progress_never_renews_a_finished_job(con):
     assert row["status"] == "done"            # no resurrected lease
 
 
-def test_diagnostic_includes_stable_severity_and_remedy(con):
-    db.diagnostic(con, "MISREGISTRATION", "info", "Shift exceeded tolerance.")
+def test_a_problem_comes_with_a_remedy_and_is_as_bad_as_whoever_reports_it_says(con):
+    """Raised to the worst its code can mean, "learned from few images" was an outage."""
+    db.diagnostic(con, "BASELINE_TOO_SHORT", "warning", "Learned from 20 clear images.")
     row = con.execute("SELECT severity, detail_json FROM diagnostic").fetchone()
     assert row["severity"] == "warning"
-    assert "shifted back" in json.loads(row["detail_json"])["remedy"]
+    assert "tries again by itself" in json.loads(row["detail_json"])["remedy"]
 
 
 def test_legacy_terrawatch_files_are_adopted(tmp_path, monkeypatch):

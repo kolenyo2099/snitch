@@ -383,8 +383,9 @@ does not become a weak alert, it becomes a visible gap. What could be seen is al
 ### 9.2 Problems
 
 A problem is kept as one open record that says since when, not as one warning per cloudy day, and
-is closed when it is no longer true. Codes, severities, titles and remedies are in
-`explain.DIAGNOSTICS`.
+is closed when it is no longer true, or when no method that is on is affected by it any more. An
+`error` means that something is not being watched; it is what a message goes out about. Titles and
+remedies are in `explain.DIAGNOSTICS`.
 
 | Code | |
 |---|---|
@@ -392,7 +393,8 @@ is closed when it is no longer true. Codes, severities, titles and remedies are 
 | `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days) |
 | `LOW_VALID_FRACTION`, `PERSISTENT_OCCLUSION` | The last image, or three and more in a row, were too cloudy. An image that ends inside the site is not counted |
 | `ORBIT_MISMATCH` | No radar image from the chosen orbit |
-| `BASELINE_TOO_SHORT` | Too few clear images to learn from |
+| `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |
+| `RADAR_MISSING` | "Construction" has no radar images to check its finds against |
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
 | `RUN_FAILED` | A job failed for good |
 | `NOTIFICATION_FAILED` | A channel does not deliver |

@@ -550,7 +550,8 @@ def _forget_radar(c, p) -> None:
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
                       " WHERE id=?", (db.now(), m["id"]))
-            db.resolve(c, p["id"], "BASELINE_TOO_SHORT", key=m["recipe_id"])
+            db.resolve(c, p["id"], "BASELINE_TOO_SHORT", "RADAR_MISSING",
+                       key=m["recipe_id"])
     db.resolve(c, p["id"], "ORBIT_MISMATCH")
     if p["status"] == "active":
         _check_now(c, p["id"])
@@ -706,6 +707,7 @@ def patch_methodology(uuid: str, methodology_id: int, body: MethodPatchIn, c=Dep
     if body.on is not None and body.on != (m["status"] != db.OFF):
         c.execute("UPDATE project_methodology SET status=?, updated_at=? WHERE id=?",
                   ("on" if body.on else db.OFF, db.now(), m["id"]))
+        db.drop_orphans(c, p["id"])
         if body.on and p["status"] == "active":
             _check_now(c, p["id"], m["id"])
     return {**next(x for x in status.methods(c, p["id"]) if x["id"] == m["id"]), **out}
@@ -787,6 +789,7 @@ def remove_methodology(uuid: str, methodology_id: int, c=Depends(con)):
             if json.loads(job["payload_json"]).get("methodology_id") == m["id"]:
                 c.execute("DELETE FROM job WHERE id=?", (job["id"],))
         c.execute("DELETE FROM project_methodology WHERE id=?", (m["id"],))
+        db.drop_orphans(c, p["id"])
     return Response(status_code=204)
 
 

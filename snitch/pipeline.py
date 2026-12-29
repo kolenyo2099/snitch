@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, db, fetch,
-               gee, explain, geo, masks, notify, photographs, seasons, vlm, worker)
+from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
+               fetch, gee, explain, geo, masks, notify, photographs, seasons, vlm, worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -38,6 +38,8 @@ NEIGHBOUR_WAIT = timedelta(hours=12)
 MAX_FAILURES = 3
 #: A site without enough clear images to learn from is asked about again this often.
 BASELINE_RETRY = timedelta(days=7)
+#: Fewer radar images than this say too little about what is normal.
+MIN_RADAR = 8
 #: Sentinel-2 is never further out than this. A larger estimate is the correlation being
 #: led astray by a real change, not a shifted image.
 MAX_SHIFT_PX = 3.0
@@ -178,6 +180,7 @@ def poll(con, job, payload):
     if project is None or project["status"] == "deleted" or (
             payload.get("scheduled") and project["status"] != "active"):
         return {"enqueued": 0, "skipped": project["status"] if project else "deleted"}
+    db.drop_orphans(con, project["id"])
     wanted = payload.get("methodology_id")
     ids = [r["id"] for r in db.ensure_methodologies(con, project["id"])
            if wanted in (None, r["id"]) and r["status"] != db.OFF]
@@ -796,13 +799,18 @@ def _request_baseline(con, project, m, before: str | None = None,
     with the baseline there is."""
     if db.pending(con, "baseline", project["id"], methodology_id=m["id"]):
         return False
-    if (m["baseline_error"] or not blocked) and m["baseline_attempted_at"] and \
-            _now() - _dt(m["baseline_attempted_at"]) < BASELINE_RETRY:
+    if (m["baseline_error"] or not blocked) and _just_learned(m):
         return False
     payload = {"project_id": project["id"], "methodology_id": m["id"]}
     db.enqueue(con, "baseline", {**payload, **({"before": before} if before else {}),
                                  **({"then_poll": True} if blocked else {})}, project["id"])
     return True
+
+
+def _just_learned(m) -> bool:
+    """Or tried to, which is as good a reason not to read years of images again."""
+    return bool(m["baseline_attempted_at"]) and \
+        _now() - _dt(m["baseline_attempted_at"]) < BASELINE_RETRY
 
 
 @handler("baseline")
@@ -812,12 +820,12 @@ def fit_baseline(con, job, payload):
     compared with normal instead of becoming part of it."""
     p, m, recipe, det, params, aoi = _ctx(con, payload["project_id"],
                                           payload.get("methodology_id"))
-    if p["status"] == "deleted":
-        return {"fitted": False, "skipped": "deleted"}
+    if p["status"] == "deleted" or m["status"] == db.OFF:
+        return {"fitted": False, "skipped": "nobody asks any more"}
     out = {"fitted": True, "observations": 0}
     if det.spec.needs_baseline:
         end = _dt(payload["before"]) if payload.get("before") else _now() - LOOK_BACK
-        out = _fit_baseline(con, job, p, m, recipe, det, params, end, "baseline")
+        out = _fit_baseline(con, job, p, m, recipe, det, params, end, live=True)
         if not out["fitted"]:
             con.execute("UPDATE project_methodology SET baseline_error=?,"
                         " baseline_attempted_at=?, updated_at=? WHERE id=?",
@@ -835,9 +843,15 @@ def fit_baseline(con, job, payload):
     return out
 
 
-def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: str) -> dict:
-    """Read the years before ``end`` and fit. Writes the artifact but does not decide what
-    it is for; returns ``fitted``, and either ``reason`` or what the caller must store."""
+_OTHER_ORBIT = ("If the radar satellite also passes on another orbit, choose that one in the "
+                "settings of this site.")
+
+
+def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool) -> dict:
+    """Read the years before ``end`` and fit. Writes the artifact and returns ``fitted``,
+    and either ``reason`` or what the caller must store. What falls short is a problem of
+    the site only when monitoring goes by it (``live``): that there are no images from
+    before 2017 is nothing to warn anybody about."""
     spec = recipe.get("baseline", {})
     years, need = spec.get("min_years", 2), spec.get("min_observations", 30)
     fewest = max(seasons.MIN_DATES, det.spec.min_baseline_observations // 4)
@@ -856,7 +870,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
         for n in range(2)]
     for since, until in windows:
         db.progress(con, job, 0, None, "Looking up which images exist…")
-        used, scenes = _search(con, p, recipe, since, until, purpose, max_cloud=60)
+        used, scenes = _search(con, p, recipe, since, until, "baseline", max_cloud=60)
         if adapter is not None and used.name != adapter.name:
             break                       # never one baseline from two sources
         adapter = used
@@ -892,7 +906,6 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
     items = [x.scene for x in clear]
     obs_ids = [_write_observation(con, p, x.scene, x.valid_fraction, x.masked, "usable",
                                   adapter_name=adapter.name) for x in clear]
-    key = m["recipe_id"]
     if len(clear) < fewest and unread:
         # Trouble with the source, not with the weather: worth another try soon.
         stack.close()
@@ -906,7 +919,10 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
                   f"Found {len(clear)} {kind} of this site from before {end.date()}; "
                   f"{recipe['display_name']} needs at least {fewest}, and works best with "
                   f"{need}.")
-        db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"], key=key)
+        if live:
+            db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"],
+                         key=recipe["id"], detail={"remedy": _OTHER_ORBIT}
+                         if recipe["sensor"] == "S1" else None)
         stack.close()
         return {"fitted": False, "observations": len(clear), "reason": reason}
     db.progress(con, job, len(stack), len(stack), "Working out what is normal in each season…")
@@ -922,8 +938,11 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
     stack.close()
     dates = (min(s.datetime for s in items), max(s.datetime for s in items))
     if det.spec.id == "builtup_dual":
-        obs_ids += _add_radar_baseline(con, p, recipe, det, fitted, _dt(dates[0]), end,
-                                       last)
+        ids, without = _add_radar_baseline(con, p, recipe, det, fitted, _dt(dates[0]), end,
+                                           last)
+        obs_ids += ids
+        if live:
+            _report_radar(con, p, recipe, without)
     artifact_id = bl.save(con, fitted, crs, transform, obs_ids, dates, det.spec.id,
                           det.spec.version, adapter=adapter.name)
     params = {**params, "_stretch": stretch}
@@ -934,23 +953,32 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, purpose: s
                        f"{fitted_on} GEE-served scenes",
              "asset_ids": [s.item["id"] for s in items], "dates": list(dates),
              "baseline_artifact_id": artifact_id, "observation_ids": obs_ids})
-    if fitted_on < need:
+    if live:
+        _report_learned(con, p, recipe, fitted_on, need, dates)
+    return {"fitted": True, "observations": fitted_on, "artifact_id": artifact_id,
+            "dates": dates, "params": params}
+
+
+def _report_learned(con, project, recipe, n: int, need: int, dates: tuple) -> None:
+    """How sure one can be of what was learned."""
+    pid, key = project["id"], recipe["id"]
+    if n < need:
         db.condition(con, "BASELINE_TOO_SHORT", "warning",
-                     f"{recipe['display_name']} learned from {fitted_on} clear images, "
-                     f"fewer than the {need} it works best with. Its scores are less "
-                     "certain.", project_id=p["id"], key=key)
+                     f"{recipe['display_name']} learned from {n} clear images, fewer than "
+                     f"the {need} it works best with. Its scores are less certain.",
+                     project_id=pid, key=key, detail={
+                         "remedy": "Nothing to do. Once there are more, it can learn again: "
+                                   "see the settings of this site."})
     else:
-        db.resolve(con, p["id"], "BASELINE_TOO_SHORT", key=key)
+        db.resolve(con, pid, "BASELINE_TOO_SHORT", key=key)
     crossed = spans_event(*dates, recipe["sensor"])
     if crossed:
         db.condition(con, "BASELINE_SPANS_CONSTELLATION_EVENT", "warning",
                      "The images this method learned from were taken before and after a "
                      f"change to the satellites: {crossed[0]['title']}.",
-                     project_id=p["id"], detail={"events": crossed}, key=key)
+                     project_id=pid, detail={"events": crossed}, key=key)
     else:
-        db.resolve(con, p["id"], "BASELINE_SPANS_CONSTELLATION_EVENT", key=key)
-    return {"fitted": True, "observations": fitted_on, "artifact_id": artifact_id,
-            "dates": dates, "params": params}
+        db.resolve(con, pid, "BASELINE_SPANS_CONSTELLATION_EVENT", key=key)
 
 
 def _with_clouds(recorded: dict, look: Look) -> dict:
@@ -991,6 +1019,8 @@ def _learn_sky(stack, looks: list[Look], last: Look) -> dict:
 # --- the radar half of the construction method -------------------------------
 
 def _radar_scenes(project, aoi: dict, start: datetime, end: datetime):
+    if not config.get("adapters.planetary.enabled", True):
+        raise RuntimeError("the only source of radar images is switched off under Settings")
     adapter = adapters.get_adapter("planetary")
     scenes = adapter.search(aoi, start, end, collection=adapters.RTC_COLLECTION,
                             max_cloud=100)
@@ -1009,23 +1039,24 @@ def _radar_on_grid(adapter, scene, project, like: Look) -> tuple[dict, float]:
     return data, float(seen.mean())
 
 
-def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Look) -> list:
-    """Returns the observation ids used. Without radar the method still works, on three
-    optical confirmations, so trouble here is reported and not raised."""
+def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Look):
+    """Returns the observation ids used, and why there are none. Without radar the method
+    still works, on three optical confirmations, so trouble here is not raised."""
     ids: list[int] = []
-    stack = bl.Stack(["VV", "VH"])
+    stack, unread = bl.Stack(["VV", "VH"]), None
     try:
         adapter, scenes = _radar_scenes(project, json.loads(project["aoi_geojson"]),
                                         start, end)
         for s, got, error in _ahead(
                 scenes, lambda s: _radar_on_grid(adapter, s, project, like),
                 _readers(adapter)):
+            unread = unread or error
             if error is not None or got[1] < _floor(recipe):
                 continue
             stack.add(_days(s.datetime), got[0])
             ids.append(_write_observation(con, project, s, got[1], {}, "usable",
                                           adapter_name=adapter.name))
-        if len(stack) >= 8:
+        if len(stack) >= MIN_RADAR:
             levels = det.radar_levels(stack.sample())
             radar = bl.fit(lambda scenes: det.fit_radar_baseline(scenes, levels), stack)
             shape = stack.shape
@@ -1033,21 +1064,48 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
             fitted["sigma"].update(radar["sigma"])
             fitted["coef"]["_RADAR_COUNT"] = np.full((1, *shape), len(stack), "float32")
             fitted["sigma"]["_RADAR_COUNT"] = np.zeros(shape, "float32")
-            db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key="radar baseline")
-            return ids
-        why = f"only {len(stack)} radar images from the orbit of this site were found"
+            return ids, None
     except Exception as e:  # noqa: BLE001
-        why = f"the radar images could not be read ({fetch.why(e)})"
+        unread = e
     finally:
         stack.close()
-    db.condition(con, "SOURCE_UNREACHABLE", "warning",
-                 f"Construction is watched in optical images only: {why}. Changes will need "
-                 "three clear images to be confirmed.", project_id=project["id"],
-                 key="radar baseline")
-    return []
+    if unread is not None:
+        return [], (f"the radar images could not be read ({fetch.why(unread)})", None)
+    n = len(stack)
+    return [], ("there are no radar images of this site from its orbit" if not n else
+                f"there {'is' if n == 1 else 'are'} only {n} radar image{'s' * (n > 1)} of "
+                "this site from its orbit", _OTHER_ORBIT)
 
 
-def _pair_radar(con, project, look: Look) -> dict | None:
+def _report_radar(con, project, recipe, without: tuple | None) -> None:
+    if without is None:
+        db.resolve(con, project["id"], "RADAR_MISSING", key=recipe["id"])
+        return
+    why, remedy = without
+    db.condition(con, "RADAR_MISSING", "warning",
+                 f"{recipe['display_name']} is watched on photographs only, because {why}. "
+                 "Changes are found all the same, but confirmed later.",
+                 project_id=project["id"], key=recipe["id"],
+                 detail={"remedy": remedy} if remedy else None)
+
+
+def _radar_is_back(project, m, det, base) -> bool:
+    """Learned while radar images were missing, and by now there are enough of them."""
+    if det.spec.id != "builtup_dual" or _knows_radar(base) or _just_learned(m):
+        return False
+    learned = (_dt(base["meta"][k]) for k in ("fitted_from", "fitted_to"))
+    try:
+        scenes = _radar_scenes(project, json.loads(project["aoi_geojson"]), *learned)[1]
+    except Exception:  # noqa: BLE001 - not yet
+        return False
+    return len(scenes) >= MIN_RADAR
+
+
+def _knows_radar(base) -> bool:
+    return "RADAR_VV" in base["coef"]
+
+
+def _pair_radar(con, project, recipe, look: Look) -> dict | None:
     """Add the radar image nearest in time to ``look``. Returns where it came from."""
     at = look.scene.at
     try:
@@ -1058,13 +1116,12 @@ def _pair_radar(con, project, look: Look) -> dict | None:
         scene = min(scenes, key=lambda s: abs(s.at - at))
         data, share = _radar_on_grid(adapter, scene, project, look)
     except Exception as e:  # noqa: BLE001
-        db.condition(con, "SOURCE_UNREACHABLE", "warning",
+        db.condition(con, "RADAR_MISSING", "warning",
                      f"The radar image that goes with {look.scene.datetime[:10]} could not "
-                     f"be read ({fetch.why(e)}). That date was scored on the optical image "
-                     "alone.",
-                     project_id=project["id"], key="radar pair")
+                     f"be read ({fetch.why(e)}). That date was judged by the photograph "
+                     "alone.", project_id=project["id"], key=recipe["id"])
         return None
-    db.resolve(con, project["id"], "SOURCE_UNREACHABLE", key="radar pair")
+    db.resolve(con, project["id"], "RADAR_MISSING", key=recipe["id"])
     for band in ("VV", "VH"):
         look.data[band] = np.where(look.invalid, np.nan, data[band])
     return {"scene_id": scene.scene_id, "sensed_at": scene.datetime,
@@ -1104,7 +1161,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     caveats: list[str] = []
     if base and base["meta"].get("adapter") not in (None, look.adapter):
         caveats.append("PROVENANCE_DISCONTINUITY")
-    radar = _pair_radar(con, p, look) if det.spec.id == "builtup_dual" else None
+    radar = (_pair_radar(con, p, recipe, look)
+             if det.spec.id == "builtup_dual" and _knows_radar(base) else None)
     aligned = _align(look, det, base, params)
     if aligned:
         caveats.append("MISREGISTRATION")
@@ -1301,7 +1359,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
         _remember(p, scene, recorded)
         if kind == "forward":
             _report_masks(con, p, recipe, look)
-            if base and _lacks_sky(recipe, base["meta"]):
+            if base and (_lacks_sky(recipe, base["meta"])
+                         or _radar_is_back(p, m, det, base)):
                 _request_baseline(con, p, m, before=base["meta"]["fitted_to"],
                                   blocked=False)
         look.picture = _site_picture(con, p, recipe, params, look)
@@ -1606,7 +1665,7 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
                      else meta["fitted_to"])
         if fitted_to and -90 <= (split - _dt(fitted_to)).days <= 90:
             return have, params
-    out = _fit_baseline(con, job, p, m, recipe, det, params, split, "baseline")
+    out = _fit_baseline(con, job, p, m, recipe, det, params, split, live=False)
     if not out["fitted"]:
         return None, out["reason"]
     con.execute("UPDATE project_methodology SET backtest_baseline_id=?, params_json=?,"
@@ -1750,7 +1809,8 @@ def _refit_for(con, job, p, m, recipe, det, old: dict, new: dict) -> dict:
         if not changed and not _outdated(det, meta):
             continue
         out = _fit_baseline(con, job, p, m, recipe, det, new,
-                            _dt(meta["fitted_to"]) + timedelta(days=1), "baseline")
+                            _dt(meta["fitted_to"]) + timedelta(days=1),
+                            live=column == "baseline_artifact_id")
         if out["fitted"]:
             renewed[have] = out["artifact_id"]
             con.execute(f"UPDATE project_methodology SET {column}=?, updated_at=?"

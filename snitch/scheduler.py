@@ -1,19 +1,20 @@
-"""APScheduler in the api process. It only ever enqueues jobs.
+"""When a site is checked.
 
-Nothing about it is stored: the project table says what to check and when, and the job
-table says when that last happened. Together they also show which checks were missed while
-the computer was off, and those are made up for at the next start."""
+The project table says how often, and the job table says when it last happened. Once a minute
+both processes compare the two and queue what is due (see ``watchdog``). Nothing else has to be
+remembered or told: a check that was missed because the computer was off or the database busy is
+still due at the next look, and monitoring does not depend on the web server."""
+import json
 import random
 import re
 from datetime import datetime, timedelta, timezone
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from . import config, db, watchdog
-from .log import log
+from . import config, db
 
-_sched: BackgroundScheduler | None = None
+#: A check this late was missed. It is made at once, without waiting for its turn.
+LATE = timedelta(minutes=5)
 
 _DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
@@ -46,90 +47,68 @@ def trigger(cron: str) -> CronTrigger:
                                     timezone=timezone.utc)
 
 
-def _enqueue_poll(project_id: int, delay_minutes: int | None = None):
-    if delay_minutes is None:
-        delay_minutes = random.randint(
-            0, config.get("scheduler.poll_jitter_minutes", 30))
-    at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
-    con = db.connect()
+def next_check(con, project) -> str | None:
+    """When this site is checked next: a check may be waiting for its moment already."""
+    now = datetime.now(timezone.utc)
+    waiting = con.execute("SELECT MIN(available_at) t FROM job WHERE kind='poll' AND"
+                          " project_id=? AND status='queued'", (project["id"],)).fetchone()["t"]
+    if waiting and waiting > _iso(now):
+        return waiting
     try:
-        if not db.pending(con, "poll", project_id):
-            db.enqueue(con, "poll", {"project_id": project_id, "scheduled": True},
-                       project_id, available_at=at.isoformat(timespec="seconds"))
-    finally:
-        con.close()
+        due = trigger(project["schedule_cron"]).get_next_fire_time(None, now)
+    except ValueError:
+        return None
+    return _iso(due) if due else None
 
 
-def _tick():
-    con = db.connect()
-    try:
-        watchdog.tick(con, "api")
-    finally:
-        con.close()
+def check_now(con, project_id: int, methodology_id: int | None = None) -> int:
+    """Look for new images as soon as the worker is free: for this method, or for all. A check
+    that waits already is brought forward, not doubled. One that is running may be past the
+    method that has just been switched on, so another one follows it."""
+    for job in con.execute("SELECT id, payload_json FROM job WHERE kind='poll' AND project_id=?"
+                           " AND status='queued' ORDER BY id", (project_id,)).fetchall():
+        if json.loads(job["payload_json"]).get("methodology_id") in (None, methodology_id):
+            con.execute("UPDATE job SET available_at=MIN(available_at,?) WHERE id=?",
+                        (db.now(), job["id"]))
+            return job["id"]
+    return db.enqueue(con, "poll", {"project_id": project_id, **(
+        {"methodology_id": methodology_id} if methodology_id else {})}, project_id)
 
 
-def _missed(con, project_id: int, cron: str) -> bool:
-    """Was a check due since the last one that happened?"""
-    last = con.execute("SELECT MAX(created_at) t FROM job WHERE kind='poll'"
-                       " AND project_id=?", (project_id,)).fetchone()["t"]
-    if last is None:
-        return True
-    due = trigger(cron).get_next_fire_time(
-        None, datetime.fromisoformat(last) + timedelta(seconds=1))
-    return due is not None and due <= datetime.now(timezone.utc)
+def queue_due(con) -> None:
+    """Queue a check of every site where one is due. Safe to do twice."""
+    for p in con.execute("SELECT id, schedule_cron FROM project WHERE"
+                         " status='active'").fetchall():
+        try:
+            if not _due(con, p):
+                continue
+        except ValueError as e:         # one bad schedule must not stop all the others
+            db.condition(con, "SCHEDULE_INVALID", "error",
+                         f"The schedule {p['schedule_cron']!r} cannot be read, so this site is "
+                         f"not being checked: {e}.", project_id=p["id"])
+            continue
+        with db.transaction(con):
+            since = _due(con, p)        # the other process may have been faster
+            if not since or db.pending(con, "poll", p["id"], methodology_id=None):
+                continue
+            now = datetime.now(timezone.utc)
+            wait = 0 if now - since > LATE else random.randint(
+                0, config.get("scheduler.poll_jitter_minutes", 30))
+            db.enqueue(con, "poll", {"project_id": p["id"], "scheduled": True}, p["id"],
+                       available_at=_iso(now + timedelta(minutes=wait)))
 
 
-def start() -> BackgroundScheduler:
-    global _sched
-    if _sched:
-        return _sched
-    # A check that comes late is still worth making: a laptop asleep at 03:23 would
-    # otherwise never check at all.
-    _sched = BackgroundScheduler(timezone=timezone.utc, job_defaults={
-        "coalesce": True, "misfire_grace_time": None})
-    con = db.connect()
-    try:
-        for row in con.execute("SELECT id, uuid, schedule_cron FROM project"
-                               " WHERE status='active'").fetchall():
-            try:
-                schedule(row["id"], row["uuid"], row["schedule_cron"])
-                if _missed(con, row["id"], row["schedule_cron"]):
-                    _enqueue_poll(row["id"], delay_minutes=0)
-            except ValueError as e:     # one bad schedule must not stop all the others
-                db.condition(con, "SCHEDULE_INVALID", "error",
-                             f"The schedule {row['schedule_cron']!r} cannot be read, so "
-                             f"this site is not being checked: {e}.", project_id=row["id"])
-    finally:
-        con.close()
-    _sched.add_job(_tick, "interval", minutes=1, id="watchdog",
-                   next_run_time=datetime.now(timezone.utc))
-    _sched.start()
-    log.info("scheduler started")
-    return _sched
+def _due(con, project) -> datetime | None:
+    """Since when a check of this site is due. None if the last one is recent enough."""
+    now = datetime.now(timezone.utc)
+    last = con.execute("SELECT MAX(created_at) t FROM job WHERE kind='poll' AND project_id=?"
+                       " AND json_extract(payload_json, '$.methodology_id') IS NULL"
+                       " AND created_at<=?", (project["id"], _iso(now))).fetchone()["t"]
+    due = trigger(project["schedule_cron"]).get_next_fire_time(
+        None, datetime.fromisoformat(last) + timedelta(seconds=1)
+        if last else now - timedelta(days=366))
+    return due if due and due <= now else None
 
 
-def shutdown():
-    """Stop the scheduler thread so the process can exit (and free the port) instead of
-    lingering after uvicorn stops serving."""
-    global _sched
-    if _sched:
-        _sched.shutdown(wait=False)
-        _sched = None
-        log.info("scheduler stopped")
-
-
-def schedule(project_id: int, project_uuid: str, cron: str):
-    start().add_job(_enqueue_poll, trigger(cron), args=[project_id],
-                    id=f"poll:{project_uuid}", replace_existing=True)
-
-
-def unschedule(project_uuid: str):
-    try:
-        start().remove_job(f"poll:{project_uuid}")
-    except Exception:
-        pass
-
-
-def next_poll(project_uuid: str) -> str | None:
-    job = start().get_job(f"poll:{project_uuid}")
-    return job.next_run_time.isoformat() if job and job.next_run_time else None
+def _iso(d: datetime) -> str:
+    return d.isoformat(timespec="seconds")

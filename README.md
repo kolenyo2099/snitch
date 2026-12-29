@@ -29,7 +29,7 @@ comes with the pictures to do that.
 
 ## Start
 
-With [Docker](https://docs.docker.com/get-docker/):
+With [Docker](https://docs.docker.com/get-docker/) (Compose 2.24 or newer):
 
 ```bash
 cp .env.example .env          # then set SNITCH_UI__PASSWORD in it
@@ -39,8 +39,8 @@ docker compose up -d --build
 Open <http://localhost:8000> and sign in with that password. Without one nobody gets in.
 Everything Snitch learns and stores is in the folder `data`.
 
-Without Docker you need Python 3.12 and Node 22, and no password: only the computer it runs on gets
-in.
+Without Docker you need Python 3.12 and Node 22, and no password: as long as none is set, only the
+computer it runs on gets in.
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -56,7 +56,8 @@ Both have to run. If one of them stops, the other one tells you.
 1. **New site**: draw the area or load a GeoJSON or KML file, choose what to watch for, give it a
    name. The page shows how often the satellites really see this place.
 2. **Settings, Messages**: turn on email, Slack, Matrix, a webhook or desktop notifications, and
-   press "Send a test". Without a channel, alerts only show up on the page.
+   press "Send test message". Without a channel, alerts only show up on the page, and wait for the first
+   channel you turn on.
 3. Snitch reads one to two years of past images to learn what is normal at this place. How long that
    takes depends on the size of the area; the page shows how far it is. Then it looks at the last
    month, and from there on it checks every night.
@@ -105,8 +106,8 @@ Without Docker two more packages are needed: `.venv/bin/pip install pwtt==0.1.0 
 Under Settings you can limit the computing time per day and month.
 
 Everything else is on the Settings page. What you enter there is kept in `data/settings.yaml` and wins
-over `config.yaml`, which holds the defaults. Any setting can also be an environment variable, which
-wins over both: `ui: base_url` is `SNITCH_UI__BASE_URL`.
+over `config.yaml`, which holds the defaults. Any setting can also be an environment variable or a
+line in `.env`, which wins over both: `ui: base_url` is `SNITCH_UI__BASE_URL`.
 
 ## Develop
 

@@ -353,6 +353,10 @@ def _migrate(con) -> None:
         con.execute("INSERT OR IGNORE INTO sighting(incident_id, run_id, state, area_m2,"
                     " score) SELECT incident_id, run_id, 'seen', changed_area_m2, score"
                     " FROM alert WHERE incident_id IS NOT NULL")
+    # A problem that this version has no name for would never end.
+    from .explain import DIAGNOSTICS
+    con.execute("UPDATE diagnostic SET resolved_at=? WHERE resolved_at IS NULL AND code NOT IN"
+                f" ({','.join('?' * len(DIAGNOSTICS))})", (now(), *DIAGNOSTICS))
     from . import recipes
     for p in con.execute("SELECT id FROM project").fetchall():
         ensure_methodologies(con, p["id"])
@@ -415,13 +419,23 @@ def _lease_expires(seconds: int = LEASE_SECONDS) -> str:
             + timedelta(seconds=seconds)).isoformat(timespec="seconds")
 
 
+#: Seconds until a job that failed is tried again. Whatever watches a site or tells somebody
+#: gets all of these tries, because an outage lasts longer than a minute. Anything else gets
+#: the first two: whoever asked for it is waiting for an answer.
+PAUSES = (30, 60, 15 * 60, 40 * 60)
+#: From then on a check is made every four hours until it works. The next one on the schedule
+#: may be a week away.
+CHECK_AGAIN = 4 * 3600
+
+
 def enqueue(con, kind: str, payload: dict, project_id: int | None = None,
             available_at: str | None = None) -> int:
     t = now()
     cur = con.execute(
-        "INSERT INTO job(kind, project_id, payload_json, status, available_at,"
-        " created_at, updated_at) VALUES (?,?,?,'queued',?,?,?)",
-        (kind, project_id, json.dumps(payload), available_at or t, t, t))
+        "INSERT INTO job(kind, project_id, payload_json, status, available_at, max_attempts,"
+        " created_at, updated_at) VALUES (?,?,?,'queued',?,?,?,?)",
+        (kind, project_id, json.dumps(payload), available_at or t,
+         len(PAUSES) + 1 if kind in LIVE_KINDS else 3, t, t))
     return cur.lastrowid
 
 
@@ -561,17 +575,15 @@ def requeue(con, job_id: int):
 
 
 def finish(con, job_id: int, error: str | None = None):
-    row = con.execute("SELECT attempts, max_attempts FROM job WHERE id=?",
+    row = con.execute("SELECT kind, attempts, max_attempts FROM job WHERE id=?",
                       (job_id,)).fetchone()
     if error is None:
         status, avail = "done", now()
-    elif row["attempts"] >= row["max_attempts"]:
+    elif row["attempts"] >= row["max_attempts"] and row["kind"] != "poll":
         status, avail = "failed", now()
     else:
-        # Exponential backoff: an immediate retry against a source that is failing
-        # right now just burns the remaining attempts in the next ten seconds.
-        backoff_s = min(30 * 2 ** (row["attempts"] - 1), 3600)
-        avail = _lease_expires(backoff_s)
+        pauses = (*PAUSES, CHECK_AGAIN)
+        avail = _lease_expires(pauses[min(max(row["attempts"], 1), len(pauses)) - 1])
         status = "queued"
     con.execute("UPDATE job SET status=?, last_error=?, available_at=?, updated_at=?"
                 " WHERE id=?", (status, error, avail, now(), job_id))

@@ -7,9 +7,6 @@ from .log import log
 
 HANDLERS: dict[str, callable] = {}
 
-#: How often an idle worker looks after the installation (see ``watchdog``).
-TICK_SECONDS = 60
-
 
 class StopWorker(BaseException):
     """Raised in the main thread by SIGTERM/SIGINT. Python delivers it at the next
@@ -105,7 +102,9 @@ def run_one(con, kinds: tuple[str, ...] | None = None) -> bool:
         err = traceback.format_exc()
         status = db.finish(con, job["id"], error=err)
         log.error("job failed", extra={"extra": {**about, "error": str(e)}})
-        if status == "failed" and not isinstance(e, Reported):
+        # A check is made again until it works. That it has not for an hour is worth saying.
+        if (status == "failed" or job["attempts"] > len(db.PAUSES)) \
+                and not isinstance(e, Reported):
             # What Snitch raises itself is a sentence. Anything else needs its name, too:
             # "KeyError: 'B04'" says more than "'B04'".
             why = (str(e) if type(e) in (RuntimeError, ValueError)
@@ -153,9 +152,9 @@ def main(poll_seconds: float = 2.0):
     due = 0.0
     while True:
         try:
-            if time.monotonic() >= due:
+            if time.monotonic() >= due:         # and if that fails, the work goes on
+                due = time.monotonic() + watchdog.EVERY
                 watchdog.tick(con, "worker")
-                due = time.monotonic() + TICK_SECONDS
             if not run_one(con):
                 time.sleep(poll_seconds)
         except StopWorker:

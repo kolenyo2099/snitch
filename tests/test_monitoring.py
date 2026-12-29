@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from snitch import adapters, alerting, db, dem, explain, geo, worker
+from snitch import adapters, alerting, db, dem, explain, geo, scheduler, worker
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -206,6 +206,42 @@ def test_one_method_in_trouble_does_not_stop_the_other(site, monkeypatch):
     assert db.pending(con, "baseline", p["id"], methodology_id=second)
 
 
+def test_a_method_that_failed_when_it_was_checked_alone_is_well_after_the_next_check(
+        site, monkeypatch):
+    """Switching a method on asks for a check of that method. The next one is for them all."""
+    con, _, pipeline = site
+    p = _project(con)
+    night(con, p)
+    real = pipeline._poll_one
+
+    def broken(*a, **k):
+        raise KeyError("features")
+    monkeypatch.setattr(pipeline, "_poll_one", broken)
+    scheduler.check_now(con, p["id"], method(con, p)["id"])
+    for _ in range(5):
+        con.execute("UPDATE job SET available_at=? WHERE status='queued'", (db.now(),))
+        assert worker.run_one(con)
+    assert "KeyError: 'features'" in problems(con)["RUN_FAILED"]["message"]
+    monkeypatch.setattr(pipeline, "_poll_one", real)
+    con.execute("DELETE FROM job WHERE status='queued'")
+    night(con, p)
+    assert not problems(con)
+
+
+def test_an_outage_does_not_hide_that_another_method_is_broken(site, monkeypatch):
+    """That no source answers is on record. The other thing is not."""
+    con, _, pipeline = site
+    p = _project(con)
+    con.execute("INSERT INTO project_methodology(project_id,recipe_id,recipe_version,"
+                "params_json,status,created_at,updated_at) VALUES (?,"
+                "'burn_severity_optical','1.0','{}','active',?,?)", (p["id"], *[db.now()] * 2))
+    faults = [worker.Reported("no source answered"), KeyError("B04")]
+    monkeypatch.setattr(pipeline, "_poll_one", lambda *a, **k: (_ for _ in ()).throw(
+        faults[a[3] % 2]))
+    with pytest.raises(KeyError):
+        pipeline.poll(con, None, {"project_id": p["id"]})
+
+
 def test_a_method_that_is_off_learns_nothing_and_has_no_problems(site):
     """Switched off while its work was under way, or by an earlier version."""
     con, sky, _ = site
@@ -390,7 +426,7 @@ def test_images_that_cannot_be_read_are_not_mistaken_for_cloudy_ones(site):
     sky.broken = lambda day: True
     p = _project(con)
     db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
-    for _ in range(4):
+    for _ in range(1 + 5):              # the check, and every attempt to learn
         con.execute("UPDATE job SET available_at=?", (db.now(),))
         worker.run_one(con)
     m = method(con, p)

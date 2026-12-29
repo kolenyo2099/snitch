@@ -16,38 +16,16 @@ AOI = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [0.02, 0.0], [0.02, 0.02]
                                            [0.0, 0.02], [0.0, 0.0]]]}
 
 
-class Clock:
-    """Stands in for the scheduler thread and remembers what it was asked to do."""
-
-    def __init__(self):
-        self.jobs = {}
-
-    def add_job(self, fn, trigger, args=(), id=None, **_):
-        self.jobs[id] = trigger
-
-    def remove_job(self, id):
-        del self.jobs[id]
-
-    def get_job(self, id):
-        from datetime import datetime, timezone
-        if id not in self.jobs:
-            return None
-        at = self.jobs[id].get_next_fire_time(None, datetime.now(timezone.utc))
-        return type("Job", (), {"next_run_time": at})
-
-
 @pytest.fixture
 def server(tmp_path, monkeypatch):
-    """The API on an empty data directory, with no scheduler thread."""
+    """The API on an empty data directory. Nobody does the rounds."""
     monkeypatch.setenv("SNITCH_DATA_DIR", str(tmp_path))
-    from snitch import api, auth, config, db, scheduler
+    from snitch import api, auth, config, db, watchdog
     config.config.cache_clear()
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
-    clock = Clock()
-    monkeypatch.setattr(scheduler, "start", lambda: clock)
+    monkeypatch.setattr(watchdog, "start", lambda: None)
     monkeypatch.setattr(auth, "_wrong", {})
     auth._key.cache_clear()
-    api.app.state.clock = clock
     yield api.app
     config.config.cache_clear()
 

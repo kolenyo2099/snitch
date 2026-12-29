@@ -1,5 +1,6 @@
 """A monitor that was set up with an earlier version of a method keeps working, keeps what
 its owner chose, and says what is different."""
+# ruff: noqa: F811 - the fixtures come from other files
 import json
 import sqlite3
 from dataclasses import replace
@@ -18,7 +19,7 @@ def _set(con, m, recipe, version, params):
                 " WHERE id=?", (recipe, version, json.dumps(params), m["id"]))
 
 
-def test_old_settings_are_kept_unless_their_meaning_changed(env):  # noqa: F811
+def test_old_settings_are_kept_unless_their_meaning_changed(env):
     con, _, _ = env
     p = _project(con)
     m = method(con, p)
@@ -43,7 +44,7 @@ def test_old_settings_are_kept_unless_their_meaning_changed(env):  # noqa: F811
                .fetchall()) == 1
 
 
-def test_an_update_that_changes_no_numbers_is_not_announced(env):  # noqa: F811
+def test_an_update_that_changes_no_numbers_is_not_announced(env):
     con, _, _ = env
     p = _project(con)
     chosen = {"threshold": 4.5, "threshold_provenance": {"source": "user"}}
@@ -53,7 +54,7 @@ def test_an_update_that_changes_no_numbers_is_not_announced(env):  # noqa: F811
     assert "METHOD_UPDATED" not in problems(con)
 
 
-def test_opening_an_old_database_upgrades_it(env):  # noqa: F811
+def test_opening_an_old_database_upgrades_it(env):
     con, _, _ = env
     p = _project(con)
     _set(con, method(con, p), "general_change_optical", "1.0",
@@ -63,6 +64,17 @@ def test_opening_an_old_database_upgrades_it(env):  # noqa: F811
     params = json.loads(method(again, p)["params_json"])
     again.close()
     assert params["threshold"] == 3.0 and "max_iterations" not in params
+
+
+def test_a_problem_this_version_has_no_name_for_is_over(env):
+    """Nothing would ever end it, and it would be told every week."""
+    con, _, _ = env
+    db.condition(con, "SCHEDULER_DOWN", "error", "What an earlier version called it.")
+    db.condition(con, "DISK_LOW", "error", "This one is known.")
+    db._PREPARED.clear()
+    db.connect().close()
+    assert [r["code"] for r in con.execute(
+        "SELECT code FROM diagnostic WHERE resolved_at IS NULL")] == ["DISK_LOW"]
 
 
 @pytest.fixture
@@ -139,7 +151,7 @@ def test_a_new_version_names_settings_as_the_form_does(taken_over):
 
 
 @pytest.fixture
-def newer_method(site, monkeypatch):  # noqa: F811
+def newer_method(site, monkeypatch):
     """A monitor that has been running, and then its method gets a new version."""
     con, sky, pipeline = site
     p = _project(con)
@@ -180,7 +192,7 @@ def test_rescoring_history_uses_the_new_version_throughout(newer_method):
     assert used == {method(con, p)["baseline_artifact_id"]} != {m["baseline_artifact_id"]}
 
 
-def test_a_rehearsal_after_the_update_does_not_reuse_the_old_normal(site, monkeypatch):  # noqa: F811
+def test_a_rehearsal_after_the_update_does_not_reuse_the_old_normal(site, monkeypatch):
     con, sky, pipeline = site
     p, kept = _project(con), []
     det = pipeline.DETECTORS["harmonic_residual"]

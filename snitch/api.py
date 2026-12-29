@@ -5,6 +5,7 @@ what it asks for, and leaves everything slow to the worker."""
 from __future__ import annotations
 import json
 import os
+import sqlite3
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -22,7 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import (adapters, alerting, artifacts, auth, config, db, fetch, gee, geo, masks, notify,
-               photographs, pwtt, recipes, scheduler, status)
+               photographs, pwtt, recipes, scheduler, status, watchdog)
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -36,17 +37,16 @@ SLOW_KM2 = 500.0
 @asynccontextmanager
 async def lifespan(_app):
     db.connect().close()
-    scheduler.start()
+    watchdog.start()
     if auth.password() is None:
-        log.info("no ui.password set: only this computer gets in"
-                 if config.get("ui.trust_local", True) else
-                 "ui.password is not set and ui.trust_local is off: nobody gets in. Set a "
-                 "password.")
+        log.info("ui.password is not set and ui.trust_local is off: nobody gets in. Set a "
+                 "password." if config.get("ui.trust_local") is False else
+                 "no ui.password set: only this computer gets in")
     log.info("api started", extra={"extra": {"recipes": sorted(RECIPES)}})
     try:
         yield
     finally:
-        scheduler.shutdown()
+        watchdog.stop()
         log.info("api stopped")
 
 
@@ -126,6 +126,12 @@ def _methodology(c, p, methodology_id: int | None):
         return db.methodology(c, p["id"], methodology_id)
     except KeyError:
         raise HTTPException(404, "This site has no such method.") from None
+
+
+def _recipes(c, p) -> list[dict]:
+    """How a site is watched, as far as that is still written down."""
+    return [RECIPES[m["recipe_id"]] for m in db.ensure_methodologies(c, p["id"])
+            if m["recipe_id"] in RECIPES]
 
 
 def _find(c, table: str, uuid: str, what: str):
@@ -292,9 +298,12 @@ class TriageIn(BaseModel):
 
 @app.patch(f"{V1}/alerts/{{uuid}}")
 def triage(uuid: str, body: TriageIn, c=Depends(con)):
-    """The verdict and the note belong to the event, so every alert of it shows them."""
+    """The verdict and the note belong to the event, so every alert of it shows them. A verdict
+    on an alert is refused if the event has changed since."""
     _find(c, "alert", uuid, "alert")
-    alerting.decide(c, [uuid], body.user_status, body.user_note)
+    if alerting.decide(c, [uuid], body.user_status, body.user_note)[1]:
+        raise HTTPException(409, "There is news about this event that came after what you looked "
+                                 "at, so your verdict was not saved. Please look again.")
     return alert_detail(uuid, c)
 
 
@@ -312,14 +321,16 @@ def look_for_photographs(uuid: str, c=Depends(con)):
 
 
 class BulkTriageIn(BaseModel):
-    uuids: list[str] = Field(max_length=500)
+    uuids: list[str] = Field(max_length=5000)
     user_status: Literal["new", "acknowledged", "true", "false", "unclear"]
 
 
 @app.post(f"{V1}/alerts/triage")
 def triage_bulk(body: BulkTriageIn, c=Depends(con)):
-    """One decision about several events at once, each named by one of its alerts."""
-    return {"ok": True, "updated": alerting.decide(c, body.uuids, body.user_status)}
+    """One decision about several events at once, each named by one of its alerts. ``outdated``
+    lists the alerts whose event has changed since, so that it needs another look."""
+    n, outdated = alerting.decide(c, body.uuids, body.user_status)
+    return {"ok": True, "updated": n, "outdated": outdated}
 
 
 @app.get(f"{V1}/projects/{{uuid}}/alerts")
@@ -509,7 +520,7 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
         raise HTTPException(400, f"{what} cannot be changed here. Settings of a method are "
                                  "changed under its methodology, and /reanalyse applies "
                                  "them to the past.")
-    chosen = [RECIPES[m["recipe_id"]] for m in db.ensure_methodologies(c, p["id"])]
+    chosen = _recipes(c, p)
 
     def checked() -> dict:
         new = {}
@@ -537,15 +548,13 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
         _forget_radar(c, p)
     if "schedule_cron" in new:
         db.resolve(c, p["id"], "SCHEDULE_INVALID")
-        if p["status"] == "active":
-            scheduler.schedule(p["id"], uuid, new["schedule_cron"])
     return get_project(uuid, c)
 
 
 def _forget_radar(c, p) -> None:
     """What was normal seen from the old orbit says nothing about the new one."""
     for m in db.ensure_methodologies(c, p["id"]):
-        if _needs_radar(RECIPES[m["recipe_id"]]):
+        if m["recipe_id"] in RECIPES and _needs_radar(RECIPES[m["recipe_id"]]):
             c.execute("UPDATE project_methodology SET baseline_artifact_id=NULL,"
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
@@ -554,7 +563,7 @@ def _forget_radar(c, p) -> None:
                        key=m["recipe_id"])
     db.resolve(c, p["id"], "ORBIT_MISMATCH")
     if p["status"] == "active":
-        _check_now(c, p["id"])
+        scheduler.check_now(c, p["id"])
 
 
 @app.post(f"{V1}/projects/{{uuid}}/gee")
@@ -574,25 +583,10 @@ def set_gee(uuid: str, body: dict, c=Depends(con)):
 
 # --- watching ----------------------------------------------------------------
 
-def _check_now(c, project_id: int, methodology_id: int | None = None) -> int:
-    """Look for new images as soon as the worker is free. A check that is already waiting is
-    brought forward, not doubled."""
-    for job in c.execute("SELECT id, status, payload_json FROM job WHERE kind='poll' AND"
-                         " project_id=? AND status IN ('queued','leased')"
-                         " ORDER BY status='leased' DESC, id", (project_id,)).fetchall():
-        if json.loads(job["payload_json"]).get("methodology_id") in (None, methodology_id):
-            c.execute("UPDATE job SET available_at=MIN(available_at,?) WHERE id=? AND"
-                      " status='queued'", (db.now(), job["id"]))
-            return job["id"]
-    return db.enqueue(c, "poll", {"project_id": project_id, **(
-        {"methodology_id": methodology_id} if methodology_id else {})}, project_id)
-
-
 def _start(c, p) -> None:
     c.execute("UPDATE project SET status='active', updated_at=? WHERE id=?",
               (db.now(), p["id"]))
-    scheduler.schedule(p["id"], p["uuid"], p["schedule_cron"])
-    _check_now(c, p["id"])
+    scheduler.check_now(c, p["id"])
 
 
 @app.post(f"{V1}/projects/{{uuid}}/activate")
@@ -608,7 +602,8 @@ def pause(uuid: str, c=Depends(con)):
     p = _project(c, uuid)
     c.execute("UPDATE project SET status='paused', updated_at=? WHERE id=?",
               (db.now(), p["id"]))
-    scheduler.unschedule(uuid)
+    c.execute("DELETE FROM job WHERE project_id=? AND kind='poll' AND status='queued'",
+              (p["id"],))
     return get_project(uuid, c)
 
 
@@ -619,13 +614,12 @@ def soft_delete(uuid: str, c=Depends(con)):
     c.execute("UPDATE project SET status='deleted', updated_at=? WHERE id=?",
               (db.now(), p["id"]))
     c.execute("DELETE FROM job WHERE project_id=? AND status='queued'", (p["id"],))
-    scheduler.unschedule(uuid)
     return Response(status_code=204)
 
 
 @app.post(f"{V1}/projects/{{uuid}}/run-now", status_code=202)
 def run_now(uuid: str, c=Depends(con)):
-    return {"job_id": _check_now(c, _project(c, uuid)["id"])}
+    return {"job_id": scheduler.check_now(c, _project(c, uuid)["id"])}
 
 
 @app.get(f"{V1}/projects/{{uuid}}/jobs")
@@ -655,7 +649,7 @@ def add_methodology(uuid: str, body: AddMethodIn, c=Depends(con)):
     """Watch the same ground for something else as well. The new method first learns on its
     own what is normal; the others carry on."""
     p = _project(c, uuid)
-    have = [RECIPES[m["recipe_id"]] for m in db.ensure_methodologies(c, p["id"])]
+    have = _recipes(c, p)
     sources = json.loads(p["adapter_preference"])
 
     def checked():
@@ -680,7 +674,7 @@ def add_methodology(uuid: str, body: AddMethodIn, c=Depends(con)):
                    direction or p["s1_pass_direction"], db.now(), p["id"]))
         mid = _add_method(c, p["id"], recipe, params)
     if p["status"] == "active":
-        _check_now(c, p["id"], mid)
+        scheduler.check_now(c, p["id"], mid)
     return next(m for m in status.methods(c, p["id"]) if m["id"] == mid)
 
 
@@ -700,13 +694,14 @@ def patch_methodology(uuid: str, methodology_id: int, body: MethodPatchIn, c=Dep
     m = _methodology(c, p, methodology_id)
     if body.on is False:
         _others_are_on(c, p, m)
-    out = _change(c, p, m, body.params, body.source, body.rescore)
+    out = (_change(c, p, m, body.params, body.source, body.rescore)
+           if body.params or body.rescore else {"job_id": None, "relearning": False})
     if body.on is not None and body.on != (m["status"] != db.OFF):
         c.execute("UPDATE project_methodology SET status=?, updated_at=? WHERE id=?",
                   ("on" if body.on else db.OFF, db.now(), m["id"]))
         db.drop_orphans(c, p["id"])
         if body.on and p["status"] == "active":
-            _check_now(c, p["id"], m["id"])
+            scheduler.check_now(c, p["id"], m["id"])
     return {**next(x for x in status.methods(c, p["id"]) if x["id"] == m["id"]), **out}
 
 
@@ -1103,7 +1098,8 @@ def get_config():
             "set": value not in (None, "") if hidden else None,
             "default": None if hidden else s.default, "type": s.type, "label": s.label,
             "help": s.help, "secret": s.secret,
-            "choices": list(s.choices), "minimum": s.minimum, "env": env,
+            "choices": list(s.choices), "minimum": s.minimum, "maximum": s.maximum,
+            "env": env,
             "readOnly": s.env_only or s.by_hand or env is not None}
     return {"path": config.saved_path(), "keys": keys}
 
@@ -1123,9 +1119,9 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
             good[name] = config.check(name, value)
         except ValueError as e:
             rejected[name] = str(e)
-    for name, why in auth.shuts_out(request, good).items():
+    for name, why in {**auth.shuts_out(request, good), **notify.incomplete(good)}.items():
         rejected[name] = why
-        del good[name]
+        good.pop(name, None)
     if good:
         try:
             config.save(good)
@@ -1200,7 +1196,7 @@ def project_health(uuid: str, c=Depends(con)):
         days = (datetime.now(timezone.utc)
                 - (at if at.tzinfo else at.replace(tzinfo=timezone.utc))).days
     return {"last_usable_observation": last, "days_since": days,
-            "problems": status.problems(c, p["id"]), "next_poll": scheduler.next_poll(uuid),
+            "problems": status.problems(c, p["id"]), "next_poll": scheduler.next_check(c, p),
             "status": p["status"],
             "adapter_preference": json.loads(p["adapter_preference"])}
 
@@ -1301,6 +1297,29 @@ def _mask_png(path: str) -> Response:
 # --- the page itself -------------------------------------------------------------------------
 
 _DIST = os.path.join(config.ROOT, "frontend", "dist")
+
+
+@app.exception_handler(sqlite3.OperationalError)
+async def _not_saved(_request: Request, exc: sqlite3.OperationalError):
+    """Nothing is wrong with the request, so whoever sent it should not have to guess."""
+    log.error("database error", exc_info=exc)
+    return JSONResponse({"detail": f"{artifacts.too_little_room()} Nothing can be saved until "
+                                   "there is more." if artifacts.too_little_room() else
+                         "Snitch is busy and could not do this. Try again in a moment."
+                         if "locked" in str(exc) else f"The database reports: {exc}."},
+                        status_code=503)
+
+
+@app.exception_handler(recipes.NoRecipe)
+async def _no_recipe(_request: Request, exc: recipes.NoRecipe):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(Exception)
+async def _broken(_request: Request, exc: Exception):
+    """The server writes the rest into its log."""
+    return JSONResponse({"detail": f"This is a fault in Snitch ({type(exc).__name__}). Its log "
+                                   "says where."}, status_code=500)
 
 
 @app.exception_handler(StarletteHTTPException)

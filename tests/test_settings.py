@@ -65,9 +65,12 @@ def test_the_page_wins_over_the_file_and_the_environment_over_both(
 def test_what_the_file_says_can_be_removed_on_the_page(client, path):
     path.write_text("notifications:\n  slack: {enabled: true, webhook_url: 'https://a.b/c'}\n")
     assert config.get("notifications.slack.webhook_url") == "https://a.b/c"
-    put(client, notifications__slack__webhook_url=None)
+    refused = put(client, notifications__slack__webhook_url=None)["rejected"]
+    assert refused == {"notifications.slack.webhook_url": "is needed to send anything"}
+    assert put(client, notifications__slack__webhook_url=None,
+               notifications__slack__enabled=False)["rejected"] == {}
     assert config.get("notifications.slack.webhook_url") is None
-    assert config.get("notifications.slack.enabled") is True
+    assert config.get("notifications.slack.enabled") is False
 
 
 @pytest.mark.parametrize("which", ["path", "saved"])
@@ -126,6 +129,7 @@ def test_values_that_would_break_something_are_refused(client, path):
 def test_a_password_from_the_environment_never_reaches_a_file(client, path, saved, monkeypatch):
     monkeypatch.setenv("SNITCH_UI__PASSWORD", "from the environment")
     config.config.cache_clear()
+    client.post("/api/v1/auth/login", json={"password": "from the environment"})
     put(client, alerts__cooldown_days=20)
     assert "from the environment" not in path.read_text() + saved.read_text()
     out = put(client, ui__password="mine")
@@ -208,8 +212,30 @@ def test_a_corrected_channel_gets_what_was_waiting_for_it_at_once(client, path, 
     assert waits() == [False, True], "the second was put off on purpose"
 
 
+FULL = {"notifications__email__to": ["a@example.org"], "notifications__email__from": "s@b.org",
+        "notifications__email__smtp_host": "mail.b.org"}
+
+
+def test_a_channel_that_cannot_send_anything_cannot_be_switched_on(client, path):
+    """It looked like one that has had nothing to say, and the first screen stopped asking for
+    a way to tell somebody."""
+    def told():
+        return client.get(f"{V1}/overview").json()["channels"]
+    out = put(client, notifications__email__enabled=True, notifications__email__to=["a@b.org"])
+    assert out["applied"] == ["notifications.email.to"] and set(out["rejected"]) == {
+        f"notifications.email.{k}" for k in ("enabled", "from", "smtp_host")}
+    assert not config.get("notifications.email.enabled") and told() == []
+    assert put(client, notifications__email__enabled=True, **FULL)["rejected"] == {}
+    assert told() == ["email"]
+    # What is on by other means, and not complete, does not count either.
+    path.write_text("notifications:\n  matrix: {enabled: true}\n  desktop: {enabled: true}\n")
+    assert told() == ["desktop", "email"] or sorted(told()) == ["desktop", "email"]
+    r = client.post(f"{V1}/notifications/matrix/test").json()
+    assert not r["ok"] and "not filled in" in r["error"].lower()
+
+
 def test_the_list_of_channels_says_how_the_last_message_went(client, path, records):
-    put(client, notifications__email__enabled=True)
+    put(client, notifications__email__enabled=True, **FULL)
     records.alert(records.site(), "2025-05-01")
     for status, error in (("sent", None), ("skipped", None), ("failed", "refused")):
         records.con.execute("INSERT INTO notification(alert_id,channel,status,error,at)"
@@ -247,3 +273,50 @@ def test_a_missing_script_is_missing_and_a_screen_is_found(client, monkeypatch, 
         assert r.headers["cache-control"] == "no-cache"
     for gone in ("/assets/index-old.js", "/favicon.xyz", f"{V1}/nothing"):
         assert client.get(gone).status_code == 404, gone
+
+
+@pytest.mark.parametrize("where", ["environment", "file"])
+def test_a_choice_is_understood_in_capitals_and_a_typing_error_is_not_swallowed(
+        path, monkeypatch, where):
+    """"High" used to count as "low"."""
+    def say(value):
+        config.config.cache_clear()
+        if where == "environment":
+            monkeypatch.setenv("SNITCH_ALERTS__NOTIFY_MIN_SEVERITY", value)
+        else:
+            path.write_text(f"alerts:\n  notify_min_severity: {value}\n")
+    say("High")
+    assert config.get("alerts.notify_min_severity") == "high"
+    say("hihg")
+    with pytest.raises(ValueError, match="must be one of .*high.*, not 'hihg'"):
+        config.config()
+
+
+def test_a_typing_error_does_not_take_down_a_running_monitor(path):
+    path.write_text("alerts:\n  notify_min_severity: high\n")
+    config.config.cache_clear()
+    assert config.get("alerts.notify_min_severity") == "high"
+    path.write_text("alerts:\n  notify_min_severity: hihg # not saved yet\n")
+    assert config.get("alerts.notify_min_severity") == "high"
+    path.write_text("alerts:\n  notify_min_severity: medium # there we are\n")
+    assert config.get("alerts.notify_min_severity") == "medium"
+
+
+def test_two_people_who_save_at_once_both_get_their_way(client, saved):
+    from concurrent.futures import ThreadPoolExecutor
+    names = ["alerts.cooldown_days", "storage.max_artifact_gb", "alerts.sign_of_life_days",
+             "alerts.notification_cooldown_hours"]
+    for value in range(2, 12):
+        with ThreadPoolExecutor(len(names)) as pool:
+            list(pool.map(lambda n: config.save({n: value}), names))
+        assert [config.get(n) for n in names] == [value] * len(names)
+
+
+def test_a_number_nobody_can_mean_is_refused(client, path):
+    """A pause of a billion days was accepted, and from then on every image failed."""
+    out = put(client, alerts__cooldown_days=10**9, alerts__sign_of_life_days=30)
+    assert out["rejected"] == {"alerts.cooldown_days": "must be at most 3,650"}
+    assert out["applied"] == ["alerts.sign_of_life_days"]
+    for name, s in config.SETTINGS.items():
+        if s.type in ("int", "float") and not s.by_hand and not s.env_only:
+            assert s.minimum is not None and s.minimum <= s.default <= s.maximum, name

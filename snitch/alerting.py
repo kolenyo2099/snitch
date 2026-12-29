@@ -661,26 +661,26 @@ def retire(con, methodology_id: int, began: str) -> None:
                 "SELECT * FROM incident WHERE methodology_id=? AND state!='superseded' AND"
                 f" decided_at>=? AND {gone} ORDER BY decided_at",
                 (methodology_id, began)).fetchall():
-            for new in _successors(con, old):
-                said = (old["user_status"], old["user_note"])
-                con.execute("UPDATE incident SET user_status=?, user_note=?, decided_at=?"
-                            " WHERE id=?", (*said, old["decided_at"], new))
-                con.execute("UPDATE alert SET user_status=?, user_note=? WHERE"
-                            " incident_id=?", (*said, new))
+            said = {k: old[k] for k in ("user_status", "user_note")}
+            for new in _successors(con, old["id"], old["decided_at"]):
+                _write(con, "incident", {**said, "decided_at": old["decided_at"]}, "id", new)
+                _write(con, "alert", said, "incident_id", new)
         con.execute(f"UPDATE incident SET state='superseded' WHERE methodology_id=? AND {gone}",
                     (methodology_id,))
 
 
-def _successors(con, old) -> list[int]:
-    """The events that cover the ground of this one, at its time, in its place."""
+def _successors(con, old: int, decided_at: str) -> list[int]:
+    """The events that cover the ground of this one, at its time, in its place, and that nobody
+    has said anything about since."""
     days = float(config.get("alerts.cooldown_days", 45))
     shapes = [(_dt(r["sensed_at"]), json.loads(r["geometry_geojson"])) for r in con.execute(
-        "SELECT sensed_at, geometry_geojson FROM alert WHERE incident_id=?", (old["id"],))]
+        "SELECT sensed_at, geometry_geojson FROM alert WHERE incident_id=?", (old,))]
     return sorted({r["incident_id"] for r in con.execute(
         "SELECT alert.incident_id, alert.sensed_at, alert.geometry_geojson FROM alert"
-        " JOIN incident i ON i.id=alert.incident_id WHERE i.methodology_id=? AND i.id>?"
-        f" AND (i.decided_at IS NULL OR i.decided_at<?) AND {db.live_alert()}",
-        (old["methodology_id"], old["id"], old["decided_at"]))
+        " JOIN incident i ON i.id=alert.incident_id WHERE i.id>?"
+        " AND i.methodology_id=(SELECT methodology_id FROM incident WHERE id=?)"
+        f" AND (i.decided_at IS NULL OR i.decided_at<=?) AND {db.live_alert()}",
+        (old, old, decided_at))
         if any(abs(_dt(r["sensed_at"]) - at) <= timedelta(days=days)
                and geo.overlaps(json.loads(r["geometry_geojson"]), shape)
                for at, shape in shapes)})
@@ -735,40 +735,67 @@ def status_for_new_alert(con, incident_id: int, s: Sighting, sensed_at: str,
     verdict, decided = con.execute("SELECT user_status, decided_at FROM incident WHERE id=?",
                                    (incident_id,)).fetchone()
     old_news = replay and (not decided or _dt(sensed_at) <= _dt(decided))
-    if not old_news and ("grew" in s.reasons
-                         or verdict == "unclear" and "confirmed" in s.reasons):
+    if not old_news and _needs_a_new_look(s.reasons, verdict):
         con.execute("UPDATE incident SET user_status='new' WHERE id=?", (incident_id,))
         return "new"
     return verdict
+
+
+def _needs_a_new_look(reasons: Collection[str], verdict: str) -> bool:
+    return "grew" in reasons or verdict == "unclear" and "confirmed" in reasons
 
 
 VERDICTS = ("new", "acknowledged", "true", "false", "unclear")
 
 
 def decide(con, uuids: list[str], verdict: str | None = None,
-           note: str | None = None) -> int:
+           note: str | None = None) -> tuple[int, list[str]]:
     """What somebody says about an alert they say about its event, so every alert of that
-    event carries it. Returns how many events that were."""
+    event carries it. If the past has been scored again since, the event that took its place
+    carries it too. Returns how many events that were, and those of the alerts that are old
+    news: their event was left alone, because it needs another look."""
     said = {**({"user_status": verdict} if verdict is not None else {}),
             **({"user_note": note.strip() or None} if note is not None else {})}
     if not said or not uuids:
-        return 0
-    marks = ",".join("?" * len(uuids))
-    rows = con.execute(f"SELECT DISTINCT COALESCE(-incident_id, id) k, incident_id, id FROM"
-                       f" alert WHERE uuid IN ({marks}) GROUP BY k", uuids).fetchall()
-    sets, values = ",".join(f"{k}=?" for k in said), tuple(said.values())
+        return 0, []
+    marks, now = ",".join("?" * len(uuids)), db.now()
+    rows = con.execute("SELECT COALESCE(-incident_id, id) k, incident_id, MAX(id) id, uuid,"
+                       f" sensed_at FROM alert WHERE uuid IN ({marks}) GROUP BY k",
+                       uuids).fetchall()
+    when = {} if verdict is None else {"decided_at": None if verdict == "new" else now}
+    old_news = []
     with db.transaction(con):
         for r in rows:
             if r["incident_id"] is None:        # from before alerts were grouped
-                con.execute(f"UPDATE alert SET {sets} WHERE id=?", (*values, r["id"]))
+                _write(con, "alert", said, "id", r["id"])
                 continue
-            con.execute(f"UPDATE incident SET {sets} WHERE id=?", (*values, r["incident_id"]))
-            if verdict is not None:
-                con.execute("UPDATE incident SET decided_at=? WHERE id=?",
-                            (None if verdict == "new" else db.now(), r["incident_id"]))
-            con.execute(f"UPDATE alert SET {sets} WHERE incident_id=?",
-                        (*values, r["incident_id"]))
-    return len(rows)
+            speaks = con.execute(
+                f"SELECT id FROM alert WHERE incident_id=? AND {db.live_alert()}"
+                f" ORDER BY {speaks_first()} LIMIT 1", (r["incident_id"],)).fetchone()
+            heirs = [] if speaks else _successors(con, r["incident_id"], now)
+            if not (speaks and speaks["id"] <= r["id"]) and _unseen(con, r, heirs, verdict):
+                old_news.append(r["uuid"])
+                continue
+            for event in (r["incident_id"], *heirs):
+                _write(con, "incident", {**said, **when}, "id", event)
+                _write(con, "alert", said, "incident_id", event)
+    return len(rows) - len(old_news), old_news
+
+
+def _write(con, table: str, values: dict, key: str, value) -> None:
+    con.execute(f"UPDATE {table} SET {','.join(f'{k}=?' for k in values)} WHERE {key}=?",
+                (*values.values(), value))
+
+
+def _unseen(con, alert, heirs: list[int], verdict: str | None) -> bool:
+    """Whether something came after this alert that a verdict on it does not cover. Somebody who
+    has yesterday's list in front of them and presses "false alarm" does not know that the
+    clearing has doubled over night, and nobody would tell them any more."""
+    return verdict not in (None, "new") and any(
+        _needs_a_new_look(r["reason"].split(","), verdict) for r in con.execute(
+            f"SELECT reason FROM alert WHERE {db.live_alert()} AND (incident_id=? AND id>? OR"
+            " incident_id IN (SELECT value FROM json_each(?)) AND sensed_at>?)",
+            (alert["incident_id"], alert["id"], json.dumps(heirs), alert["sensed_at"])))
 
 
 # --- the event as it stands now ----------------------------------------------

@@ -1,7 +1,7 @@
 """AOI helpers: area, analysis CRS, footprints, and moving between rasters and shapes."""
 import math
 
-from shapely import force_2d
+from shapely import force_2d, get_num_coordinates, make_valid
 from shapely.affinity import translate
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
@@ -32,17 +32,18 @@ def clean(aoi: dict) -> dict:
     """The area of any GeoJSON document, as one valid polygon or multipolygon.
 
     Hand-drawn polygons routinely carry duplicate consecutive vertices (a stray
-    double-click) or self-intersections (a bowtie). Earth Search rejects the former
+    double-click) or lines that cross (a bow tie). Earth Search rejects the former
     with a bare 400 -- "Cannot determine orientation: edges adjacent to (x,y)
-    coincide" -- which surfaced as an unexplained coverage-check failure. buffer(0)
-    drops the duplicates and splits the bowtie into a valid MultiPolygon. Files exported
-    from a GIS hold features, often several, and sometimes heights.
+    coincide" -- which surfaced as an unexplained coverage-check failure. All the ground that
+    is enclosed counts, on whichever side of a crossing it lies. Files exported from a GIS hold
+    features, often several, and sometimes heights.
     """
     outlines = _outlines(aoi)
     if not outlines:
         raise ValueError("There is no area in it, only points or lines. Snitch needs at "
                          "least one polygon.")
-    parts = [g for g in (force_2d(g).buffer(0) for g in outlines) if not g.is_empty]
+    parts = [g for g in (make_valid(force_2d(g), method="structure", keep_collapsed=False)
+                         for g in outlines) if not g.is_empty]
     if not parts:
         raise ValueError("That shape encloses no area. Draw it again.")
     fixed = unary_union([_turned_back(g) for g in parts])
@@ -56,7 +57,16 @@ def clean(aoi: dict) -> dict:
     if east - west > 90:
         raise ValueError("Its parts lie on both sides of the 180° line in the Pacific Ocean, or "
                          "too far apart for one site. Make each of them a site of its own.")
+    # Coasts and parcels come with a corner every few centimetres. A pixel is ten metres wide.
+    for metres in (1, 2, 5, 10):
+        if get_num_coordinates(fixed) <= MAX_CORNERS:
+            break
+        fixed = fixed.simplify(metres / 111_320)
     return mapping(fixed)
+
+
+#: An outline with more corners than this makes every page of the site slow.
+MAX_CORNERS = 10_000
 
 
 def utm_crs(aoi: dict) -> str:

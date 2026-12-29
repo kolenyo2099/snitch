@@ -185,7 +185,8 @@ def build(con, *, project_uuid: str | None = None, run_uuid: str | None = None,
         "SELECT * FROM diagnostic WHERE project_id=? ORDER BY occurred_at", (site["id"],))]
     parts = []
     for m in ([db.methodology(con, site["id"], run["methodology_id"])] if run else
-              db.ensure_methodologies(con, site["id"])):
+              [m for m in db.ensure_methodologies(con, site["id"])
+               if m["recipe_id"] in RECIPES]):
         # A date is described with the settings it was scored with, the site with today's.
         parts.append((RECIPES[m["recipe_id"]],
                       json.loads(run["params_json"] if run else m["params_json"]),

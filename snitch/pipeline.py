@@ -18,7 +18,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
-               fetch, gee, explain, geo, masks, notify, photographs, seasons, vlm, worker)
+               fetch, gee, explain, geo, masks, notify, photographs, scheduler, seasons, vlm,
+               worker)
 from .constellation import spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
@@ -182,15 +183,18 @@ def poll(con, job, payload):
     wanted = payload.get("methodology_id")
     ids = [r["id"] for r in db.ensure_methodologies(con, project["id"])
            if wanted in (None, r["id"]) and r["status"] != db.OFF]
-    total, first_error = 0, None
+    total, failed = 0, []
     for methodology_id in ids:
         try:
             total += _poll_one(con, job, project["id"], methodology_id,
                                patient=bool(payload.get("scheduled")))
         except Exception as e:  # noqa: BLE001 - one method's trouble is not the others'
-            first_error = first_error or e
-    if first_error:
-        raise first_error
+            failed.append(e)
+        else:                   # it may have failed when it was checked alone
+            db.resolve(con, project["id"], "RUN_FAILED",
+                       key=db.work_key("poll", {"methodology_id": methodology_id}))
+    if failed:                  # what is not on record yet comes first
+        raise min(failed, key=lambda e: isinstance(e, worker.Reported))
     db.progress(con, job, 1, 1, f"{total} new image{'s' * (total != 1)} to look at"
                 if total else "Nothing new since the last check")
     return {"enqueued": total}
@@ -854,8 +858,8 @@ def fit_baseline(con, job, payload):
             # Somebody has changed them since: learning takes a while.
             db.enqueue(con, "reanalyse", {"project_id": p["id"],
                                           "methodology_id": m["id"]}, p["id"])
-    if payload.get("then_poll") and not db.pending(con, "poll", p["id"]):
-        db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
+    if payload.get("then_poll"):
+        scheduler.check_now(con, p["id"])
     return out
 
 

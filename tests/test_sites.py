@@ -4,7 +4,7 @@ import json
 import pytest
 
 from conftest import AOI
-from snitch import db
+from snitch import db, scheduler
 
 V1 = "/api/v1"
 
@@ -214,6 +214,42 @@ def test_a_check_that_waits_for_its_turn_is_brought_forward(client):
     client.post(f"{V1}/projects/{p['uuid']}/run-now")
     (_, _, due), = jobs()
     assert due <= db.now()
+
+
+def test_a_check_that_is_running_may_be_past_what_is_asked_now(client):
+    """It worked out which methods to go through when it began."""
+    p = make(client, recipe_ids=["vegetation_loss_optical", "water_extent_optical"], start=True)
+    con = db.connect()
+    assert db.lease(con)["kind"] == "poll"
+    off = p["methods"][1]
+    assert patch(client, p, off, on=False).json()["state"] == "off"
+    assert patch(client, p, off, on=True).json()["state"] != "off"
+    waiting = [json.loads(r[0]) for r in con.execute(
+        "SELECT payload_json FROM job WHERE status='queued' AND kind='poll'")]
+    con.close()
+    assert waiting == [{"project_id": 1, "methodology_id": off["id"]}]
+
+
+def test_a_pause_takes_back_the_check_that_waits(client):
+    """One that failed is made again every few hours. Not at a site nobody watches."""
+    p = make(client, start=True)
+    client.post(f"{V1}/projects/{p['uuid']}/pause")
+    assert jobs() == []
+
+
+def test_a_site_whose_schedule_cannot_be_read_says_so_once_it_is_started(client):
+    """Written by an earlier version, or by hand."""
+    p = make(client)
+    con = db.connect()
+    con.execute("UPDATE project SET schedule_cron='gibberish'")
+    r = client.post(f"{V1}/projects/{p['uuid']}/activate")
+    assert r.status_code == 200 and r.json()["next_check_at"] is None
+    scheduler.queue_due(con)
+    con.close()
+    state = client.get(f"{V1}/projects/{p['uuid']}").json()["state"]
+    assert state["level"] == "attention" and "cannot be read" in state["title"]
+    r = client.patch(f"{V1}/projects/{p['uuid']}", json={"schedule_cron": "0 6 * * *"})
+    assert r.json()["state"]["level"] != "attention" and r.json()["next_check_at"]
 
 
 def test_a_deleted_site_leaves_no_work_behind(client):

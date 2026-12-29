@@ -85,6 +85,19 @@ def test_a_raster_says_what_it_is_even_outside_the_store(con, tmp_path):
 
 def test_a_damaged_store_is_repaired_by_storing_again(con):
     kept = _put(con, "precious")
+    whole = artifacts.read(con, kept)
     os.remove(artifacts.local_path(con, kept))
-    assert _put(con, "precious") == kept
-    assert artifacts.read(con, kept).startswith(b"precious")
+    assert _put(con, "precious") == kept and artifacts.read(con, kept) == whole
+    with open(artifacts.local_path(con, kept), "wb"):
+        pass                            # what a power cut leaves of a file
+    assert _put(con, "precious") == kept and artifacts.read(con, kept) == whole
+
+
+def test_a_disk_that_is_full_is_not_filled_up_with_halves(con, tmp_path, monkeypatch):
+    def full(fd):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(artifacts.os, "fsync", full)
+    with pytest.raises(OSError):
+        _put(con, "one more")
+    assert [f for _, _, files in os.walk(tmp_path / "artifacts") for f in files] == []
+    assert con.execute("SELECT COUNT(*) FROM artifact").fetchone()[0] == 0

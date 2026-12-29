@@ -46,8 +46,8 @@ DIAGNOSTICS = {
     "RADAR_MISSING": ("Radar images are missing",
                       "Nothing to do. Snitch tries again by itself."),
     "RUN_FAILED": ("An image could not be scored",
-                   "It is tried again at the next check. If it keeps failing, the message "
-                   "above says why."),
+                   "It is tried again by itself. If it keeps failing, the message above says "
+                   "why."),
     "NOTIFICATION_FAILED": ("Messages are not getting through",
                             "Check this channel under Settings and send a test message. The "
                             "alerts themselves are safe in Snitch."),
@@ -56,8 +56,9 @@ DIAGNOSTICS = {
                     "from the README. Everything that was waiting is picked up."),
     "WORKER_STUCK": ("The background worker is stuck",
                      "Restart the worker. The job goes back in the queue."),
-    "SCHEDULER_DOWN": ("The Snitch server is not running",
-                       "Start it again. Checks that were missed are made up for."),
+    "SERVER_DOWN": ("The Snitch server is not running",
+                    "Start it again: `docker compose up -d api`, or the server command from "
+                    "the README."),
     "SCHEDULE_INVALID": ("The schedule cannot be read",
                          "Set the schedule of this site again."),
     "AREA_EXCLUDED": ("Part of the site is left out",

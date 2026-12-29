@@ -2,8 +2,9 @@
 
 * On a desk nothing is set up. Only the computer Snitch runs on gets in, and nothing is
   exposed.
-* On a server ``ui.password`` is set and ``ui.trust_local`` is off. Signing in buys a
-  cookie, because pictures, the map and download links cannot send headers."""
+* On a server ``ui.password`` is set, and everybody needs it, whatever address they seem to
+  come from: behind a proxy on the same computer all of them seem to come from here. Signing
+  in buys a cookie, because pictures, the map and download links cannot send headers."""
 from __future__ import annotations
 import functools
 import hmac
@@ -40,8 +41,8 @@ router = APIRouter(prefix=V1)
 
 
 def password() -> str | None:
-    value = config.get("ui.password")
-    return str(value) if value not in (None, "") else None
+    """A space before or after it is a slip of the hand, and gets lost in a header."""
+    return str(config.get("ui.password") or "").strip() or None
 
 
 @functools.lru_cache(maxsize=1)
@@ -81,19 +82,31 @@ def _is_here(address: str | None) -> bool:
     return (urlsplit(f"//{address}").hostname or "") in _HERE if address else False
 
 
-def from_here(request: Request) -> bool:
-    """A page of Snitch itself, opened on the computer it runs on.
+def _looks_local(request: Request) -> bool:
+    """Whether everything about this request says that a page of Snitch itself sent it, opened
+    on the computer Snitch runs on.
 
     The address of the caller is not enough. Any website can make a visitor's browser call
     localhost, or a name of its own that points there, so what the browser says about the
-    page and the address it used must fit too."""
-    if not config.get("ui.trust_local", True) or not _is_here(_client(request)):
+    page and the address it used must fit too. A proxy that says nothing about its visitors
+    still passes on which page sent them, or speaks a version of HTTP that no browser does."""
+    if not _is_here(_client(request)) or request.scope.get("http_version") == "1.0" \
+            or any(h in request.headers for h in _FORWARDED):
         return False
-    if any(h in request.headers for h in _FORWARDED):
-        return False
-    origin = request.headers.get("origin")
-    return _is_here(request.headers.get("host")) and (
-        origin is None or _is_here(urlsplit(origin).netloc))
+    pages = (request.headers.get(h) for h in ("origin", "referer"))
+    return _is_here(request.headers.get("host")) and all(
+        page is None or _is_here(urlsplit(page).netloc) for page in pages)
+
+
+def _here_is_enough(chosen: bool | None, pw: str | None) -> bool:
+    """Whether this computer gets in without a password. Unless somebody has said so, only as
+    long as there is none."""
+    return pw is None if chosen is None else chosen
+
+
+def from_here(request: Request) -> bool:
+    """Lets a page in because of where it was opened."""
+    return _here_is_enough(config.get("ui.trust_local"), password()) and _looks_local(request)
 
 
 def _wait(who: str, now: float) -> float:
@@ -136,7 +149,7 @@ def _refusal(request: Request) -> HTTPException | None:
         return HTTPException(403, (
             "No password is set, so Snitch only answers on the computer it runs on. Set one "
             "there under Settings, or with SNITCH_UI__PASSWORD."
-            if config.get("ui.trust_local", True) else
+            if _here_is_enough(config.get("ui.trust_local"), pw) else
             "No password is set, so nobody can sign in. Set SNITCH_UI__PASSWORD (with Docker: "
             "in the file .env) and start Snitch again."))
     if hmac.compare_digest(_sent(request.cookies.get(COOKIE)), _token(pw).encode()):
@@ -151,10 +164,11 @@ def shuts_out(request: Request, changes: dict) -> dict[str, str]:
     changing them, and why. What a click has locked, only the settings file can open."""
     mine = [k for k in ("ui.password", "ui.trust_local") if k in changes]
     pw, local = (changes.get(k, config.get(k)) for k in ("ui.password", "ui.trust_local"))
-    if not mine or pw or (local and from_here(request)):
+    enough = _here_is_enough(local, None)
+    if not mine or pw or (enough and _looks_local(request)):
         return {}
     why = ("Without a password only the computer Snitch runs on gets in, and this is another "
-           "one." if local else "Nobody could get in any more. Set a password first.")
+           "one." if enough else "Nobody could get in any more. Set a password first.")
     return dict.fromkeys(mine, why)
 
 
@@ -166,23 +180,35 @@ def _give_cookie(response: Response, request: Request, pw: str) -> None:
 def stay_in(request: Request, response: Response) -> None:
     """A new password signs everybody out, but not the person who has just set it."""
     pw = password()
-    if pw and COOKIE in request.cookies:
+    if pw:
         _give_cookie(response, request, pw)
+
+
+def _path(request: Request) -> str:
+    """The path as the routes see it. Started with ``--root-path``, a server puts that in
+    front of every path, and "/snitch/api/…" does not start with "/api"."""
+    path, root = request.scope["path"], request.scope.get("root_path", "").rstrip("/")
+    return path[len(root):] if root and path.startswith(f"{root}/") else path
 
 
 async def gate(request: Request, call_next):
     """Everything under /api needs one of the two. The page itself holds no data."""
-    path = request.url.path
-    if not path.startswith("/api") or path.startswith(f"{V1}/auth/"):
-        return await call_next(request)
-    why = _refusal(request)
+    path = _path(request)
+    why = _refusal(request) if (path.startswith("/api") and
+                                not path.startswith(f"{V1}/auth/")) else None
     if why is None:
-        return await call_next(request)
-    if path == f"{V1}/health":
+        out = await call_next(request)
+    elif path == f"{V1}/health":
         # Uptime probes cannot sign in. They learn that the server is up, and no more.
-        return JSONResponse({"ok": True})
-    return JSONResponse({"detail": why.detail}, status_code=why.status_code,
-                        headers=why.headers)
+        out = JSONResponse({"ok": True})
+    else:
+        out = JSONResponse({"detail": why.detail}, status_code=why.status_code,
+                           headers=why.headers)
+    # Another page must not show this one inside itself and collect the clicks.
+    out.headers["X-Frame-Options"] = "DENY"
+    out.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    out.headers["X-Content-Type-Options"] = "nosniff"
+    return out
 
 
 class LoginIn(BaseModel):
@@ -194,7 +220,7 @@ def login(body: LoginIn, request: Request):
     pw = password()
     if pw is None:
         raise HTTPException(400, "No password is set on this installation.")
-    wrong = _wrong_password(request, body.password.encode(), pw)
+    wrong = _wrong_password(request, body.password.strip().encode(), pw)
     if wrong:
         raise wrong
     out = JSONResponse({"ok": True})

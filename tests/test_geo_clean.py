@@ -22,6 +22,43 @@ def test_self_intersection_becomes_valid():
     assert shape(geo.clean(bowtie)).is_valid
 
 
+def _drawn(*corners):
+    return {"type": "Polygon", "coordinates": [[*corners, corners[0]]]}
+
+
+@pytest.mark.parametrize("corners, share", [
+    # Both halves of a bow tie, not only the one that runs the right way round.
+    (((0, 0), (.02, .02), (.02, 0), (0, .02)), .5),
+    # A field with one corner dragged across the opposite side.
+    (((0, 0), (.02, 0), (-.005, .02), (0, .02)), None),
+    # A small field beside a large one, joined where the lines cross.
+    (((0, 0), (.02, .02), (.02, .03), (.03, .03), (.03, .02), (0, .02)), None)])
+def test_all_the_ground_that_is_enclosed_is_watched(corners, share):
+    """Half of the area went missing without a word, and nothing on it was ever looked at."""
+    from shapely import make_valid
+    from shapely.geometry import shape
+    drawn = make_valid(shape(_drawn(*corners)))
+    kept = shape(geo.clean(_drawn(*corners)))
+    assert kept.is_valid and kept.area == pytest.approx(drawn.area, rel=1e-9)
+    if share:
+        assert kept.area == pytest.approx(share * .02 ** 2)
+
+
+def test_an_outline_with_a_corner_every_few_centimetres_is_thinned_out():
+    """One of 150,000 corners stopped the page of the site."""
+    from shapely.geometry import shape
+    a = np.linspace(0, 2 * np.pi, 150_000, endpoint=False)
+    r = .05 + .0000005 * np.sin(a * 9000)           # rough by half a decimetre
+    given = _drawn(*zip((10 + r * np.cos(a)).tolist(), (50 + r * np.sin(a)).tolist()))
+    kept = geo.clean(given)
+    assert len(kept["coordinates"][0]) < geo.MAX_CORNERS
+    lost = shape(given).symmetric_difference(shape(kept)).area
+    assert lost / shape(given).area < 1e-3
+    assert shape(kept).hausdorff_distance(shape(given)) * 111_320 < 10
+    plain = _drawn((10, 50), (10.05, 50), (10.05, 50.000001), (10, 50.03))
+    assert len(geo.clean(plain)["coordinates"][0]) == 5, "an ordinary one stays as it is"
+
+
 def test_degenerate_shape_is_refused():
     with pytest.raises(ValueError):
         geo.clean({"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [0, 0]]]})

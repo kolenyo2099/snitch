@@ -37,14 +37,84 @@ def test_a_server_without_a_password_says_what_is_missing(client, monkeypatch):
     ({"host": "evil.example"}, "a name that was pointed at this computer"),
     ({"x-forwarded-for": "203.0.113.7"}, "somebody behind a proxy on this computer"),
     ({"x-forwarded-for": "127.0.0.1"}, "somebody who says they are here"),
+    ({"referer": "https://snitch.example.org/events"}, "a proxy that says nothing about them"),
 ])
 def test_being_reached_from_this_computer_is_not_enough(client, headers, why):
     assert client.get(SITES, headers=headers).status_code == 403, why
 
 
+def test_no_browser_speaks_the_first_version_of_http(client, monkeypatch):
+    """A proxy that is not told otherwise does."""
+    real = auth.gate.__globals__["_looks_local"]
+
+    def old(request):
+        request.scope["http_version"] = "1.0"
+        return real(request)
+    monkeypatch.setattr(auth, "_looks_local", old)
+    assert client.get(SITES).status_code == 403
+
+
 def test_the_page_itself_and_its_development_server_do_get_in(client):
-    for origin in ("http://localhost:8000", "http://localhost:5173", "http://127.0.0.1:8000"):
-        assert client.get(SITES, headers={"origin": origin}).status_code == 200
+    for page in ("http://localhost:8000", "http://localhost:5173", "http://127.0.0.1:8000"):
+        for header in ("origin", "referer"):
+            assert client.get(SITES, headers={header: page}).status_code == 200
+
+
+@pytest.mark.parametrize("chosen, status", [(None, 401), ("true", 200), ("false", 401)])
+def test_once_there_is_a_password_this_computer_needs_it_too(client, monkeypatch, chosen, status):
+    """Behind a proxy on the same computer every visitor seems to come from here. So that has to
+    be somebody's decision, and not what happens when nobody thinks of it."""
+    monkeypatch.setenv("SNITCH_UI__PASSWORD", PASSWORD)
+    if chosen:
+        monkeypatch.setenv("SNITCH_UI__TRUST_LOCAL", chosen)
+    config.config.cache_clear()
+    assert client.get(SITES).status_code == status
+
+
+@pytest.mark.parametrize("root", ["", "/snitch"])
+def test_every_way_in_asks_for_the_password(server, locked, root):
+    """Whatever prefix the server puts in front of its paths."""
+    from fastapi.routing import APIRoute
+    from fastapi.testclient import TestClient
+    routes = [r for r in server.routes if isinstance(r, APIRoute)
+              and not r.path.startswith("/api/v1/auth/") and r.path != "/api/v1/health"]
+    assert len(routes) > 40
+    with TestClient(server, base_url="http://localhost:8000", client=("127.0.0.1", 5),
+                    root_path=root) as c:
+        assert c.get(f"{root}/api/v1/health").json() == {"ok": True}
+        for r in routes:
+            for how in r.methods:
+                for path in {r.path, root + r.path}:
+                    got = c.request(how, path.replace("{", "").replace("}", ""))
+                    assert got.status_code == 401, f"{how} {path}"
+        assert c.post(f"{root}/api/v1/auth/login",
+                      json={"password": PASSWORD}).status_code == 200
+
+
+def test_no_other_page_can_show_this_one_inside_itself(client, visitor):
+    """And lay a harmless button over "Delete this site"."""
+    for r in (client.get(SITES), visitor.get(SITES), client.get("/"), client.get("/nowhere")):
+        assert r.headers["x-frame-options"] == "DENY"
+        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+def test_a_space_around_the_password_is_a_slip(visitor, monkeypatch, tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("ui:\n  password: ' open sesame '\n")
+    monkeypatch.setattr(config, "PATH", str(path))
+    config.config.cache_clear()
+    for typed in ("open sesame", " open sesame ", "open sesame "):
+        visitor.cookies.clear()
+        assert visitor.post("/api/v1/auth/login", json={"password": typed}).status_code == 200
+        assert visitor.get(SITES).status_code == 200
+    assert visitor.post("/api/v1/auth/login", json={"password": "opensesame"}).status_code == 401
+
+
+def test_whoever_sets_the_first_password_is_not_thrown_out(client, visitor):
+    assert put(client, ui__password="first")["rejected"] == {}
+    assert client.get(SITES).status_code == 200
+    client.cookies.clear()
+    assert client.get(SITES).status_code == 401 and visitor.get(SITES).status_code == 401
 
 
 def test_signing_in_and_out(visitor, locked):

@@ -7,7 +7,7 @@ monitor that has gone blind looks exactly like a quiet site.
 What is worth saying, and to which channel, is decided in ``alerting.worth_telling``. This
 module puts it into words, delivers it, and keeps a record of what happened."""
 from __future__ import annotations
-import contextlib, hashlib, json, os, re, shutil, smtplib, ssl, subprocess, sys, time
+import contextlib, functools, hashlib, json, os, re, shutil, smtplib, ssl, subprocess, sys, time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import alerting, artifacts, config, db, geo
+from . import alerting, artifacts, config, db, explain, geo
 from .log import log
 from .recipes import REGISTRY as RECIPES
 from .worker import handler
@@ -73,8 +73,14 @@ def channel(name):
     """A channel raises what kept a message from getting out. One with several readers
     returns those who were refused it, and why."""
     def deco(fn):
-        CHANNELS[name] = fn
-        return fn
+        @functools.wraps(fn)
+        def send(message, cfg):
+            if missing(name, cfg):
+                raise ValueError("not filled in: " + ", ".join(
+                    config.SETTINGS[k].label for k in missing(name, cfg)))
+            return fn(message, cfg)
+        CHANNELS[name] = send
+        return send
     return deco
 
 
@@ -84,23 +90,40 @@ def enabled() -> dict[str, dict]:
             if (settings.get(name) or {}).get("enabled")}
 
 
-def _need(name: str, cfg: dict, *keys: str) -> None:
-    missing = [config.SETTINGS[f"notifications.{name}.{k}"].label for k in keys
-               if not cfg.get(k)]
-    if missing:
-        raise ValueError(f"not filled in: {', '.join(missing)}")
+#: What a channel cannot do without.
+NEEDS = {"webhook": ("url",), "slack": ("webhook_url",), "matrix": ("homeserver", "room_id"),
+         "email": ("to", "from", "smtp_host")}
+
+
+def missing(name: str, cfg: dict) -> list[str]:
+    return [f"notifications.{name}.{k}" for k in NEEDS.get(name, ()) if not cfg.get(k)]
+
+
+def incomplete(changes: dict) -> dict[str, str]:
+    """What still has to be filled in before these changes can be saved. A channel that is on
+    and cannot send anything looks like one that has had nothing to say."""
+    out = {}
+    for name in CHANNELS:
+        on = f"notifications.{name}.enabled"
+        if not any(k.startswith(f"notifications.{name}.") for k in changes):
+            continue
+        cfg = {k: changes.get(f"notifications.{name}.{k}", config.get(f"notifications.{name}.{k}"))
+               for k in ("enabled", *NEEDS.get(name, ()))}
+        lacking = missing(name, cfg) if cfg["enabled"] else []
+        out |= {k: "is needed to send anything" for k in lacking}
+        if lacking and on in changes:
+            out[on] = "Fill in the rest first."
+    return out
 
 
 @channel("webhook")
 def _webhook(m: Message, cfg):
-    _need("webhook", cfg, "url")
     httpx.post(cfg["url"], json={"id": m.id, "title": m.title, **m.data, "url": m.url},
                timeout=20).raise_for_status()
 
 
 @channel("slack")
 def _slack(m: Message, cfg):
-    _need("slack", cfg, "webhook_url")
     # Slack reads <, > and & as markup, and place names may hold any of them.
     text = f"*{m.title}*\n{m.text}"
     for char, code in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):
@@ -111,7 +134,6 @@ def _slack(m: Message, cfg):
 
 @channel("matrix")
 def _matrix(m: Message, cfg):
-    _need("matrix", cfg, "homeserver", "room_id")
     name = cfg.get("token_env") or "MATRIX_TOKEN"
     if not os.environ.get(name):
         raise ValueError(f"the environment variable {name} is not set")
@@ -126,7 +148,6 @@ def _matrix(m: Message, cfg):
 
 @channel("email")
 def _email(m: Message, cfg):
-    _need("email", cfg, "to", "from", "smtp_host")
     msg = EmailMessage()
     msg["Subject"] = f"[Snitch] {' '.join(m.title.split())}"
     msg["From"], msg["To"] = cfg["from"], ", ".join(cfg["to"])
@@ -323,9 +344,8 @@ def headline(a: dict, told: str | None = None) -> str:
     """What is new about an event, in a few words. ``told`` is what makes it news to the
     person who reads it (see ``alerting.worth_telling``): somebody who has not heard of an
     event yet cannot be told that it has grown."""
-    from .explain import area
     reasons = [told] if told else (a["reason"] or "").split(",")
-    size = area(a["changed_area_m2"])
+    size = explain.area(a["changed_area_m2"])
     if "grew" in reasons:
         return f"change has grown to {size}"
     if "confirmed" in reasons:
@@ -388,6 +408,9 @@ def deliver(con, job, payload) -> dict:
     if "channel" in payload:
         return _once_more(con, payload)
     if job is not None:
+        if con.execute("SELECT 1 FROM project WHERE id=? AND status='deleted'",
+                       (job["project_id"],)).fetchone():
+            return {"sent": []}         # deleted while its last image was being scored
         payload = _with_what_else_is_due(con, job, payload)
     attempt, latest = payload.get("attempt", 0), {}
     for incident_id in _events(payload):
@@ -716,9 +739,10 @@ def _still_watching(con, every: float) -> Message | None:
         return None
     well = [s for s in sites if s["state"]["level"] == "watching"]
     n, waiting = len(sites), now["to_review"]
-    title = (("Your site is being watched" if n == 1 else f"All {n} sites are being watched")
-             if len(well) == n else f"{len(well)} of {n} sites {'is' if len(well) == 1 else 'are'} "
-                                    "being watched")
+    title = (f"Your site is {'' if well else 'not '}being watched" if n == 1 else
+             f"All {n} sites are being watched" if len(well) == n else
+             f"None of the {n} sites is being watched" if not well else
+             f"{len(well)} of {n} sites {'is' if len(well) == 1 else 'are'} being watched")
     lines = [f"{waiting} change{'s wait' if waiting != 1 else ' waits'} for your review."
              if waiting else "No change is waiting for your review.",
              *(f"{s['name']}: {s['state']['title']}." for s in sites if s not in well),

@@ -59,6 +59,6 @@ storage:
 ui:
   # The address people use to open Snitch, for the links inside notifications.
   base_url: null
-  # On a desk: leave true, and the browser on this computer needs no password. On a
-  # server set false: a reverse proxy arrives from this computer too.
-  trust_local: true
+  # Whether this computer gets in without the password. Not set: as long as there is no
+  # password. Never set true behind a reverse proxy: every visitor arrives from this computer.
+  trust_local: null

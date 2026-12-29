@@ -185,8 +185,19 @@ def settings(recipe: dict) -> list[dict]:
     return sorted(out, key=lambda x: not x["everyday"])
 
 
+class NoRecipe(LookupError):
+    """A site watches for something, and nothing says any more how that is done."""
+
+
+class _Registry(dict):
+    def __missing__(self, name):
+        raise NoRecipe(f"The recipe \"{name}\" is not in the folder recipes any more, so nobody "
+                       "looks for this change. Put its file back and start Snitch again, or "
+                       "switch the method off.")
+
+
 def load() -> dict:
-    out = {}
+    out = _Registry()
     for path in sorted(glob.glob(os.path.join(ROOT, "*.yaml"))):
         r = yaml.safe_load(open(path))
         missing = REQUIRED - r.keys()

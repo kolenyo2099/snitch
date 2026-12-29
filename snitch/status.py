@@ -9,7 +9,7 @@ import os
 
 from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
 from .detectors import REGISTRY as DETECTORS
-from .recipes import REGISTRY as RECIPES
+from .recipes import REGISTRY as RECIPES, NoRecipe
 from .worker import doing
 
 #: Results in the small chart beside each site.
@@ -52,6 +52,14 @@ def problems(con, project_id: int | None = None) -> list[dict]:
         if _WEIGHT.get(r["severity"], 0) > _WEIGHT.get(g["severity"], 0):
             g["severity"] = r["severity"]
         g["ids"].append(r["id"])
+    full = artifacts.too_little_room() if project_id is None else None
+    if full and not any(g["code"] == "DISK_LOW" for g in groups.values()):
+        # Seen here first, or there is no room left to write it down.
+        title, remedy = explain.DIAGNOSTICS["DISK_LOW"]
+        groups[None, "DISK_LOW", None] = {
+            "code": "DISK_LOW", "title": title, "ids": [], "since": db.now(), "n": 1,
+            "severity": "error", "site": None, "message": full, "remedy": remedy,
+            "last_seen_at": db.now()}
     for g in groups.values():
         #: A change could go unnoticed because of it, so nobody can dismiss it.
         g["blocking"] = g["severity"] == "error"
@@ -83,7 +91,11 @@ def methods(con, project_id: int) -> list[dict]:
     """Each question asked of a site, with what is needed to read its numbers."""
     out = []
     for m in db.ensure_methodologies(con, project_id):
-        recipe = RECIPES.get(m["recipe_id"]) or {}
+        recipe, gone = {}, None
+        try:
+            recipe = RECIPES[m["recipe_id"]]
+        except NoRecipe as e:
+            gone = str(e)
         det = DETECTORS.get(recipe.get("detector"))
         params = json.loads(m["params_json"])
         learned = bool(m["baseline_artifact_id"]) or not (det and det.spec.needs_baseline)
@@ -97,9 +109,9 @@ def methods(con, project_id: int) -> list[dict]:
             "threshold": params.get("threshold", det.spec.default_threshold if det else None),
             "params": {k: v for k, v in params.items() if not k.startswith("_")},
             "state": ("off" if m["status"] == db.OFF else
-                      "failed" if m["baseline_error"] and not learned else
+                      "failed" if gone or m["baseline_error"] and not learned else
                       "watching" if learned else "learning"),
-            "error": m["baseline_error"],
+            "error": gone or m["baseline_error"],
             "baseline": ({"from": m["baseline_start"], "to": m["baseline_end"]}
                          if m["baseline_artifact_id"] else None),
             "needs_baseline": bool(det and det.spec.needs_baseline),
@@ -125,7 +137,7 @@ def site(con, p, stopped: dict | None = None) -> dict:
         " project_id=? AND picture_json NOT NULL AND status='usable'"
         " ORDER BY json_extract(picture_json, '$.about') LIKE 'radar%', sensed_at DESC"
         " LIMIT 1", (p["id"],)).fetchone()
-    next_check = scheduler.next_poll(p["uuid"]) if p["status"] == "active" else None
+    next_check = scheduler.next_check(con, p) if p["status"] == "active" else None
     return {
         "uuid": p["uuid"], "name": p["name"], "description": p["description"],
         "status": p["status"], "area_km2": p["aoi_area_km2"], "aoi": aoi,
@@ -522,7 +534,7 @@ def overview(con) -> dict:
     return {"at": db.now(), "sites": sites, "problems": wrong,
             "review": items, "to_review": waiting["total"],
             "early": events(con, review="early", limit=0)["total"],
-            "channels": list(notify.enabled())}
+            "channels": [n for n, cfg in notify.enabled().items() if not notify.missing(n, cfg)]}
 
 
 def channels(con) -> list[dict]:

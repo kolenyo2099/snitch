@@ -1,6 +1,7 @@
 """API smoke: the surface exists, projects round-trip, health is honest."""
 import json
 import numpy as np
+import pytest
 from affine import Affine
 
 from conftest import AOI
@@ -214,6 +215,23 @@ def test_health_reports_a_queue_with_no_worker_draining_it(client):
     assert w["stalled_jobs"] == 1 and w["ok"] is False and "worker" in w["hint"]
 
 
+@pytest.mark.parametrize("fault, free, words", [
+    ("database or disk is full", 0, "disk space is left"),
+    ("database is locked", 10**12, "Try again in a moment"),
+    ("no such table: run", 10**12, "no such table: run")])
+def test_what_keeps_an_answer_from_being_saved_is_said(client, monkeypatch, fault, free, words):
+    """"Internal Server Error" helps nobody who could simply free some space."""
+    import sqlite3
+    from snitch import api, artifacts
+    monkeypatch.setattr(artifacts, "_free", lambda: free)
+
+    def fails(*a, **k):
+        raise sqlite3.OperationalError(fault)
+    monkeypatch.setattr(api.status, "overview", fails)
+    r = client.get("/api/v1/overview")
+    assert r.status_code == 503 and words in r.json()["detail"]
+
+
 def test_a_job_deferred_into_the_future_is_not_called_stalled(client):
     from snitch import db
     con = db.connect()
@@ -225,6 +243,17 @@ def test_a_job_deferred_into_the_future_is_not_called_stalled(client):
         " strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))")
     con.commit(); con.close()
     assert client.get("/api/v1/health").json()["worker"]["ok"] is True
+
+
+def test_a_fault_is_reported_as_one_and_not_as_silence(server, monkeypatch):
+    """The pages take whatever is not JSON for somebody else's answer."""
+    from fastapi.testclient import TestClient
+    from snitch import status
+    monkeypatch.setattr(status, "overview", lambda con: 1 / 0)
+    with TestClient(server, base_url="http://localhost:8000", client=("127.0.0.1", 5),
+                    raise_server_exceptions=False) as c:
+        r = c.get("/api/v1/overview")
+    assert r.status_code == 500 and "fault in Snitch (ZeroDivisionError)" in r.json()["detail"]
 
 
 def test_bulk_triage_marks_many_alerts_in_one_call(client):
@@ -318,6 +347,8 @@ def test_config_ui_roundtrip(client, monkeypatch, tmp_path):
         r = client.put("/api/v1/config", headers=auth,
                        json={"values": {"ui.password": "nueva"}})
         assert r.json()["applied"] == ["ui.password"]
+        assert client.get("/api/v1/config").status_code == 200, "whoever set it stays in"
+        client.cookies.clear()
         # Even the middleware now enforces the new password.
         assert client.get("/api/v1/config",
                           headers=auth).status_code == 401

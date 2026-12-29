@@ -8,6 +8,10 @@ from .config import data_dir
 from .db import now
 
 
+#: Below this, new images can no longer be stored.
+MIN_FREE_BYTES = 1_000_000_000
+
+
 def _root() -> str:
     return os.path.join(data_dir(), "artifacts")
 
@@ -20,13 +24,19 @@ def put_bytes(con, blob: bytes, media_type: str, meta: dict | None = None) -> in
     sha = hashlib.sha256(blob).hexdigest()
     dest = path_for(sha)
     row = con.execute("SELECT id FROM artifact WHERE sha256=?", (sha,)).fetchone()
-    if row and os.path.exists(dest):
+    if row and os.path.exists(dest) and os.path.getsize(dest) == len(blob):
         return row["id"]
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest))
-    with os.fdopen(fd, "wb") as f:
-        f.write(blob)
-    os.replace(tmp, dest)          # atomic; artifacts are never edited in place
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(blob)
+            f.flush()
+            os.fsync(f.fileno())    # or a power cut leaves a record of an empty file
+        os.replace(tmp, dest)       # atomic; artifacts are never edited in place
+    except BaseException:           # a full disk must not fill up with halves as well
+        os.unlink(tmp)
+        raise
     if row:
         return row["id"]
     return con.execute(
@@ -106,8 +116,18 @@ def link_project(con, artifact_id: int, project_id: int, directory: str,
 
 def usage(con) -> dict:
     total = con.execute("SELECT COALESCE(SUM(bytes), 0) n FROM artifact").fetchone()["n"]
-    free = shutil.disk_usage(data_dir()).free if os.path.isdir(data_dir()) else 0
-    return {"artifact_bytes": total, "disk_free_bytes": free}
+    return {"artifact_bytes": total, "disk_free_bytes": _free()}
+
+
+def _free() -> int:
+    return shutil.disk_usage(data_dir()).free if os.path.isdir(data_dir()) else 0
+
+
+def too_little_room() -> str | None:
+    """What to say when the disk is all but full."""
+    free = _free()
+    return (None if free >= MIN_FREE_BYTES else
+            f"Only {free / 1e9:.1f} GB of disk space is left where Snitch keeps its data.")
 
 
 #: Where records keep the ids of artifacts.

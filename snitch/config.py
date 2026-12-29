@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -62,6 +63,7 @@ class Setting:
     choices: tuple = ()
     secret: bool = False
     minimum: float | None = None
+    maximum: float | None = None
     #: Alert data and sometimes credentials are sent here, so it must be https.
     outbound: bool = False
     env_only: bool = False
@@ -97,7 +99,7 @@ SETTINGS: dict[str, Setting] = {
         choices=("low", "medium", "high", "never")),
     "alerts.notification_cooldown_hours": Setting(
         "Hours between messages", 24, "Least time between two messages about the same event.",
-        minimum=0),
+        minimum=0, maximum=8760),
     "alerts.notify_problems": Setting(
         "Tell me when a site is not being watched", True,
         "Also send a message when nobody would notice a change: no usable image for weeks, a "
@@ -105,11 +107,11 @@ SETTINGS: dict[str, Setting] = {
     "alerts.sign_of_life_days": Setting(
         "Days between signs of life", 7,
         "A short message that the watch goes on and how many changes wait for you. If it stays "
-        "away, Snitch or its computer has stopped. 0 turns it off.", minimum=0),
+        "away, Snitch or its computer has stopped. 0 turns it off.", minimum=0, maximum=365),
     "alerts.cooldown_days": Setting(
         "Days until an event ends", 45,
         "An event ends once the site has been seen without it for this many days. Until then, "
-        "a new sighting on the same ground belongs to the same event.", minimum=1),
+        "a new sighting on the same ground belongs to the same event.", minimum=1, maximum=3650),
 
     "notifications.email.enabled": Setting("Email", False, "Send alerts by email."),
     "notifications.email.to": Setting("Recipients", [], "One address per line."),
@@ -118,7 +120,8 @@ SETTINGS: dict[str, Setting] = {
     "notifications.email.smtp_host": Setting("Mail server", None, "For example "
                                              "smtp.example.org.", "str"),
     "notifications.email.smtp_port": Setting(
-        "Port", 587, "587 for STARTTLS, 465 for TLS from the first byte.", minimum=1),
+        "Port", 587, "587 for STARTTLS, 465 for TLS from the first byte.",
+        minimum=1, maximum=65535),
     "notifications.email.smtp_user": Setting(
         "Login name", None, "If it is not the sender's address. The password is read from the "
                             "environment variable SMTP_PASSWORD.", "str"),
@@ -146,7 +149,7 @@ SETTINGS: dict[str, Setting] = {
     "scheduler.poll_jitter_minutes": Setting(
         "Random delay of checks, in minutes", 30,
         "Added to each scheduled check, so that installations do not all ask the image "
-        "sources in the same minute.", minimum=0),
+        "sources in the same minute.", minimum=0, maximum=240),
 
     "adapters.cdse.enabled": Setting(
         "Copernicus Data Space", True, "Optical images from the source, if you have keys to it. "
@@ -157,11 +160,11 @@ SETTINGS: dict[str, Setting] = {
     "adapters.planetary.enabled": Setting(
         "Planetary Computer", True, "The only source of radar images here. No account needed."),
     "adapters.timeout_s": Setting("Seconds to wait for a source", 60,
-                                  "Then the next source is asked.", minimum=1),
+                                  "Then the next source is asked.", minimum=1, maximum=3600),
     "adapters.max_pixels": Setting(
         "Largest site, in pixels", 50_000_000,
         "50 million pixels of 10 m are about 5,000 km². Beyond it the worker would run out of "
-        "memory.", minimum=1),
+        "memory.", minimum=1, maximum=1000000000),
     "adapters.gee.enabled": Setting(
         "Google Earth Engine", False,
         "Let sites learn and look back in Earth Engine. Each site has a switch of its own too. "
@@ -172,17 +175,20 @@ SETTINGS: dict[str, Setting] = {
                                  "GEE_SERVICE_ACCOUNT_JSON.", "str",
         secret=True, env_only=True),
     "adapters.gee.monthly_eecu_budget": Setting(
-        "Monthly budget", 100, "In EECU-hours. Beyond it jobs are refused.", minimum=0),
+        "Monthly budget", 100, "In EECU-hours. Beyond it jobs are refused.",
+        minimum=0, maximum=1000000),
     "adapters.gee.daily_eecu_cap": Setting(
-        "Daily budget", 10, "In EECU-hours. Match the cap in your Cloud console.", minimum=0),
+        "Daily budget", 10, "In EECU-hours. Match the cap in your Cloud console.",
+        minimum=0, maximum=1000000),
     "adapters.gee.batch_export_eecu": Setting(
         "Batch export from", 1.0, "Jobs estimated at this many EECU-hours or more go through a "
-                                  "batch export, which needs the bucket below.", minimum=0),
+                                  "batch export, which needs the bucket below.",
+        minimum=0, maximum=1000000),
     "adapters.gee.export_bucket": Setting("Export bucket", None,
                                           "Cloud Storage bucket for batch exports.", "str"),
     "adapters.gee.eecu_per_megapixel": Setting(
         "Estimated cost per megapixel", 0.0008,
-        "In EECU-hours, to estimate a job before it is submitted.", minimum=0),
+        "In EECU-hours, to estimate a job before it is submitted.", minimum=0, maximum=10000),
 
     "explanations.vlm_enabled": Setting(
         "Describe pictures with a vision model", False,
@@ -198,7 +204,7 @@ SETTINGS: dict[str, Setting] = {
         "folder and enter the new place in config.yaml.", by_hand=True),
     "storage.max_artifact_gb": Setting(
         "Warn above, in GB", 50, "When stored images take up more than this. Nothing is "
-                                 "deleted.", minimum=1),
+                                 "deleted.", minimum=1, maximum=1000000),
     "storage.gc_enabled": Setting(
         "Allow cleaning up", False, "Lets this page delete stored files that nothing refers to "
                                     "any more."),
@@ -208,12 +214,13 @@ SETTINGS: dict[str, Setting] = {
         "What people type to open Snitch. The links in messages point there; without it they "
         "point to http://localhost:8000.", "str"),
     "ui.password": Setting(
-        "Password", None, "Shared by everybody who uses this installation. Changing it signs "
-                          "everybody out.", "str", secret=True),
+        "Password", None, "Shared by everybody who uses this installation. Without one only the "
+                          "computer Snitch runs on gets in. Changing it signs everybody out.",
+        "str", secret=True),
     "ui.trust_local": Setting(
-        "No password on this computer", True,
-        "Turn this off on a server: there, every visitor arrives through a proxy on the same "
-        "computer."),
+        "No password on this computer", None,
+        "The computer Snitch runs on gets in even though a password is set. Never turn this on "
+        "behind a proxy: there every visitor seems to come from this computer.", "bool"),
 }
 
 
@@ -334,14 +341,18 @@ def _read(path: str) -> dict:
         except (OSError, yaml.YAMLError, ValueError):
             if not known:
                 raise
-            # A half-saved file must not take down a running monitor: keep the last settings
-            # that worked and look again when the file next changes.
-            import logging
-            logging.getLogger("snitch").exception(f"{os.path.basename(path)} could not be "
-                                                  "read; keeping the previous settings")
+            _keeping(os.path.basename(path))
             doc = known[1]
     _files[path] = stamp, doc
     return doc
+
+
+def _keeping(what: str) -> None:
+    """A half-saved file must not take down a running monitor. It goes on with the last
+    settings that worked, and looks again when the file next changes."""
+    import logging
+    logging.getLogger("snitch").exception(f"{what} could not be read; keeping the previous "
+                                          "settings")
 
 
 #: What the files said, and the settings that made. One value, because threads share it.
@@ -355,12 +366,31 @@ def config() -> dict:
     files, cache = (_read(PATH), _read(saved_path())), _cache
     if cache and all(a is b for a, b in zip(files, cache[0])):
         return cache[1]
+    try:
+        doc = _together(files)
+    except ValueError:
+        if not cache:
+            raise
+        _keeping("The settings")
+        doc = cache[1]
+    _cache = files, doc
+    return doc
+
+
+def _together(files) -> dict:
     doc = _nested({k: s.default for k, s in SETTINGS.items()})
     for f in files:
         _merge(doc, copy.deepcopy(f))
     doc = _apply_env(doc)
     set_path(doc, "storage.data_dir", data_dir())
-    _cache = files, doc
+    for name, s in SETTINGS.items():
+        if s.choices:                   # "High" is no mystery, but "hihg" must not pass for "low"
+            given = _lookup(doc, name)
+            meant = str(given).strip().lower()
+            if meant not in s.choices:
+                raise ValueError(f"{overridden(name) or name} must be one of "
+                                 f"{', '.join(s.choices)}, not {given!r}")
+            set_path(doc, name, meant)
     return doc
 
 
@@ -426,7 +456,9 @@ def check(dotted: str, value: Any) -> Any:
                 raise ValueError("must be a whole number")
             value = int(value)
         if s.minimum is not None and value < s.minimum:
-            raise ValueError(f"must be at least {s.minimum:g}")
+            raise ValueError(f"must be at least {s.minimum:,g}")
+        if s.maximum is not None and value > s.maximum:
+            raise ValueError(f"must be at most {s.maximum:,.0f}")
     elif s.type == "list":
         value = re.split(r"[\n,;]", value) if isinstance(value, str) else value
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
@@ -449,17 +481,24 @@ def save(updates: dict[str, Any]) -> None:
     """Keep what was entered on the Settings page, and only that: the values of config.yaml
     and of the environment stay where they are."""
     path = saved_path()
-    doc = copy.deepcopy(_read(path))
-    for dotted, value in updates.items():
-        set_path(doc, dotted, value)
-    tmp = path + ".tmp"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
-                   encoding="utf-8") as f:
-        f.write("# Entered on the Settings page of Snitch. This wins over config.yaml.\n"
-                + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
-    os.replace(tmp, path)
-    _files.pop(path, None)      # two changes within a moment can look the same from outside
-    _read(path)
+    with _saving:
+        doc = copy.deepcopy(_read(path))
+        for dotted, value in updates.items():
+            set_path(doc, dotted, value)
+        tmp = path + ".tmp"
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+                       encoding="utf-8") as f:
+            f.write("# Entered on the Settings page of Snitch. This wins over config.yaml.\n"
+                    + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        _files.pop(path, None)  # two changes within a moment can look the same from outside
+        _read(path)
+
+
+#: Two people who save at the same moment must not lose what the other one changed.
+_saving = threading.Lock()
 
 
 def credential_status() -> dict:

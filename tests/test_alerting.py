@@ -576,8 +576,7 @@ def test_a_verdict_survives_what_was_there_when_it_was_given(con):
             ("2025-01-06", site.scene((np.s_[10:20, 10:40], 5.0)))]
     for day in days:
         site.see(*day)
-    first = con.execute("SELECT uuid FROM alert").fetchone()["uuid"]
-    alerting.decide(con, [first], "false", "Planned felling")
+    alerting.decide(con, [_alerts(con)[-1]], "false", "Planned felling")
     event = _again(site, days)
     assert (event["user_status"], event["user_note"]) == ("false", "Planned felling")
     # What came after the verdict asks again, then as now.
@@ -767,7 +766,7 @@ def test_not_sure_yet_means_ask_me_again_when_you_know_more(con):
     site = Site(con, needed=2)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
     first = con.execute("SELECT uuid FROM alert").fetchone()["uuid"]
-    assert alerting.decide(con, [first], "unclear", "could be shade") == 1
+    assert alerting.decide(con, [first], "unclear", "could be shade") == (1, [])
     assert site.events()[0]["decided_at"]
     site.see("2025-01-06", site.scene((HERE, 5.0)))
     event = site.events()[0]
@@ -776,3 +775,81 @@ def test_not_sure_yet_means_ask_me_again_when_you_know_more(con):
     alerting.decide(con, [first], "true")
     site.see("2025-01-11", site.scene((HERE, 5.0)))
     assert site.events()[0]["user_status"] == "true"
+
+
+# --- a verdict from a page that has been open for a while ------------------------
+
+BIGGER = np.s_[10:20, 10:40]
+
+
+def _alerts(con) -> list[str]:
+    return [r["uuid"] for r in con.execute("SELECT uuid FROM alert ORDER BY id")]
+
+
+def test_a_verdict_does_not_cover_growth_that_the_reader_has_not_seen(con):
+    """The list was opened in the evening, the clearing doubled over night, and in the morning
+    somebody presses "False alarm" on what the list still shows."""
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    site.see("2025-01-06", site.scene((BIGGER, 5.0)))
+    old, new = _alerts(con)
+    for verdict in ("false", "true", "unclear"):
+        assert alerting.decide(con, [old], verdict) == (0, [old])
+        assert site.events()[0]["user_status"] == "new"
+    # Taking a verdict back, and a note, hide nothing.
+    assert alerting.decide(con, [old], "new") == (1, [])
+    assert alerting.decide(con, [old], note="Ask the forester") == (1, [])
+    # Whoever names the newest alert has seen it, whatever else they name.
+    assert alerting.decide(con, [old, new], "false") == (1, [])
+    event = site.events()[0]
+    assert (event["user_status"], event["user_note"]) == ("false", "Ask the forester")
+
+
+def test_a_confirmation_does_not_make_a_list_old(con):
+    """It changes nothing about a verdict that was sure, then as now."""
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    site.see("2025-01-06", site.scene((HERE, 5.0)))
+    first, confirmed = _alerts(con)
+    assert alerting.decide(con, [first], "unclear") == (0, [first]), "it is less unclear now"
+    assert alerting.decide(con, [first], "false") == (1, [])
+    assert site.events()[0]["user_status"] == "false"
+
+
+def test_a_verdict_on_what_the_page_shows_always_counts(con):
+    """One image showed twice the size, and the next one did not. The page shows the event as
+    it is, by an alert that is not the newest, and nobody could ever decide it."""
+    site = Site(con, needed=2)
+    for day, where in (("01-01", HERE), ("01-06", HERE), ("01-11", BIGGER), ("01-16", HERE)):
+        site.see(f"2025-{day}", site.scene((where, 5.0)))
+    shown = con.execute("SELECT id, uuid FROM alert ORDER BY " + alerting.speaks_first()
+                        ).fetchone()
+    newest = con.execute("SELECT id, reason FROM alert ORDER BY id DESC").fetchone()
+    assert shown["id"] < newest["id"] and "grew" in newest["reason"]
+    assert alerting.decide(con, [shown["uuid"]], "false") == (1, [])
+    assert site.events()[0]["user_status"] == "false"
+
+
+def test_a_verdict_reaches_the_event_that_took_the_place_of_the_one_on_the_page(con):
+    """The list is from before the past was scored again."""
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0)))]
+    site.see(*days[0])
+    old, = _alerts(con)
+    _again(site, days)
+    for verdict in ("false", "true"):               # and changing one's mind works as well
+        assert alerting.decide(con, [old], verdict, "Planned") == (1, [])
+        now = site.events()[-1]
+        assert (now["user_status"], now["user_note"]) == (verdict, "Planned")
+        assert {r["user_status"] for r in con.execute("SELECT * FROM alert")} == {verdict}
+
+
+def test_but_not_if_that_one_has_grown_since(con):
+    site = Site(con)
+    first = ("2025-01-01", site.scene((HERE, 5.0)))
+    site.see(*first)
+    old, = _alerts(con)
+    _again(site, [first])
+    site.see("2025-01-06", site.scene((BIGGER, 5.0)))
+    assert alerting.decide(con, [old], "false") == (0, [old])
+    assert site.events()[-1]["user_status"] == "new"

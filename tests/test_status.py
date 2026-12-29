@@ -65,6 +65,26 @@ def test_each_way_of_not_watching_is_called_by_its_name(client, records):
         "failed": "attention", "blind": "blind", "trying": "learning"}
 
 
+def test_a_method_nobody_knows_any_more_is_not_watching(client, records):
+    """Somebody tidied up the folder of recipes. The site went on "being watched"."""
+    site, con = records.site(), records.con
+    con.execute("UPDATE project_methodology SET recipe_id='our_own'")
+    assert state(client) == ("attention", "Not being watched")
+    m, = look(client)["sites"][0]["methods"]
+    assert m["state"] == "failed" and "our_own" in m["error"] and "Put its file back" in m["error"]
+    # Everything else about the site goes on working, and so does the way out.
+    url = f"{V1}/projects/{site['uuid']}"
+    assert client.patch(url, json={"name": "Forest"}).json()["name"] == "Forest"
+    assert client.get(f"{url}/export").status_code == 200
+    r = client.patch(f"{url}/methodologies/{m['id']}", json={"params": {"threshold": 4}})
+    assert r.status_code == 409 and "our_own" in r.json()["detail"]
+    added = client.post(f"{url}/methodologies", json={"recipe_id": "vegetation_loss_optical"})
+    assert added.status_code == 201
+    assert client.patch(f"{url}/methodologies/{m['id']}", json={"on": False}).json()[
+        "state"] == "off"
+    assert state(client, "Forest")[0] == "learning"
+
+
 def test_nobody_can_dismiss_that_a_site_is_not_being_watched(client, records):
     """It once made a site that nobody had seen for months one that is "being watched", on
     the first screen and in the weekly message."""
@@ -78,7 +98,7 @@ def test_nobody_can_dismiss_that_a_site_is_not_being_watched(client, records):
     assert dismiss() == 1 and says() == ("watching", "Your site is being watched")
 
     db.condition(con, "ACQUISITION_OVERDUE", "error", "Not seen since May.", site["id"])
-    assert says() == ("blind", "0 of 1 sites are being watched"), "it has become worse"
+    assert says() == ("blind", "Your site is not being watched"), "it has become worse"
     assert dismiss() == 0 and says()[0] == "blind"
     r = client.post(f"{V1}/diagnostics/{seen['ids'][0]}/acknowledge")
     assert r.status_code == 409 and "by itself" in r.json()["detail"]
@@ -134,9 +154,9 @@ def test_the_same_fault_every_night_is_one_problem_with_a_beginning(client, reco
 
 @pytest.mark.parametrize("kind, error, title, text, remedy", [
     ("baseline", RuntimeError("40 images could not be read"),
-     "Learning what is normal failed", "40 images could not be read", "next check"),
+     "Learning what is normal failed", "40 images could not be read", "tried again"),
     ("run", KeyError("B04"), "Scoring an image failed",
-     "Scoring the image of 2025-05-02 failed: KeyError: 'B04'", "next check"),
+     "Scoring the image of 2025-05-02 failed: KeyError: 'B04'", "tried again"),
     ("backtest", RuntimeError("the archive is empty"), "Looking back at past images failed",
      "The archive is empty", "Start it again"),
 ])
@@ -391,6 +411,7 @@ def test_deciding_about_several_events_at_once(client, records):
             records.alert(site, "2025-04-11", corner=(0.01, 0.01))]
     untouched = records.alert(site, "2025-04-21", corner=(0.015, 0.01))
     r = client.post(f"{V1}/alerts/triage", json={"uuids": mine, "user_status": "true"})
+    assert r.json()["outdated"] == []
     assert r.json()["updated"] == 2, "two events, named by three alerts"
     left, = client.get(f"{V1}/events?review=new").json()["items"]
     assert left["alert"] == untouched

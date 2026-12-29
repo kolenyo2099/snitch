@@ -54,6 +54,12 @@ def test_what_makes_it_less_sure_stands_in_the_text():
         "normal here was learned from only 5 images; 8 are recommended.")
 
 
+def test_what_was_seen_is_said_of_the_ground_that_is_judged():
+    seen = "100% of the {} could be seen that day."
+    for scoreable, ground in ((1.0, "site"), (0.995, "site"), (0.1, "ground this method judges")):
+        assert explain.explain(**BASE, scoreable=scoreable).endswith(seen.format(ground))
+
+
 @pytest.mark.parametrize("score, words", [
     (1e-12, "This is the strongest change on 4 dates at this site."),
     (1e-6, "This is the 2nd strongest on 4 dates at this site."),

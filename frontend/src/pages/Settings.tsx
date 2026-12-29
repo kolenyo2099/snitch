@@ -53,13 +53,22 @@ export default function Settings() {
   if (!data) return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
 
   const keys = data.keys;
-  const changes = Object.fromEntries(Object.entries(edits)
+  /** What was typed into a channel that is switched off again is out of sight, and so would be
+   *  whatever is wrong with it. */
+  const visible = (k: string) => {
+    const channel = /^notifications\.\w+\./.exec(k)?.[0];
+    return !channel || k === `${channel}enabled`
+      || !!(edits[`${channel}enabled`] ?? keys[`${channel}enabled`].value);
+  };
+  const changes = Object.fromEntries(Object.entries(edits).filter(([k]) => visible(k))
     .map(([k, v]) => [k, read(keys[k], v)] as const).filter(([k, v]) => differs(keys[k], v)));
   const form: Form = {
     keys, errors, value: (k) => k in edits ? edits[k] : keys[k]?.value,
     set: (k, v) => {
       setNote(undefined);
-      setErrors(({ [k]: _, ...others }) => others);
+      // The switch was only refused because of what stands below it.
+      setErrors((old) => Object.fromEntries(Object.entries(old).filter(([e]) => e !== k
+        && !(e.endsWith("enabled") && k.startsWith(e.slice(0, -"enabled".length))))));
       setEdits((e) => ({ ...e, [k]: v }));
     },
     removed: (k) => keys[k].secret && k in changes && changes[k] === null,
@@ -69,12 +78,13 @@ export default function Settings() {
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run("save", async () => {
-      const { rejected } = await api.saveSettings(changes);
+      const { rejected, waiting } = await api.saveSettings(changes);
       // First the new values, then away with what was typed: the other way round, the old
       // values would show for a moment, next to the word "Saved".
       await reload();
       setErrors(rejected);
-      setEdits(Object.fromEntries(Object.entries(edits).filter(([k]) => k in rejected)));
+      setEdits(Object.fromEntries(Object.entries(edits)
+        .filter(([k]) => k in rejected || waiting.includes(k))));
       setNote(Object.keys(rejected).length ? undefined : "Saved");
       await Promise.all([channels.reload(), health.reload()]);
     });
@@ -127,7 +137,7 @@ export default function Settings() {
           {failed && <ErrorBox error={failed} />}
           {n > 0 ? <>
             <span className="grow">{Object.keys(errors).length
-              ? "Some values were not accepted. See the notes in red."
+              ? "Not everything was saved. See the notes in red."
               : `${plural(n, "change")} not saved yet`}</span>
             <button type="button" className="btn quiet" onClick={() => { setEdits({}); setErrors({}); }}>
               Discard</button>
@@ -198,9 +208,7 @@ function ChannelCard({ id, form, state, onTested }: {
   id: string; form: Form; state?: Channel; onTested: () => void;
 }) {
   const prefix = `notifications.${id}.`, key = `${prefix}enabled`;
-  const { busy, error, run } = useAction();
-  const [sent, setSent] = useState(false);
-  const on = !!form.value(key), unsaved = form.changed(prefix);
+  const on = !!form.value(key);
   const change = (to: boolean) => {
     form.set(key, to);
     if (to && id === "ntfy" && !form.value(TOPIC)) form.set(TOPIC, unguessable());
@@ -223,24 +231,38 @@ function ChannelCard({ id, form, state, onTested }: {
           <Rows keys={rest} form={form} />
           {id === "ntfy" && <Phones topic={String(form.value(TOPIC) ?? "").trim()}
                                     server={String(form.value(`${prefix}server`) ?? "").trim()} />}
-          {state?.enabled && last?.error && !sent
-            && <ErrorBox error={`${capital(last.error)}.`} />}
-          <div className="row wrap">
-            <button type="button" className="btn" disabled={!!busy || unsaved || !state?.enabled}
-                    onClick={() => run("test", async () => {
-                      setSent(false);
-                      const got = await api.testChannel(id);
-                      onTested();
-                      if (!got.ok) throw new Error(got.error ?? "It could not be sent.");
-                      setSent(true);
-                    })}>{busy && <Spinner />}Send test message</button>
-            {unsaved || !state?.enabled ? <span className="dim">Save first, then test.</span>
-              : sent && <span className="done" role="status"><Icon name="check" size={16} />
-                  Sent. Check that it arrived.</span>}
-          </div>
-          {error && <ErrorBox error={error} />}
+          {/* What a test has shown is only true of the settings it was made with. */}
+          <TestMessage key={JSON.stringify(rest.map(form.value))} id={id} state={state}
+                       ready={!!state?.enabled && !form.changed(prefix)} onTested={onTested} />
         </div>)}
     </li>
+  );
+}
+
+function TestMessage({ id, state, ready, onTested }: {
+  id: string; state?: Channel; ready: boolean; onTested: () => void;
+}) {
+  const { busy, error, run } = useAction();
+  const [sent, setSent] = useState(false);
+  const last = state?.last;
+  return (
+    <>
+      {state?.enabled && last?.error && !sent && <ErrorBox error={`${capital(last.error)}.`} />}
+      <div className="row wrap">
+        <button type="button" className="btn" disabled={!!busy || !ready}
+                onClick={() => run("test", async () => {
+                  setSent(false);
+                  const got = await api.testChannel(id);
+                  onTested();
+                  if (!got.ok) throw new Error(got.error ?? "It could not be sent.");
+                  setSent(true);
+                })}>{busy && <Spinner />}Send test message</button>
+        {!ready ? <span className="dim">Save first, then test.</span>
+          : sent && <span className="done" role="status"><Icon name="check" size={16} />
+              Sent. Check that it arrived.</span>}
+      </div>
+      {error && <ErrorBox error={error} />}
+    </>
   );
 }
 
@@ -268,6 +290,9 @@ function Phones({ topic, server }: { topic: string; server: string }) {
             scheme === "http" ? "&secure=false" : ""}`}>this link</a> does it for you.</li>
         <li>Save here and send a test message.</li>
       </ol>
+      {host !== "ntfy.sh" && <p className="dim small">iPhones only hear at once from a server of your
+        own if <a href="https://docs.ntfy.sh/config/#ios-instant-notifications" {...outside}>
+        <code>upstream-base-url</code> is set</a> on it. Otherwise it can take hours.</p>}
       <p className="dim small">No phone at hand? <a href={`${scheme}://${host}/${topic}`} {...outside}>
         Open the topic in a browser</a> and allow notifications there. If nobody else should have your
         alerts, <a href="https://docs.ntfy.sh/install/" {...outside}>run a server of your own</a>.</p>

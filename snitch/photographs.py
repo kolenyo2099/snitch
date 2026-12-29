@@ -185,7 +185,7 @@ def _last_known_normal(con, incident) -> datetime:
     opened = _at(incident["opened_at"])
     learned = con.execute(
         "SELECT baseline_end t FROM project_methodology m WHERE id=? AND NOT EXISTS (SELECT 1"
-        " FROM run WHERE methodology_id=m.id AND status='ok' AND kind!='backtest' AND"
+        f" FROM run WHERE methodology_id=m.id AND {db.judged_run()} AND kind!='backtest' AND"
         " sensed_at<?)", (incident["methodology_id"], incident["opened_at"])).fetchone()
     return min(opened - RADAR_REVISIT, _at(learned["t"]) if learned and learned["t"] else opened)
 

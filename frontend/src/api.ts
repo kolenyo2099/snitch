@@ -173,7 +173,7 @@ export const api = {
   health: (askSources = false) => get<Health>(`/health${query({ check_adapters: askSources })}`),
   settings: () => get<{ path: string; keys: Settings }>("/config"),
   saveSettings: (values: Values) =>
-    request<{ applied: string[]; rejected: Record<string, string> }>(
+    request<{ applied: string[]; rejected: Record<string, string>; waiting: string[] }>(
       "PUT", "/config", { values }),
   channels: () => get<{ items: Channel[] }>("/notifications"),
   testChannel: (id: string) =>

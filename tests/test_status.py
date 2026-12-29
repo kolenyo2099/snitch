@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from snitch import db, status
+from snitch import alerting, db, status, worker
 
 V1 = "/api/v1"
 
@@ -522,13 +522,31 @@ def test_the_small_chart_only_shows_what_was_watched(client, records):
     assert [(r["area"], r["alert"]) for r in recent] == [(20.0, False), (30.0, True)]
 
 
+@pytest.mark.parametrize("error, said", [
+    (ValueError("The archive is empty."), "The archive is empty."),
+    (worker.Reported("No radar image answers."), "No radar image answers."),
+    (KeyError("B04"), "KeyError: 'B04'")])
+def test_what_went_wrong_is_said_in_a_line(client, records, monkeypatch, error, said):
+    """The page of a site showed forty lines of Python instead."""
+    def fails(*a):
+        raise error
+    site = records.site()
+    monkeypatch.setitem(worker.HANDLERS, "baseline", fails)
+    db.enqueue(records.con, "baseline", {"project_id": site["id"]}, project_id=site["id"])
+    worker.run_one(records.con)
+    records.con.execute("UPDATE job SET available_at='2020-01-01'")
+    assert client.get(f"{V1}/projects/{site['uuid']}").json()["work"]["error"] == said
+
+
 def test_an_image_that_was_compared_with_nothing_does_not_count_as_quiet(client, records):
     """The first method for battle damage stored "nothing differs" for every image of the first
     two months, because there was nothing yet to compare it with."""
     site = records.site()
     records.run(site, "2025-05-01", valid_pixels=0, changed_area_m2=0, notes=["Too early."],
                 no_alert_reason="below_threshold", no_alert_reason_text="Nothing differed.")
-    records.run(site, "2025-05-06", valid_pixels=0, changed_area_m2=0)
+    records.run(site, "2025-05-06", valid_pixels=0, changed_area_m2=0, score_patch=0)
+    assert look(client)["sites"][0]["last_seen_at"] is None, "nobody has seen it yet"
+    assert alerting.history(records.con, site["mid"], "9999") == [], "nothing to be ranked with"
     records.run(site, "2025-05-11", valid_pixels=9, changed_area_m2=0,
                 no_alert_reason_text="Nothing differed.")
     recent = look(client)["sites"][0]["methods"][0]["recent"]

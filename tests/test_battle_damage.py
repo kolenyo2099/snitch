@@ -339,6 +339,22 @@ def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(
     assert before["taken"] < radar.destroyed.isoformat()[:10] < after["taken"]
 
 
+def test_an_alert_and_its_image_agree_on_what_it_was_compared_with(town, client):
+    """The page counted the images of every orbit, the alert those of its own."""
+    con, radar = town
+    _watch(con, _site(con, radar))
+    for a in con.execute("SELECT alert.*, run.uuid run, run.scene_id scene FROM alert"
+                         " JOIN run ON run.id=run_id").fetchall():
+        with_ = client.get(f"/api/v1/runs/{a['run']}").json()["learned_from"]
+        assert (f"with {with_['n']} images from before the fighting, taken from the same angle "
+                f"between {with_['first'][:10]} and {with_['last'][:10]}."
+                in a["explanation_text"])
+        sides = {r["scene_id"].split("_")[1] for r in con.execute(
+            "SELECT o.scene_id FROM run, json_each(run.reference_observation_ids) j"
+            " JOIN observation o ON o.id=j.value WHERE run.uuid=?", (a["run"],))}
+        assert sides == {a["scene"].split("_")[1]}
+
+
 def test_an_image_shows_where_the_ground_differs_with_or_without_an_alert(town, client):
     """The last image raised no alert, because the destruction was known by then. It is still
     there, and the page of that image said how large it is but not where."""
@@ -427,6 +443,22 @@ def test_a_place_without_buildings_is_not_watched_for_battle_damage(town):
     before = len(radar.read)
     _watch(con, m)
     assert len(radar.read) == before, "nor every night again"
+
+
+def test_what_could_be_seen_is_a_share_of_what_is_judged(town):
+    """An alert said that all of the site could be seen, and nine tenths were fields that
+    this method never looks at."""
+    con, radar = town
+
+    def middle(shape):
+        built = np.zeros(shape, bool)
+        built[25:75, 25:75] = True
+        return built
+    radar.built = middle
+    _watch(con, _site(con, radar))
+    texts = [a["explanation_text"] for a in con.execute("SELECT * FROM alert")]
+    assert texts and all(" of the ground this method judges could be seen that day." in t
+                         and "of the site could be seen" not in t for t in texts)
 
 
 def test_a_site_that_is_mostly_fields_says_what_is_watched(town):

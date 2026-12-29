@@ -76,9 +76,8 @@ def channel(name):
     def deco(fn):
         @functools.wraps(fn)
         def send(message, cfg):
-            if missing(name, cfg):
-                raise ValueError("not filled in: " + ", ".join(
-                    config.SETTINGS[k].label for k in missing(name, cfg)))
+            if (why := unusable(name, cfg)):
+                raise ValueError(why)
             return fn(message, cfg)
         CHANNELS[name] = send
         return send
@@ -91,47 +90,38 @@ def enabled() -> dict[str, dict]:
             if (settings.get(name) or {}).get("enabled")}
 
 
-#: What a channel cannot do without.
-NEEDS = {"ntfy": ("topic", "server"), "webhook": ("url",), "slack": ("webhook_url",),
-         "matrix": ("homeserver", "room_id"), "email": ("to", "from", "smtp_host")}
-
-
-def missing(name: str, cfg: dict) -> list[str]:
-    return [f"notifications.{name}.{k}" for k in NEEDS.get(name, ()) if not cfg.get(k)]
-
-
-def incomplete(changes: dict) -> dict[str, str]:
-    """What still has to be filled in before these changes can be saved. A channel that is on
-    and cannot send anything looks like one that has had nothing to say."""
-    out = {}
-    for name in CHANNELS:
-        on = f"notifications.{name}.enabled"
-        if not any(k.startswith(f"notifications.{name}.") for k in changes):
-            continue
-        cfg = {k: changes.get(f"notifications.{name}.{k}", config.get(f"notifications.{name}.{k}"))
-               for k in ("enabled", *NEEDS.get(name, ()))}
-        lacking = missing(name, cfg) if cfg["enabled"] else []
-        out |= {k: "is needed to send anything" for k in lacking}
-        if lacking and on in changes:
-            out[on] = "Fill in the rest first."
-    return out
+def unusable(name: str, cfg: dict) -> str | None:
+    """Why this channel cannot reach anybody, wherever its settings come from. The page does
+    not save such a thing, but config.yaml and the environment can hold anything."""
+    start = f"notifications.{name}."
+    lacking = [config.SETTINGS[start + k].label for k in config.GROUPS[start] if not cfg.get(k)]
+    if lacking:
+        return "not filled in: " + ", ".join(lacking)
+    for k, value in cfg.items():
+        s = config.SETTINGS.get(start + k)
+        if s and s.pattern and not re.fullmatch(s.pattern[0], str(value)):
+            return f"{s.label} {s.pattern[1]}"
+    return None
 
 
 @channel("ntfy")
 def _ntfy(m: Message, cfg):
     """Phones, without an account (https://docs.ntfy.sh/publish/). Nothing but the topic goes
     into the address, because addresses end up in the records of a server."""
-    server, topic = cfg["server"].rstrip("/"), cfg["topic"]
-    said = {"title": m.title, "message": _within(m.text, NTFY_BYTES),
+    server, topic, text = cfg["server"].rstrip("/"), str(cfg["topic"]), m.text
+    reachable = config.get("ui.base_url")
+    if not reachable:                   # localhost leads nowhere on a phone
+        text = "\n".join(line for line in text.split("\n") if not line.startswith(_base_url()))
+    said = {"title": m.title, "message": _within(text.strip("\n"), NTFY_BYTES),
             "priority": _urgency(m.data), "sequence_id": m.id}
-    if config.get("ui.base_url"):       # localhost leads nowhere on a phone
+    if reachable:
         said["click"] = m.url
     rows: dict[str, list[bytes]] = {}
     for name, png in m.pictures.items():
         rows.setdefault(name.rpartition("-")[0], []).append(png)
     if rows:
         # Many servers take no files, and the public one only so many a day. Then the text
-        # goes alone. It has the same number, so that a phone never shows both.
+        # goes alone. It has the same number, so that no phone shows both, except an iPhone.
         with contextlib.suppress(httpx.TransportError, OSError):    # OSError: a broken picture
             if httpx.put(f"{server}/{topic}", content=chips.side_by_side(list(rows.values())),
                          headers={"X-Filename": "change.jpg", **{
@@ -183,15 +173,21 @@ def _slack(m: Message, cfg):
 @channel("matrix")
 def _matrix(m: Message, cfg):
     name = cfg.get("token_env") or "MATRIX_TOKEN"
-    if not os.environ.get(name):
+    token = _secret(name)
+    if not token:
         raise ValueError(f"the environment variable {name} is not set")
     # The room id lands in the URL path; left raw, a "?", "#" or "/" inside it
     # would rewrite the request target.
     room, transaction = quote(cfg["room_id"], safe=""), quote(m.id, safe="")
     httpx.put(f"{cfg['homeserver'].rstrip('/')}/_matrix/client/v3/rooms/{room}"
               f"/send/m.room.message/{transaction}",
-              headers={"Authorization": f"Bearer {os.environ[name]}"},
+              headers={"Authorization": f"Bearer {token}"},
               json={"msgtype": "m.text", "body": str(m)}, timeout=20).raise_for_status()
+
+
+def _secret(name: str) -> str:
+    """Files that hold a secret often end with a line break, which is no part of it."""
+    return (os.environ.get(name) or "").strip("\r\n")
 
 
 @channel("email")
@@ -205,7 +201,7 @@ def _email(m: Message, cfg):
     msg.set_content(f"{m.text}\n\n{m.url}\n")
     for name, png in m.pictures.items():
         msg.add_attachment(png, maintype="image", subtype="png", filename=f"{name}.png")
-    password = os.environ.get("SMTP_PASSWORD")
+    password = _secret("SMTP_PASSWORD")
     port = int(cfg.get("smtp_port") or 587)
     # The certificate is checked: a password is about to be sent.
     tls = ssl.create_default_context()
@@ -276,6 +272,8 @@ def _why(e: Exception) -> str:
         return f"the mail server answered {_answer(e.smtp_code, e.smtp_error)}"
     if isinstance(e, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
         return "the address is not a valid URL"
+    if isinstance(e, httpx.LocalProtocolError):     # quotes what could not be sent: the token
+        return "one of its settings has characters in it that cannot be sent"
     return re.sub(r"^\[Errno -?\d+\] ", "", str(e)) or type(e).__name__
 
 

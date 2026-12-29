@@ -51,8 +51,9 @@ told from this computer.
   them; the page shows only whether one is there. The password for Snitch itself, the address of a
   webhook and the topic for phones can be entered on that page. They are then in `data/settings.yaml`,
   which only Snitch's own user can read.
-- Channels and the vision model have to use `https`, unless they are on this computer or in your own
-  network.
+- The Settings page takes only addresses with `https`, unless they are on this computer or in your own
+  network. What you write into `config.yaml` or the environment yourself is used as it is, except for
+  the vision model, which is sent nothing over an open connection.
 - Backups contain the database, the pictures, `settings.yaml` and `config.yaml`, but not `.env`. Keep
   them where only you can read them.
 
@@ -80,3 +81,7 @@ and its backups after 14 days. It is also Google, whose service wakes up the app
 the App Store, and Apple for iPhones. If nobody may know what you watch, run
 [a server of your own](https://docs.ntfy.sh/install/), enter it on the Settings page, and take the app
 for Android from [F-Droid](https://f-droid.org/en/packages/io.heckel.ntfy/), which does without Google.
+
+iPhones cannot do without Apple. With a server of your own they may hear of an alert hours late, unless
+[`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications) is set on it. Then ntfy.sh
+wakes them up. It learns that there is a message, but neither its text nor its topic.

@@ -10,7 +10,7 @@ import os
 from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
 from .detectors import REGISTRY as DETECTORS
 from .recipes import REGISTRY as RECIPES, NoRecipe
-from .worker import doing
+from .worker import doing, in_a_line
 
 #: Results in the small chart beside each site.
 RECENT = 40
@@ -83,7 +83,8 @@ def work(con, project_id: int) -> dict | None:
         return None
     return {"kind": j["kind"], "running": j["status"] == "leased", "since": j["updated_at"],
             "done": j["progress_done"], "total": j["progress_total"],
-            "note": j["progress_note"], "error": j["last_error"],
+            "note": j["progress_note"],
+            "error": in_a_line(j["last_error"]) if j["last_error"] else None,
             "methodology_id": json.loads(j["payload_json"]).get("methodology_id")}
 
 
@@ -127,7 +128,7 @@ def site(con, p, stopped: dict | None = None) -> dict:
         wrong = [g for g in wrong if g["severity"] != "info"]
     aoi = json.loads(p["aoi_geojson"])
     last_seen = con.execute("SELECT MAX(sensed_at) t FROM run WHERE project_id=?"
-                            " AND status='ok' AND kind!='backtest'",
+                            f" AND {db.judged_run()} AND kind!='backtest'",
                             (p["id"],)).fetchone()["t"]
     last_check = con.execute("SELECT MAX(updated_at) t FROM job WHERE project_id=? AND"
                              " kind='poll' AND status='done'", (p["id"],)).fetchone()["t"]
@@ -189,8 +190,7 @@ def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
     """How much of the site differed from normal on the latest scored dates."""
     rows = con.execute(
         "SELECT sensed_at, summary_json, EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
-        " FROM run WHERE methodology_id=? AND status='ok' AND kind!='backtest'"
-        " AND json_extract(summary_json, '$.valid_pixels') IS NOT 0"
+        f" FROM run WHERE methodology_id=? AND {db.judged_run()} AND kind!='backtest'"
         f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT ?",
         (methodology_id, limit)).fetchall()
     return [{"t": r["sensed_at"], "alert": bool(r["hit"]),
@@ -460,7 +460,7 @@ def not_yet(con, incident, first) -> dict | None:
     ground = json.loads(first["geometry_geojson"])
     for r in con.execute(
             "SELECT uuid, sensed_at, score_raster_id FROM run WHERE methodology_id=? AND"
-            " status='ok' AND score_raster_id NOT NULL AND sensed_at<?"
+            f" {db.judged_run()} AND score_raster_id NOT NULL AND sensed_at<?"
             f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT 20",
             (incident["methodology_id"], first["sensed_at"])).fetchall():
         path = artifacts.local_path(con, r["score_raster_id"])
@@ -539,7 +539,7 @@ def overview(con) -> dict:
     return {"at": db.now(), "sites": sites, "problems": wrong,
             "review": items, "to_review": waiting["total"],
             "early": events(con, review="early", limit=0)["total"],
-            "channels": [n for n, cfg in notify.enabled().items() if not notify.missing(n, cfg)]}
+            "channels": [n for n, cfg in notify.enabled().items() if not notify.unusable(n, cfg)]}
 
 
 def channels(con) -> list[dict]:

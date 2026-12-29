@@ -1104,9 +1104,10 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
             good[name] = config.check(name, value)
         except ValueError as e:
             rejected[name] = str(e)
-    for name, why in {**auth.shuts_out(request, good), **notify.incomplete(good)}.items():
+    for name, why in auth.shuts_out(request, good).items():
         rejected[name] = why
-        good.pop(name, None)
+        del good[name]
+    waiting = config.whole(good, rejected)
     if good:
         try:
             config.save(good)
@@ -1117,7 +1118,11 @@ def put_config(body: ConfigIn, request: Request, response: Response, c=Depends(c
         auth.stay_in(request, response)
     if any(name.startswith("notifications.") for name in good):
         notify.hurry(c)
-    return {"applied": sorted(good), "rejected": rejected}
+    if any(name.startswith("explanations.") for name in good):
+        db.resolve(c, None, "VISION_MODEL")     # whether this one answers, the next alert shows
+    return {"applied": sorted(good), "rejected": rejected,
+            #: Nothing is wrong with these, but they belong to something that was refused.
+            "waiting": waiting}
 
 
 @app.get(f"{V1}/notifications")

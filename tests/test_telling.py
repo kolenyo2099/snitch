@@ -1142,6 +1142,45 @@ def test_a_tap_on_a_phone_opens_snitch_where_that_can_work(web, monkeypatch):
     assert json.loads(web.requests[0].content)["click"] == "https://snitch.example/alerts/abc"
 
 
+def test_a_phone_gets_no_links_that_lead_nowhere(web, monkeypatch):
+    text = ("1. New change\nWhere: 5, 5\nhttp://localhost:8000/alerts/a\n\n"
+            "2. New change\nhttp://localhost:8000/alerts/b")
+    notify._ntfy(event(text=text), PHONE)
+    assert json.loads(web.requests[0].content)["message"] == \
+        "1. New change\nWhere: 5, 5\n\n2. New change"
+    monkeypatch.setenv("SNITCH_UI__BASE_URL", "http://localhost:8000")
+    config.config.cache_clear()
+    try:
+        notify._ntfy(event(text=text), PHONE)
+    finally:
+        monkeypatch.undo()
+        config.config.cache_clear()
+    assert json.loads(web.requests[1].content)["message"] == text, "somebody says that they work"
+
+
+def test_an_address_that_would_lose_every_alert_is_refused_when_sending_too(web):
+    """config.yaml and the environment are not checked when somebody saves them."""
+    for server in ("https://ntfy.sh/some-topic", "ntfy.sh"):
+        with pytest.raises(ValueError, match="^Server must be the address of the server alone"):
+            notify.CHANNELS["ntfy"](event(), {**PHONE, "server": server})
+    with pytest.raises(ValueError, match="^Topic can only have letters"):
+        notify.CHANNELS["ntfy"](event(), {**PHONE, "topic": "a/b"})
+    assert not web.requests
+    notify.CHANNELS["ntfy"](event(), PHONE)
+    assert len(web.requests) == 1
+
+
+def test_a_token_is_never_quoted_in_an_error(web, monkeypatch):
+    """Files with secrets often end with a line break, and httpx quotes a header that it
+    cannot send."""
+    cfg = {"homeserver": "https://matrix.org", "room_id": "!a:matrix.org"}
+    monkeypatch.setenv("MATRIX_TOKEN", "syt_secret\n")
+    notify._matrix(MESSAGE, cfg)
+    assert web.requests[0].headers["authorization"] == "Bearer syt_secret"
+    why = notify._why(httpx.LocalProtocolError("Illegal header value b'Bearer syt_se\\ncret'"))
+    assert "syt" not in why and "characters" in why
+
+
 def test_settings_decide_which_channels_are_used(monkeypatch):
     monkeypatch.setenv("SNITCH_NOTIFICATIONS__SLACK__ENABLED", "true")
     config.config.cache_clear()

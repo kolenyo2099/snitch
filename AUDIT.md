@@ -23,12 +23,14 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | A site that saw nothing but cloud, a dead worker, a full disk: the site still read "active" | Each site says whether it is being watched, and why not. Trouble that lasts an hour is a message, and so is, once a week, that all is well |
 | One click on "Dismiss" hid that a site was not being watched, and a site without any method left, or with one whose recipe had been deleted, passed for a watched one | What could hide a change stays until it is over, at least one method stays on, and a missing recipe is said |
 | An image that Snitch had only looked back at read "Nothing new", with a green tick, although new ground was marked on it. And where ground differed without an alert, no page said where | It says how much changed for the first time, and all ground that differs is outlined. The tick is kept for images on which nothing does |
-| For the first two months of a war there was nothing to compare an image of battle damage with. Each was stored as "Nothing differs from normal" | An image that nothing was compared with is marked as not judged. "Score past images again" now gives it a result |
+| For the first two months of a war there was nothing to compare an image of battle damage with. Each was stored as "Nothing differs from normal" | An image that nothing was compared with is marked as not judged, and does not count as a time the site was seen. "Score past images again" now gives it a result |
 | "One is expected about every 6 days" was said of radar everywhere. Where one satellite is all there is it takes 12, and one visit left out raised the alarm | The images that have come so far tell how often one comes |
 | The first screen kept its good news when every request failed, unless nobody answered at all. A proxy that answers for a server that is down looked like Snitch | Whatever is not an answer of Snitch counts as none, and nothing is claimed that is not known |
 | "False alarm", pressed in the morning on a list from the evening, silenced growth of the night that nobody had seen | A verdict counts for what its reader has seen. Lists refresh by themselves |
 | Two clicks on the map replaced an area that had been loaded from a file, the Delete key emptied the map but not the form, and where the lines of an outline crossed, half of the ground was dropped | What is saved is what is on the map, and all the ground it encloses |
 | Email that was switched on without an address passed for a way of being told | A channel can only be switched on when it can send |
+| Whoever entered a server of their own for alerts on phones, and mistyped it, got a note in red next to it. The switch and the topic were saved all the same, and the alerts went to the public server | What belongs to one channel is saved together or not at all |
+| An address with a topic in it, the way a browser shows it, was taken for the server. Every alert went to a topic that nobody read, and counted as sent | It is refused, on the page and once more before anything is sent |
 
 ## Accounts with others
 
@@ -43,7 +45,7 @@ nothing that finds a change needs an account, and there is a way of hearing abou
 | It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every image is tested by itself, and the next one confirms. Large areas were seen after two to four days and confirmed after five to fourteen. In the same city somebody is told something on 13 of 44 dates |
 | Photographs came from one open archive. The other one wanted keys, and could never work: it asked an undocumented address for them, and they have to be made by hand | A second open archive stands in, and Snitch knows that it is the same overpass, although the two name and date it differently |
 | A phone could be reached only through an account for email, Slack or Matrix | Through the free app ntfy, with before and after. The Settings page makes up a topic that cannot be guessed |
-| The vision model wanted a key for somebody's service | It talks to one that runs on your own computer |
+| The vision model wanted a key for somebody's service. If that did not answer, nobody was told | It talks to one that runs on your own computer, and the page says when it does not answer |
 
 What was given up for it: the exact numbers of the published battle damage program, and the speed and
 the cloud masks of Earth Engine. The Docker image needs 43 packages instead of 118.

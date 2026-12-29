@@ -520,7 +520,7 @@ figure.look > .segmented { margin-bottom: 10px; } figure.look figcaption ~ * { m
 .channels > li + li { border-top: 1px solid var(--line); }
 .channels .inside { padding-left: 48px; }
 .steps { margin: 16px 0 10px; padding-left: 20px; list-style: decimal; }
-.steps li + li { margin-top: 6px; } .steps + p { margin-bottom: 14px; }
+.steps li + li { margin-top: 6px; } .steps ~ p { margin-bottom: 14px; }
 .source { align-items: flex-start; }
 .source .field { margin: 10px 0; }
 .source .tag { margin-top: 12px; }

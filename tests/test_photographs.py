@@ -150,6 +150,19 @@ def test_before_means_before_the_last_radar_image_without_it(records, archive, f
     assert shown(records.con, event)["before"]["taken"] == ago(40)
 
 
+def test_an_image_that_was_compared_with_nothing_shows_no_ground_without_it(records, archive,
+                                                                              found):
+    """Two months of a war were stored that way. What is destroyed on the first image that was
+    really judged may have been so for as long."""
+    site, event, _ = found
+    records.con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
+    records.con.execute("UPDATE run SET sensed_at=(SELECT opened_at FROM incident)")
+    archive.cloudy = lambda day: day not in (ago(80), ago(50), ago(20))
+    records.run(site, ago(45), valid_pixels=0)
+    look(records.con, site)
+    assert shown(records.con, event)["before"]["taken"] == ago(80)
+
+
 def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,
                                                                             found):
     site, event, _ = found

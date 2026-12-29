@@ -458,7 +458,7 @@ def _check_visibility(con, project, recipe, methodology_id):
     floor = _floor(recipe)
     # One cloudy image is weather, not a fault. Several in a row is what follows.
     db.condition(con, "LOW_VALID_FRACTION", "info",
-                 f"{explain.percent(blind[0]['valid_fraction']).capitalize()} of the site was "
+                 f"{explain.percent(blind[0]['valid_fraction']).capitalize()} of the ground was "
                  f"visible on {blind[0]['sensed_at'][:10]}; at least {floor:.0%} is needed to "
                  "score an image.", project_id=project["id"], key=sensor)
     if len(blind) >= 3:
@@ -742,7 +742,7 @@ def _nearby_scores(con, methodology_id: int, sensed_at: str, transform, shape,
     side, order, edge = ((">", "ASC", adapters.SAME_PASS) if later else
                          ("<", "DESC", -adapters.SAME_PASS))
     for r in con.execute(
-            "SELECT score_raster_id FROM run WHERE methodology_id=? AND status='ok'"
+            f"SELECT score_raster_id FROM run WHERE methodology_id=? AND {db.judged_run()}"
             f" AND score_raster_id IS NOT NULL AND sensed_at{side}?"
             f" AND {db.live_run()} ORDER BY sensed_at {order} LIMIT ?",
             (methodology_id, _iso(_dt(sensed_at) + edge), limit)).fetchall():
@@ -771,7 +771,7 @@ def rehearse(con, p, m, *versions: dict) -> dict:
     polarity, looks, grid = det.spec.score_polarity, [], None
     for r in con.execute(
             "SELECT sensed_at, score_raster_id, summary_json FROM run WHERE methodology_id=?"
-            f" AND status='ok' AND score_raster_id IS NOT NULL AND {db.live_run()}"
+            f" AND {db.judged_run()} AND score_raster_id IS NOT NULL AND {db.live_run()}"
             " ORDER BY sensed_at DESC", (m["id"],)):
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path):
@@ -1590,18 +1590,19 @@ def _record_blind(con, p, m, recipe, det, params, look: Look, row: dict) -> dict
     mask_id = (None if row["kind"] == "backtest" else artifacts.put_cog(
         con, (~look.invalid).astype("float32"), look.data["_crs"], look.data["_transform"],
         meta={"kind": "valid_mask", "run": row["uuid"], "masks": look.masked}))
+    scoreable = look.data.get("_scoreable_fraction", 1.0)
+    visible = f"{explain.percent(vf)} of the {explain.ground(scoreable)} was visible"
     summary = {"valid_fraction": vf, "mask_summary": look.masked,
-               "scoreable_fraction": look.data.get("_scoreable_fraction", 1.0),
+               "scoreable_fraction": scoreable,
                "threshold": params.get("threshold", det.spec.default_threshold),
                "units": det.spec.score_units, "polarity": det.spec.score_polarity,
                "no_alert_reason": "gated", "no_alert_reason_text":
-                   f"Not scored: {explain.percent(vf)} of the site was visible, and this method "
-                   f"needs at least {floor:.0%}."}
+                   f"Not scored: {visible}, and this method needs at least {floor:.0%}."}
     with db.transaction(con):
         obs_id = _write_observation(
             con, p, scene, vf, look.masked, "partial" if vf > 0 else "rejected",
-            rejection_reason=(f"{explain.percent(vf).capitalize()} of the site was visible. "
-                              f"At least {floor:.0%} are needed to score it."),
+            rejection_reason=(f"{visible[0].upper()}{visible[1:]}. At least {floor:.0%} are "
+                              "needed to score it."),
             adapter_name=look.adapter, picture=look.picture)
         _insert_run(con, {**row, "status": "skipped", "skip_reason": "gated",
                           "target_observation_id": obs_id, "mask_raster_id": mask_id,
@@ -1647,11 +1648,18 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
 
     day = scene.datetime[:10]
     learned = [base["meta"][k][:10] for k in ("fitted_from", "fitted_to")] if base else []
+    references = base["meta"]["observation_ids"] if base else []
     compared = (f"the image of {day} with the reference period" if not base else
-                f"the image of {day} with {scored.aux['images_before']} images from before the "
-                f"fighting, taken from the same angle between {' and '.join(learned)}"
-                if "images_before" in scored.aux else
                 f"the image of {day} with what was normal here from {' to '.join(learned)}")
+    if "images_before" in scored.aux:       # nothing taken from another side was compared
+        same = con.execute(
+            "SELECT id, sensed_at FROM observation WHERE relative_orbit=? AND id IN"
+            " (SELECT value FROM json_each(?)) ORDER BY sensed_at",
+            (scored.aux["orbit"], json.dumps(references))).fetchall()
+        references = [r["id"] for r in same]
+        compared = (f"the image of {day} with {len(same)} images from before the fighting, taken "
+                    f"from the same angle between {same[0]['sensed_at'][:10]} and "
+                    f"{same[-1]['sensed_at'][:10]}")
     drafts = {}
     for i, s in enumerate(sightings):
         if not s.reasons:
@@ -1664,19 +1672,13 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             largest_component_m2=max(s.areas), direction=direction or {}, score=s.score,
             history=[h["score"] for h in past], valid_fraction=look.valid_fraction,
             caveats=caveats, polarity=polarity,
-            lead=alerting.lead(s, needed), notes=scored.layers.get("assumptions"))
+            lead=alerting.lead(s, needed), notes=scored.layers.get("assumptions"),
+            scoreable=summary["scoreable_fraction"])
         chip_ids = _render_chips(con, p, recipe, m["id"], base, look, s.mask, params, recent,
                                  before=s.event.opened_at if s.event else scene.datetime)
-        llm = None
-        try:
-            llm = vlm.describe(con, chip_ids, text)
-        except Exception as e:  # noqa: BLE001
-            # Optional prose is never on the alert's critical path.
-            log.warning("optional VLM explanation unavailable",
-                        extra={"extra": {"project": p["id"], "error": str(e)}})
         drafts[i] = alerting.Draft(geometry=geo.vectorise(s.mask, transform, crs),
-                                   text=text, direction=direction, chips=chip_ids, llm=llm,
-                                   caveats=caveats)
+                                   text=text, direction=direction, chips=chip_ids,
+                                   llm=vlm.describe(con, chip_ids, text), caveats=caveats)
     if kind == "backtest" and summary["new_area_m2"]:
         summary["aux"]["calibration_chips"] = _render_chips(
             con, p, recipe, m["id"], base, look, scored.kept & ~standing, params, recent,
@@ -1699,8 +1701,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
                                     "usable", adapter_name=look.adapter, picture=look.picture)
         run_id = _insert_run(con, {
             **row, "status": "ok", "skip_reason": reason, "target_observation_id": obs_id,
-            "reference_observation_ids": json.dumps(
-                base["meta"]["observation_ids"] if base else []),
+            "reference_observation_ids": json.dumps(references),
             "score_raster_id": score_id, "mask_raster_id": mask_id,
             "summary_json": json.dumps(summary)})
         raised = alerting.commit(
@@ -1743,7 +1744,7 @@ def _before_frame(con, project, recipe, bands, methodology_id: int, base, before
                   like: Look, recent):
     """The clearest recent look from before the change began, as (data, date) or None.
 
-    Only images that this method has scored, or learned from, are known to be from before.
+    Only images that this method has judged, or learned from, are known to be from before.
     One that it could not read yet, but another method could, may show the change already,
     and two pictures that look the same make a real change look like a false alarm."""
     shape = next(v.shape for k, v in like.data.items() if not k.startswith("_"))
@@ -1760,7 +1761,7 @@ def _before_frame(con, project, recipe, bands, methodology_id: int, base, before
         " AND sensed_at<:before AND (:orbit IS NULL OR relative_orbit=:orbit)"
         " AND (:learned IS NULL"
         " OR id IN (SELECT value FROM json_each(:learned)) OR id IN (SELECT"
-        " target_observation_id FROM run WHERE methodology_id=:method AND status='ok'))"
+        f" target_observation_id FROM run WHERE methodology_id=:method AND {db.judged_run()}))"
         " ORDER BY sensed_at DESC LIMIT 12",
         {"site": project["id"], "before": before, "method": methodology_id, "orbit": orbit,
          "learned": json.dumps(base["meta"]["observation_ids"]) if base else None}).fetchall()

@@ -150,7 +150,7 @@ def history(con, methodology_id: int, before: str) -> list[dict]:
     out = []
     for r in con.execute(
             "SELECT sensed_at, summary_json FROM run WHERE methodology_id=? AND"
-            f" status='ok' AND sensed_at<? AND {db.live_run()}", (methodology_id, before)):
+            f" {db.judged_run()} AND sensed_at<? AND {db.live_run()}", (methodology_id, before)):
         s = json.loads(r["summary_json"] or "{}")
         # Results from before patch scores existed hold a single-pixel extreme, which is
         # not comparable with a patch.

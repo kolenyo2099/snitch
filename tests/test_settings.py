@@ -136,9 +136,55 @@ def test_values_that_would_break_something_are_refused(client, path):
     ("http://169.254.169.254/latest", False), ("http://", False), ("ftp://nas/x", False),
     ("nas.local", False), ("http://[::1", False)])
 def test_only_what_stays_in_the_house_may_be_sent_unencrypted(client, address, taken):
-    for key in ("notifications.webhook.url", "notifications.ntfy.server",
-                "explanations.vlm_endpoint"):
+    for key in ("notifications.webhook.url", "explanations.vlm_endpoint"):
         assert (put(client, **{key.replace(".", "__"): address})["rejected"] == {}) == taken
+
+
+@pytest.mark.parametrize("address, taken", [
+    ("https://ntfy.sh", True), ("https://ntfy.sh/", True), ("http://192.168.1.20:8080", True),
+    ("http://ntfy:80", True), ("https://ntfy.sh/a-topic", False), ("https://ntfy.sh/?a", False),
+    ("https://ntfy.sh#a", False), ("ntfy.sh", False), ("http://ntfy.example.org", False)])
+def test_a_server_for_phones_is_entered_without_a_topic(client, address, taken):
+    """A browser shows both as one address. With the path in it, every message would go to
+    somebody else's topic, and the server would say that all is well."""
+    key = "notifications.ntfy.server"
+    out = put(client, notifications__ntfy__server=address)
+    assert (out["applied"], key in out["rejected"]) == (([key], False) if taken else ([], True))
+
+
+def test_a_channel_is_saved_as_a_whole_or_not_at_all(client, saved, monkeypatch):
+    """Somebody enters a server of their own because nobody else may read along. If that is
+    refused and the rest is not, the alerts go to the public one."""
+    went = []
+    monkeypatch.setattr(notify, "hurry", lambda con: went.append(notify.enabled()))
+    new = {"notifications__ntfy__enabled": True, "notifications__ntfy__topic": "mine",
+           "notifications__ntfy__server": "http://ntfy.example.org"}
+    out = put(client, **new, alerts__cooldown_days=20)
+    assert out["applied"] == ["alerts.cooldown_days"], "the rest of the page can be saved"
+    assert out["rejected"].keys() == {"notifications.ntfy.server", "notifications.ntfy.enabled"}
+    assert "https" in out["rejected"]["notifications.ntfy.server"]
+    assert out["waiting"] == ["notifications.ntfy.topic"], "nothing is wrong with it"
+    assert not went and not notify.enabled()
+
+    ours = {**new, "notifications__ntfy__server": "https://ntfy.example.org"}
+    out = put(client, **ours)
+    assert (len(out["applied"]), out["rejected"], out["waiting"]) == (3, {}, [])
+    # The same when it is on already: a topic of the new server means nothing to the old one.
+    out = put(client, notifications__ntfy__topic="other", notifications__ntfy__server="nas")
+    assert out["applied"] == [] and out["waiting"] == ["notifications.ntfy.topic"]
+    assert went == [notify.enabled()] and notify.enabled()["ntfy"]["topic"] == "mine"
+    # Whatever else is wrong, off is off.
+    out = put(client, notifications__ntfy__enabled=False, notifications__ntfy__server="nas")
+    assert out["applied"] == ["notifications.ntfy.enabled"] and not notify.enabled()
+
+
+def test_a_vision_model_without_an_address_describes_nothing(client):
+    on, where, model = (f"explanations.vlm_{x}" for x in ("enabled", "endpoint", "model"))
+    out = put(client, explanations__vlm_enabled=True, explanations__vlm_model="llava")
+    assert out["rejected"].keys() == {on, where} and out["waiting"] == [model]
+    out = put(client, explanations__vlm_enabled=True, explanations__vlm_model="llava",
+              explanations__vlm_endpoint="http://localhost:11434/v1/chat/completions")
+    assert out["applied"] == sorted([on, where, model])
 
 
 def test_a_topic_is_one_that_the_server_takes(client):
@@ -263,7 +309,8 @@ def test_a_channel_that_cannot_send_anything_cannot_be_switched_on(client, path)
     def told():
         return client.get(f"{V1}/overview").json()["channels"]
     out = put(client, notifications__email__enabled=True, notifications__email__to=["a@b.org"])
-    assert out["applied"] == ["notifications.email.to"] and set(out["rejected"]) == {
+    assert (out["applied"], out["waiting"]) == ([], ["notifications.email.to"])
+    assert set(out["rejected"]) == {
         f"notifications.email.{k}" for k in ("enabled", "from", "smtp_host")}
     assert not config.get("notifications.email.enabled") and told() == []
     assert put(client, notifications__email__enabled=True, **FULL)["rejected"] == {}

@@ -83,8 +83,9 @@ cannot tell you that its own computer is off.
 - **Upgrade.** `git pull && docker compose up -d --build`. The database adapts itself. When a method
   gets a new version, the sites that use it learn again what is normal, and say so. Snitch used to
   write settings into `config.yaml`; if git stops because of that, run `git stash`, pull and start,
-  and enter on the Settings page what `git stash show -p` lists. Keys for Copernicus and Google Earth
-  Engine are not used any more: take them out of `.env`, and withdraw them where you made them.
+  and enter on the Settings page what `git stash show -p` lists. Keys for Copernicus, Google Earth
+  Engine and a vision model (`SNITCH_VLM_API_KEY`) are not used any more: take them out of `.env`, and
+  withdraw them where you made them.
 
 ## No accounts
 
@@ -115,6 +116,9 @@ line in `.env`, which wins over both: `ui: base_url` is `SNITCH_UI__BASE_URL`.
 
 If a vision model runs on your computer, with [Ollama](https://ollama.com) for example, it can
 describe the pictures of a change. That is off by default, and what it says is marked as unverified.
+Its address is `http://localhost:11434/v1/chat/completions`, or with Docker
+`http://host.docker.internal:11434/v1/chat/completions`. On Linux, Ollama does not answer containers
+until it is started with `OLLAMA_HOST=0.0.0.0`, and then it answers your whole network.
 
 ## Develop
 

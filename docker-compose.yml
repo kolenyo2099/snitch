@@ -2,6 +2,8 @@ x-snitch: &snitch
   build: .
   volumes: ["./data:/data", "./config.yaml:/app/config.yaml:ro", "./recipes:/app/recipes:ro"]
   restart: unless-stopped
+  # For what runs on this computer beside Docker, such as a vision model or a server for phones.
+  extra_hosts: ["host.docker.internal:host-gateway"]
   # Everything in .env reaches both processes: the worker fetches images and sends the messages,
   # the api shows which credentials are present and sends the test messages.
   env_file: [{path: .env, required: false}]

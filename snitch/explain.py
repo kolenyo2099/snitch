@@ -45,6 +45,9 @@ DIAGNOSTICS = {
     "NOTIFICATION_FAILED": ("Messages are not getting through",
                             "Check this channel under Settings and send a test message. The "
                             "alerts themselves are safe in Snitch."),
+    "VISION_MODEL": ("Changes are not described",
+                     "Check the model address and name under Settings, or switch the "
+                     "descriptions off there. Alerts do not depend on them."),
     "WORKER_DOWN": ("The background worker is not running",
                     "Start it again: `docker compose up -d worker`, or the worker command "
                     "from the README. Everything that was waiting is picked up."),
@@ -223,11 +226,17 @@ def _direction(direction: dict) -> str:
     return " ".join(parts)
 
 
+def ground(scoreable: float) -> str:
+    """What ``valid_fraction`` is a share of. Some ground is never judged, whatever the
+    weather: for a method that watches buildings, everything else."""
+    return "ground this method judges" if scoreable < 0.99 else "site"
+
+
 def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_components: int,
             largest_component_m2: float, direction: dict, score: float, history: list[float],
             valid_fraction: float, caveats: list[str],
             polarity: str = "higher_is_more_change", lead: str | None = None,
-            notes: list[str] | None = None) -> str:
+            notes: list[str] | None = None, scoreable: float = 1.0) -> str:
     """The text of an alert, which is most of what a message says. What has changed comes
     first, then what it looks like, then what that rests on and how sure it is."""
     where = ("in a single patch" if n_components == 1 else
@@ -239,7 +248,8 @@ def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_comp
         parts.append(_direction(direction))
     parts.append(f"Compared: {compared}.")
     parts.append(_ordinal_history(score, history, polarity))
-    parts.append(f"{percent(valid_fraction).capitalize()} of the site could be seen that day.")
+    parts.append(f"{percent(valid_fraction).capitalize()} of the {ground(scoreable)} could be "
+                 "seen that day.")
     for c in caveats:
         # The method's own words beat a sentence saying that it said something.
         if c == "DETECTOR_ASSUMPTION" and notes:

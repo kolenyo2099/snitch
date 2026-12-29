@@ -477,6 +477,7 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
 | `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
 | `NOTIFICATION_FAILED` | A channel does not deliver |
+| `VISION_MODEL` | The vision model does not describe changes (§12.2) |
 | `WORKER_DOWN`, `WORKER_STUCK`, `DISK_LOW` | Nothing is watched any more (§17) |
 | `SERVER_DOWN` | The pages cannot be opened; the sites are still watched (§17) |
 | `SCHEDULE_INVALID` | The schedule cannot be read |
@@ -586,8 +587,9 @@ it is for this site, how much could be seen, and what makes it less sure. For ex
 
 If one runs on this computer or in its network, with Ollama for example, it gets the pictures and the
 sentence above and may add a description. That is shown apart, labelled as unverified, left out of
-exports, and cannot change severity, confidence or whether an alert is raised. Without it, or when it
-fails, nothing is missing. Snitch has no key to show, so services that want one do not answer it.
+exports, and cannot change severity, confidence or whether an alert is raised. Snitch has no key to
+show, so services that want one do not answer it. When it does not answer, that is a problem on the
+page, the alerts go out without it, and it is not asked again for half an hour.
 
 ---
 
@@ -660,12 +662,16 @@ server does:
 - It turns a text of more than 4,096 bytes into a file, so a long one is cut at the end of a line.
 - A message takes one file. So before and after of every event go into one picture, side by side.
 - Many servers take no files, and ntfy.sh only so many a day. Then the text goes alone, under the same
-  number, so that no phone shows both.
+  number, so that Android and browsers do not show both.
 - ntfy.sh keeps a message for 12 hours and a picture for 3. A phone that was off for longer has missed
   it. That is one more reason for the weekly message, which says how much waits for review.
 - Addresses end up in the records of a server, so nothing but the topic goes into one.
 
 A severe event comes up over whatever the phone is showing, a sign of life waits in silence.
+
+**Settings that belong together are saved together** (`config.whole`). Somebody enters a server of
+their own because nobody else may read along. If only that were refused, and the switch and the topic
+kept, the alerts would go to the public one. So the page refuses the whole channel and says why.
 
 **What is sent** (`alerting.worth_telling`), decided for each channel when the message goes out
 and not when the alert was raised:

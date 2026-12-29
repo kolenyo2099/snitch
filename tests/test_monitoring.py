@@ -6,11 +6,13 @@ never saw an image, a cloudy month that looked like a quiet one."""
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from snitch import adapters, alerting, db, dem, explain, geo, scheduler, worker
+from snitch import adapters, alerting, db, dem, explain, geo, pipeline, scheduler, worker
+from snitch.recipes import REGISTRY as RECIPES
 from test_pipeline import CLEAR, SHAPE, TRANSFORM, FakeAdapter, _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
 
@@ -888,6 +890,22 @@ def test_the_before_picture_shows_the_site_before_it_changed(site, monkeypatch):
     night(con, p)
     assert len(seen) == 2
     assert all(before < changed <= after for before, after in seen), seen
+
+
+def test_an_image_that_was_compared_with_nothing_is_not_the_one_from_before(records,
+                                                                             monkeypatch):
+    """It may show the change already: nobody could tell on that day."""
+    s = records.site(recipe="site_activity_radar")
+    for day, pixels in (("2025-04-01", 9), ("2025-05-01", 0), ("2025-05-12", 0)):
+        records.run(s, day, valid_pixels=pixels)
+    records.con.execute("UPDATE observation SET collection='sentinel-1-rtc', relative_orbit=7")
+    monkeypatch.setattr(pipeline, "_on_record", lambda project, item, adapter: (None, None))
+    monkeypatch.setattr(pipeline, "_load", lambda *a: {"VV": np.zeros((4, 4))})
+    here = SimpleNamespace(data={"VV": np.zeros((4, 4))}, scene=SimpleNamespace(relative_orbit=7))
+    _, day = pipeline._before_frame(
+        records.con, s, RECIPES["site_activity_radar"], ["VV"], s["mid"],
+        {"meta": {"observation_ids": []}}, "2025-06-01", here, [])
+    assert day == "2025-04-01"
 
 
 def test_an_image_only_another_method_could_read_is_not_the_one_from_before(site,

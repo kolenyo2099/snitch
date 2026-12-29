@@ -155,6 +155,14 @@ CREATE INDEX IF NOT EXISTS ix_alert_incident ON alert(incident_id);
 """
 
 
+def judged_run(alias: str = "run") -> str:
+    """SQL condition: this result says something about the ground. The first method for battle
+    damage had nothing to compare an image with for two months, and stored that nothing
+    differed (see ``explain.judged``)."""
+    return (f"({alias}.status='ok' AND"
+            f" json_extract({alias}.summary_json, '$.valid_pixels') IS NOT 0)")
+
+
 def live_run(alias: str = "run") -> str:
     """SQL condition: this is the result that counts for its scene.
 
@@ -544,7 +552,7 @@ def gave_up(con, job, message: str, detail: dict | None = None) -> None:
         # has been dismissed.
         resolve(con, job["project_id"], "RUN_FAILED", key=key)
     elif job["kind"] == "run" and con.execute(
-            "SELECT 1 FROM run WHERE methodology_id=? AND status='ok' AND kind!='backtest'"
+            f"SELECT 1 FROM run WHERE methodology_id=? AND {judged_run()} AND kind!='backtest'"
             " AND sensed_at>?", (payload.get("methodology_id"), payload.get("item", {}).get(
                 "properties", {}).get("datetime", "9999"))).fetchone():
         severity = "warning"

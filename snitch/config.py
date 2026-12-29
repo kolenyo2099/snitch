@@ -124,7 +124,10 @@ SETTINGS: dict[str, Setting] = {
     "notifications.ntfy.server": Setting(
         "Server", "https://ntfy.sh",
         "The messages wait there for the phones, usually for 12 hours, and their pictures for 3. "
-        "ntfy.sh is open to everybody.", outbound=True),
+        "ntfy.sh is open to everybody.", outbound=True,
+        # The server would take a path for the topic, and say that all went well.
+        pattern=(r"https?://[^/?#\s]+/*", "must be the address of the server alone, such as "
+                                          "https://ntfy.sh. The topic has a field of its own")),
     "notifications.email.enabled": Setting(
         "Email", False, "Send alerts from an email address of yours."),
     "notifications.email.to": Setting("Recipients", [], "One address per line."),
@@ -184,7 +187,9 @@ SETTINGS: dict[str, Setting] = {
     "explanations.vlm_endpoint": Setting(
         "Model address", None,
         "A model you run yourself, for example with Ollama: "
-        "`http://localhost:11434/v1/chat/completions`. Pictures of your sites are sent there.",
+        "`http://localhost:11434/v1/chat/completions`. If Snitch runs with Docker, this computer "
+        "is called `host.docker.internal` instead of `localhost`. Pictures of your sites are sent "
+        "there.",
         "str", outbound=True),
     "explanations.vlm_model": Setting("Model name", None, "The model to ask for.", "str"),
 
@@ -211,6 +216,19 @@ SETTINGS: dict[str, Setting] = {
         "No password on this computer", None,
         "The computer Snitch runs on gets in even though a password is set. Never turn this on "
         "behind a proxy: there every visitor seems to come from this computer.", "bool"),
+}
+
+
+#: Settings that belong together: how their names begin, and what the switch among them,
+#: ``enabled``, cannot do without.
+GROUPS = {
+    "notifications.ntfy.": ("topic", "server"),
+    "notifications.email.": ("to", "from", "smtp_host"),
+    "notifications.slack.": ("webhook_url",),
+    "notifications.webhook.": ("url",),
+    "notifications.matrix.": ("homeserver", "room_id"),
+    "notifications.desktop.": (),
+    "explanations.vlm_": ("endpoint", "model"),
 }
 
 
@@ -461,6 +479,32 @@ def check(dotted: str, value: Any) -> Any:
     if s.outbound and not nobody_listens(value):
         raise ValueError("must be an https address, or one in your own network")
     return value
+
+
+def whole(good: dict[str, Any], rejected: dict[str, str]) -> list[str]:
+    """What belongs together is saved together or not at all. If only a new server were refused,
+    alerts would go to the one it was to replace. And something that is on and cannot work looks
+    like something that has had nothing to do. Moves what is missing from ``good`` to
+    ``rejected``, takes out what has to wait for the rest, and returns the names of that."""
+    waiting = []
+    for start, needs in GROUPS.items():
+        mine = [k for k in good if k.startswith(start)]
+        wrong = [k for k in rejected if k.startswith(start)]
+        switch = f"{start}enabled"
+        if not (mine or wrong) or not good.get(switch, get(switch)):
+            continue                    # whatever else is wrong, off is off
+        lacking = [k for k in (start + x for x in needs)
+                   if k not in rejected and not good.get(k, get(k))]
+        if not (lacking or wrong):
+            continue
+        rejected |= dict.fromkeys(lacking, "is needed to " + (
+            "send" if start.startswith("notifications.") else "describe") + " anything")
+        if switch in good:
+            rejected[switch] = "Not switched on yet: something below is missing or wrong."
+        waiting += [k for k in mine if k not in rejected]
+        for k in mine:
+            del good[k]
+    return waiting
 
 
 def nobody_listens(url: str) -> bool:

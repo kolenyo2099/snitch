@@ -370,9 +370,9 @@ def _check_overdue(con, project, recipe):
 
 def _check_visibility(con, project, recipe, methodology_id):
     """Kept as open records that say since when, not as one warning per cloudy day."""
-    # Images are looked at from the oldest to the newest. While there are newer ones to come,
-    # they will answer this. One that could not be read is not waited for.
-    if con.execute("SELECT 1 FROM job WHERE kind='run' AND status='queued' AND attempts=0"
+    # Images are looked at from the oldest to the newest. While more of them are to come, they
+    # will answer this. Those of another method may be radar, and say nothing about this one.
+    if con.execute("SELECT 1 FROM job WHERE kind='run' AND status='queued'"
                    " AND json_extract(payload_json, '$.methodology_id')=?",
                    (methodology_id,)).fetchone():
         return

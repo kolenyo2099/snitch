@@ -361,6 +361,22 @@ def test_a_site_is_not_called_unseen_while_newer_images_are_waiting(site, monkey
     assert "ACQUISITION_OVERDUE" in problems(con)
 
 
+def test_images_that_wait_for_another_method_do_not_put_the_question_off(site):
+    """They may be radar images. With them the question would be forgotten until next week."""
+    from snitch.recipes import REGISTRY
+    con, sky, pipeline = site
+    p = _project(con)
+    pipeline._write_observation(con, p, sky._scene(ago(3)), 0.1, {}, "partial")
+
+    def judged(waiting_for: int):
+        con.execute("DELETE FROM job")
+        db.enqueue(con, "run", {"methodology_id": waiting_for}, p["id"])
+        pipeline._check_visibility(con, p, REGISTRY["vegetation_loss_optical"], 1)
+        return set(problems(con))
+    assert judged(waiting_for=1) == set()
+    assert judged(waiting_for=2) == {"LOW_VALID_FRACTION"}
+
+
 def test_one_cloudy_image_is_weather_and_one_that_ends_inside_the_site_is_not_even_that(site):
     con, sky, pipeline = site
     p = _project(con)

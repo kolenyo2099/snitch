@@ -390,8 +390,8 @@ A date on which less than `min_valid_fraction` of the site (70%) was visible is 
 does not become a weak alert, it becomes a visible gap. What could be seen is always rounded down:
 69.7% must not read as the 70% it falls short of.
 
-Whether a site can still be seen is judged when the last of the waiting images has had its first
-look, not after each of them. Otherwise every site would begin, and return from every outage, with
+Whether a site can still be seen is judged when the last of the waiting images has been looked at,
+not after each of them. Otherwise every site would begin, and return from every outage, with
 the news that nobody has seen it for weeks.
 
 ### 9.2 Problems

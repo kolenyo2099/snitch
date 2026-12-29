@@ -450,11 +450,12 @@ def judge(square: Square, o: dict) -> dict:
     clearing counts from the image on which a fifth of it, or half a hectare, was reported. A place
     more than half of which lies in standing forest counts once, and as false unless it changed.
     The papers count hectares: how many that were confirmed had been cleared and how many still
-    stand, and how much of the inside of the clearings was confirmed."""
+    stand, and how much of the inside of the clearings was confirmed. ``bursts`` are the images on
+    which three places or more were reported for nothing."""
     joined = np.ones((3, 3)) if o["corners"] else None
     when = [np.full(square.stands.shape, np.inf) for _ in range(2)]
     seen = [np.zeros(square.stands.shape, bool) for _ in range(2)]
-    standing, false = [0, 0], [0, 0]
+    standing, false, bursts = [0, 0], [0, 0], Counter()
     for i, marks in zip(square.watch, follow(square, o)):
         for k, mark in enumerate(marks):
             lab, n = ndimage.label(mark, joined)
@@ -464,8 +465,11 @@ def judge(square: Square, o: dict) -> dict:
             stands = np.bincount(lab.ravel(), square.stands.ravel(), n + 1) > size / 2
             known = np.bincount(lab.ravel(), seen[k].ravel(), n + 1) > 0
             for place in np.nonzero(large & stands & ~known)[0]:
+                nothing = not square.changed(lab == place, square.at[i])
                 standing[k] += 1
-                false[k] += not square.changed(lab == place, square.at[i])
+                false[k] += nothing
+                if not k:
+                    bursts[f"{date_of(square.at[i]):%Y-%m-%d}"] += nothing
             mark = large[lab]
             when[k] = np.where(mark & np.isinf(when[k]), square.at[i], when[k])
             seen[k] |= ndimage.binary_dilation(mark, iterations=2)
@@ -487,6 +491,7 @@ def judge(square: Square, o: dict) -> dict:
     hectares = {"cleared": square.cleared & sure, "standing": square.stands & sure,
                 "inside": inside & sure, "of": inside}
     return {**out, "standing": standing, "false": false,
+            "bursts": {day: n for day, n in bursts.items() if n >= 3},
             "confirmed_ha": {k: round(float(v.sum()) / 100, 1) for k, v in hectares.items()},
             "km2_years": round(float(square.stands.sum()) * 1e-4 * square.years, 2)}
 

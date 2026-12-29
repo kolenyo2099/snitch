@@ -1,15 +1,17 @@
 """Does Snitch know a radar image that shows other ground by its picture?
 
+    python experiments/other_ground.py search NAME...
     python experiments/other_ground.py try NAME...
     python experiments/other_ground.py table
 
 From 29 May to 1 June 2026 the images of Sentinel-1D show ground 1.2 km away from the place that
-they are filed under. NAME is a place from data/, or a square of forest from data/forest/. Of each
-orbit up to 40 images from after the change are tried, and at least the last 18, with ``displaced`` in
-``snitch/registration.py``: as they are, with the ground in the window that lies 1.2 km further
-along the flight, and as if everything on the ground had become new since the last image, for which
-they are held against another place. Only the second may be refused. The rule was chosen by the
-windows in the middle. What it is worth shows in the corners."""
+they are filed under. NAME is a place from data/, or a square of forest from data/forest/.
+``search`` looks for the ground of every image up to 1.5 km around. For ``try``, up to 40 images
+of each orbit from after the change are shown to ``displaced`` in ``snitch/registration.py``, or
+the last 18 where there are fewer: as they are, with the ground in the window that lies 1.2 km
+further along the flight, and as if everything on the ground had become new since the last image,
+for which they are held against another place. Only the second may be refused. The rule was chosen
+by the windows in the middle. What it is worth shows in the corners."""
 from __future__ import annotations
 
 import json
@@ -19,6 +21,7 @@ from collections import defaultdict
 from functools import lru_cache
 
 import numpy as np
+from scipy import ndimage
 
 import forest
 from places import BANDS, DATA, NOTHING, RESULTS, Place, fault, write_result
@@ -81,6 +84,35 @@ def views(name: str):
 def _linear(stored: dict, i: int) -> dict:
     return {b: np.where(v[i] == NOTHING, np.nan, 10 ** (v[i].astype("float32") / 1000))
             for b, v in stored.items()}
+
+
+def search(name: str) -> dict:
+    """How far away the ground of an image lies: where it fits best, up to 1.5 km around, against
+    the twelve images of its orbit that are nearest in time."""
+    fits, far = [], []
+    for view in views(name):
+        pictures = [_standing_out(view.picture(i)) for i in range(len(view.at))]
+        h, w = pictures[0].shape
+        rim, reach = np.outer(np.hanning(h), np.hanning(w)), min(150, h // 2 - 5, w // 2 - 5)
+        for i, picture in enumerate(pictures):
+            near = sorted(range(len(pictures)), key=lambda j: abs(view.at[j] - view.at[i]))[1:13]
+            a, b = picture * rim, np.median([pictures[j] for j in near], axis=0) * rim
+            fit = np.fft.irfft2(np.fft.rfft2(a) * np.conj(np.fft.rfft2(b)), (h, w))
+            fit = np.roll(fit / max(np.sqrt((a ** 2).sum() * (b ** 2).sum()), 1e-9),
+                          (reach, reach), (0, 1))[:2 * reach + 1, :2 * reach + 1]
+            south, east = (int(n) - reach for n in np.unravel_index(np.argmax(fit), fit.shape))
+            fits.append(float(fit[reach - 7:reach + 8, reach - 7:reach + 8].max()))
+            if np.hypot(south, east) > 7:
+                far.append([view.names[i][:3], f"{view.at[i]:%Y-%m-%d %H:%M}", 10 * south,
+                            10 * east, round(float(fit.max()), 2), round(fits[-1], 2)])
+    return {"images": len(fits), "fit_in_place": round(float(np.median(fits)), 2),
+            "worst_percent": round(float(np.percentile(fits, 1)), 2), "further_than_70_m": far}
+
+
+def _standing_out(picture: np.ndarray) -> np.ndarray:
+    known = np.where(np.isfinite(picture), picture, np.nanmedian(picture))
+    out = ndimage.gaussian_filter(known, 2.0) - ndimage.gaussian_filter(known, 20.0)
+    return np.clip(out / (out.std() + 1e-9), -3, 3).astype("float32")
 
 
 def windows(shape: tuple, way: tuple):
@@ -157,6 +189,10 @@ def table() -> None:
 if __name__ == "__main__":
     if sys.argv[1] == "table":
         table()
+    elif sys.argv[1] == "search":
+        for name in sys.argv[2:]:
+            write_result("far_search.json", name, search(name))
+            print(name, json.loads((RESULTS / "far_search.json").read_text())[name], flush=True)
     else:
         from_others = {n: next(views(n)) for n in STRANGERS}
         for name in sys.argv[2:]:

@@ -13,7 +13,8 @@ cleared or dried-out ground turns red far more than blue.
 
 Three things overrule a suspicion of cloud. The ground looks the way it always does; or it
 already looked the same on an earlier image, because a roof comes back and a cloud does not;
-or the whole 110 km tile was as good as cloudless that day."""
+or the whole 110 km tile was as good as cloudless that day, and no patch is too large to be a
+roof."""
 from __future__ import annotations
 
 from typing import Callable, Iterable
@@ -30,13 +31,17 @@ BANDS = {"blue": ("B02",), "red": ("B04",), "nir": ("B08", "B8A"), "swir": ("B11
 RISE, RISE_MAX = 0.03, 0.06
 #: Red may rise by this many times as much as blue. More than that is bare ground.
 REDDENING = 1.2
+#: When red has risen by this much over most of the site, the ground has dried out.
+DROUGHT = 0.02
 #: Darker than this in shortwave infrared is open water, however bright it is in blue.
 WATER_SWIR = 0.06
 #: A cloud fades out over about this distance. Further away the same faint brightness is
 #: haze across the whole scene, which hides nothing.
 FADE_M = 100
-#: Share of the tile under cloud, in percent, below which the day counts as cloudless.
-CLEAR_DAY = 0.5
+#: Share of the tile under cloud, in percent, below which the day counts as cloudless. That can
+#: still be 60 km² of cloud, more than most sites have ground: with a patch of more than so many
+#: square metres at the site, it is not.
+CLEAR_DAY, ROOF_M2 = 0.5, 100_000
 #: A shadow leaves less than this share of the usual near-infrared light.
 SHADE = 0.65
 #: Clouds that cast a shadow worth finding are below this height.
@@ -104,6 +109,12 @@ def _mostly(m: np.ndarray, size: int = 5) -> np.ndarray:
     return uniform_filter(m.astype("float32"), size) > 0.6
 
 
+def _largest(m: np.ndarray) -> int:
+    """How many pixels the largest patch has."""
+    from scipy.ndimage import label
+    return int(np.bincount(label(m)[0].ravel())[1:].max(initial=0))
+
+
 def _disc(radius: int) -> np.ndarray:
     r = np.arange(-radius, radius + 1)
     return (r[:, None] ** 2 + r[None, :] ** 2) <= (radius + 0.5) ** 2
@@ -126,6 +137,32 @@ def _unchanged(seen: dict, usual: dict, earlier: Iterable[dict]) -> np.ndarray:
         # left in doubt would hide a small building for good.
         out |= binary_propagation(_mostly(same) & same, mask=same) | _mostly(same)
     return out
+
+
+def _white(change: dict, limit: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What has turned white as under a cloud, clearly and faintly."""
+    white = change["red"] < REDDENING * change["blue"]
+    return white & (change["blue"] > limit), white & (change["blue"] > limit / 2)
+
+
+def _smoke(change: dict, limit: np.ndarray, known: np.ndarray, reach: int) -> tuple:
+    """The same above ground that a drought has turned pale and red, and the smoke of its fires
+    with it. What the site did as a whole is taken out first: twice, because the smoke is part
+    of that the first time. Shortwave infrared sees through smoke, so there the ground has to
+    look as dry as all of it does."""
+    from scipy.ndimage import binary_dilation, binary_opening
+    found, clear = (np.zeros_like(known),) * 2, known
+    for _ in range(2):
+        if not clear.any():
+            break
+        whole = {k: float(np.median(v[clear])) for k, v in change.items()}
+        if whole["red"] < max(DROUGHT, REDDENING * whole["blue"]):
+            break
+        own = {k: v - whole[k] for k, v in change.items()}
+        found = tuple(m & (np.abs(own["swir"]) < 0.04) for m in _white(own, limit))
+        clear = known & ~binary_dilation(binary_opening(found[0], np.ones((3, 3), bool)),
+                                         iterations=reach)
+    return found
 
 
 def _shift(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
@@ -175,23 +212,31 @@ def obscured(data: dict, sky: dict, day: float, classified: np.ndarray,
     resolution = float(data.get("_resolution_m") or 10.0)
     block = np.ones((3, 3), bool)
     with np.errstate(invalid="ignore", divide="ignore"):
-        rise = np.nan_to_num(seen["blue"] - usual["blue"])
-        reddening = np.nan_to_num(seen["red"] - usual["red"])
+        change = {k: np.nan_to_num(seen[k] - usual[k]) for k in ("blue", "red", "swir")}
+        rise, water = change["blue"], seen["swir"] < WATER_SWIR
         limit = np.clip(3 * np.nan_to_num(usual["spread"]), RISE, RISE_MAX)
-        whitish = (reddening < REDDENING * rise) & ~(seen["swir"] < WATER_SWIR)
-        bright, faint = whitish & (rise > limit), whitish & (rise > limit / 2)
-        ordinary = _mostly((np.abs(rise) < limit) & (np.abs(reddening) < 0.05)
+        bright, faint = _white(change, limit)
+        if cover is None or cover >= CLEAR_DAY:
+            known = np.isfinite(seen["blue"]) & np.isfinite(usual["blue"])
+            smoke = _smoke(change, limit, known, max(1, round(60 / resolution)))
+            bright, faint = bright | smoke[0], faint | smoke[1]
+        bright, faint = bright & ~water, faint & ~water
+        ordinary = _mostly((np.abs(rise) < limit) & (np.abs(change["red"]) < 0.05)
                            & _near(seen["nir"], usual["nir"],
                                    np.maximum(0.05, 0.2 * usual["nir"])))
         light = np.nan_to_num(seen["nir"] / usual["nir"], nan=1.0)
-    if cover is not None and cover < CLEAR_DAY:
-        bright = np.zeros_like(bright)
     labelled = classified & ~ordinary
-    core = binary_opening(bright, block)
+
+    def clouds(suspected: np.ndarray) -> np.ndarray:
+        core = binary_opening(suspected, block)
+        cloudless = cover is not None and cover < CLEAR_DAY
+        small = cloudless and _largest(core) * resolution ** 2 <= ROOF_M2
+        return np.zeros_like(core) if small else core
+    core = clouds(bright)
     if core.any() or labelled.any():
         settled = _unchanged(seen, usual, earlier())
         labelled &= ~settled
-        core = binary_opening(bright & ~settled, block)
+        core = clouds(bright & ~settled)
     cloud = core
     if core.any():
         cloud = binary_dilation(core, mask=core | faint,

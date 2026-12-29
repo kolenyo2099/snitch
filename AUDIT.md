@@ -68,6 +68,21 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 | One message for every patch, and one for every small change seen once, half of which are gone on the next image | One message per site and night. Small changes wait for a second image |
 | Snitch cried wolf about itself too. A method kept its error after it was switched off, and a site that was being watched was "not being watched properly" because someone had looked back to years without images | Only what keeps a method that is on from seeing is a problem of the site |
 
+## What only the real archives could show
+
+At first the two catalogues could not be reached from where this was made. Once they could, three
+sites were watched live: a forest in Bolivia, once with photographs and once by radar, and the town of
+Bakhmut. They have about 1,000 images since 2022. Every fault below had passed all tests.
+
+| What was wrong | Now |
+|---|---|
+| Since 2022 ESA stores photographs with 1,000 added to every value. One archive has taken that off and notes so with each image. On about a million images the note is wrong, and Snitch took it off once more. The forest turned black: 1,800 to 2,400 hectares of "loss" on three dates. This fault came in with the rework described here | The note is held against the darkest ground in the image, and against the date and version of its processing |
+| Some entries of that catalogue lead to files that only paying customers can open, and the image counted as unreadable | The same image is taken from the other archive |
+| Forest disturbance by radar had been tried on invented images only. Held against 553 real clearings it did report the large ones, but also more than a hundred places a year on 10 km² of forest that still stands, nearly all of them "confirmed" | A new version reports about three such places a year and confirms one in ten years. Of the clearings over 10 hectares it reports 89 in 100 on the first image, where it used to be 64. What it misses is said in the description of the method |
+| A tile of 110 km can be "0.4% cloud" with that cloud right over the site. On such days clouds passed for new roofs, and while the method learned, for normal ground | A patch of more than ten hectares is not a roof |
+| In the drought of 2024 the whole forest turned pale and red, and the smoke of its fires looked red too. On one day 313 hectares, most of them under smoke, passed for lost forest | What the drought did to the site as a whole is taken out before smoke is looked for |
+| A change that radar had found was "under cloud" when the satellite had only looked elsewhere, and one that radar had confirmed still asked for three clear photographs | The sentences are made from the rule that applies |
+
 ## Who gets in
 
 | What was wrong | Now |
@@ -121,12 +136,12 @@ opening it. What changed, is it real, and is anything being missed?
 
 - **Not tried for want of an account:** Slack, Matrix, and mail servers with TLS. All are tested
   against stand-ins only.
-- **Not tried for want of a connection:** the machine this was made on reaches the images on AWS, but
-  neither the two catalogues nor ntfy.sh. `SNITCH_LIVE=1 python -m pytest tests/test_real_data.py`
-  tries the catalogues, "Send test message" the phone.
+- **Not tried for want of a connection:** the public server ntfy.sh, and the app on a real phone. "Send
+  test message" tries both.
 - **Radar has one source.** If the Planetary Computer closed, five of the nine methods would have
   nothing to compare, or nothing to check their finds against. They would say so.
-- **Forest disturbance by radar** was tested on synthetic images only, not on a real clearing.
+- **Forest disturbance by radar** was tried in South America only. In the dry forest there it finds
+  little that photographs do not show better.
 - **Browsers:** the page was used in Chromium only, not in Firefox or Safari, nor with a screen reader.
 - **Two methods, one clearing** makes two events.
 - **Looking back** with a radar method shows radar pictures only.

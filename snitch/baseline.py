@@ -78,10 +78,11 @@ class Stack:
         planes = {b: self._unpack(self._open(b)[:, rows]) for b in only or self._files}
         return [(self.days[i], {b: v[i] for b, v in planes.items()}) for i in self.order()]
 
-    def sample(self, block: int = 5, most: int = 40_000) -> list[tuple[float, dict]]:
+    def sample(self, where: np.ndarray | None = None, block: int = 5,
+               most: int = 40_000) -> list[tuple[float, dict]]:
         """Every scene in coarse, as the means of blocks of pixels: enough to judge scenes
         as a whole. Blocks and not single pixels, which are mostly noise in a radar image. On
-        a large site only every n-th block is used."""
+        a large site only every n-th block is used. ``where`` leaves all other ground out."""
         rows, cols = (max(1, n // block) for n in self.shape)
         high, wide = min(block, self.shape[0]), min(block, self.shape[1])
         step = max(1, int(np.ceil(np.sqrt(rows * cols / most))))
@@ -89,6 +90,8 @@ class Stack:
         for i in self.order():
             coarse = {}
             for band, plane in self.scene(i).items():
+                if where is not None:
+                    plane = np.where(where, plane, np.nan)
                 blocks = plane[:rows * high, :cols * wide].reshape(rows, high, cols, wide)
                 blocks = blocks[::step, :, ::step]
                 seen = np.isfinite(blocks)

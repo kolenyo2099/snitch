@@ -106,9 +106,11 @@ export interface SiteEvent {
   opened_at: string;
   closed_at: string | null;
   last_seen_at: string;
-  /** What the latest image showed on this ground. */
+  /** What the latest image that could tell showed on this ground, and how many could not
+   *  since. */
   now: Now;
   now_at: string;
+  blind_since: number;
   user_status: Verdict;
   user_note: string | null;
   decided_at: string | null;
@@ -336,6 +338,9 @@ export interface Recipe {
   needs_orbit: boolean;
   /** How far apart two images have to be to confirm each other. 0 if it does not matter. */
   days_apart: number;
+  /** What the method itself takes for proof, going on from "once". It can take the place of
+   *  counting images. */
+  proof: string | null;
 }
 
 export interface Orbit {

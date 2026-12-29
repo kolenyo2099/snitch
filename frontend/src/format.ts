@@ -136,10 +136,11 @@ export const resting = (s: { state: { level: Level } }) =>
   s.state.level === "setup" || s.state.level === "paused";
 
 const NOW: Record<Now, string> = {
-  seen: "still there", faint: "fading", hidden: "under cloud", gone: "no longer visible",
+  seen: "still there", faint: "fading", hidden: "not in view", gone: "no longer visible",
 };
 
-/** The life of an event in a line: since when, and how the latest image shows it. */
+/** The life of an event in a line: since when, and what the latest image that could tell
+ *  shows. */
 export function story(e: { opened_at: string; now: Now; now_at: string; last_seen_at: string }) {
   if (day(e.opened_at) === day(e.now_at)) return `First seen on ${day(e.opened_at)}`;
   const from = day(e.opened_at) === day(e.last_seen_at) ? `Seen on ${day(e.opened_at)} only`

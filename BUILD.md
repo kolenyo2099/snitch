@@ -187,7 +187,7 @@ What the archives do, and Snitch has to undo:
    Battle damage (R9) uses every orbit it knows from before the fighting, each compared with
    itself.
 3. No speckle filter is applied on loading. The activity test (R7) is only valid without one.
-   Flooding (R4) and battle damage (R9) smooth for themselves, as published.
+   Flooding (R4), battle damage (R9) and forest (R2) average for themselves.
 4. Steep ground is left out (§8.1).
 
 ### 4.4 When the satellites change
@@ -289,6 +289,11 @@ their number makes no difference to the memory it takes.
 - Return a quantity per pixel in the declared units, not a mask.
 - NaN in, NaN out. Never fill gaps.
 - `score_polarity` says which way means more change. For a probability of "no change", lower does.
+- A detector that averages, or that compares with the ground around the site, says how many pixels
+  beyond the site it needs (`kernel_radius_px`, `surroundings_px`). It is given them, and nothing out
+  there is ever reported.
+- One that adds up what several images show, instead of counting them, says in `proof` what makes a
+  change certain. The sentences about confirmation are built from it.
 - What weakens *this* result goes into `assumptions` and becomes a caveat of the alert. What holds
   on every date goes into `notes`: a caveat printed on every alert is a caveat nobody reads.
 - Results change, so the `version` changes. Existing monitors then learn again by themselves.
@@ -320,7 +325,7 @@ Comparing two dates mostly finds the season. The seasonal curve is in `snitch/se
 | | Recipe | Question | Images to confirm |
 |---|---|---|---|
 | R1 | `vegetation_loss_optical` | Has vegetation been cleared or damaged here? | 2 |
-| R2 | `forest_disturbance_radar` | Has forest been cut or disturbed, even under cloud? | 2, by probability |
+| R2 | `forest_disturbance_radar` | Has forest been cut or disturbed, even under cloud? | by probability, 2 at least |
 | R3 | `burn_severity_optical` | Has this area burned, and how badly? | 1 |
 | R4 | `flood_radar` | Is this area flooded? | 1 |
 | R5 | `water_extent_optical` | Is this lake, reservoir, river or pond changing size? | 1 |
@@ -334,11 +339,43 @@ NBR over two years. The score is the distance below it in robust standard deviat
 default. Repeated exceedance on consecutive dates is the criterion of CCDC (Zhu & Woodcock 2014,
 [doi](https://doi.org/10.1016/j.rse.2014.01.011)).
 
-**R2. Forest disturbance** (`radd_probabilistic`). Two backscatter components per pixel, forest and
-not forest, give each image a probability; dates add up by Bayes' rule. Flagged at 0.75, confirmed
-at 0.975. The median of stable forest is matched first, to take out dry spells. Ground hidden on
-one date picks up from the date before. After Reiche et al. 2021
-([doi](https://doi.org/10.1088/1748-9326/abd0a8)). Tuned for tropical forest.
+**R2. Forest disturbance** (`radd_probabilistic`). After Reiche et al. 2021
+([doi](https://doi.org/10.1088/1748-9326/abd0a8)): each pixel is compared with its own past in both
+polarisations, every image gives a probability that the trees are gone, and images add up by Bayes'
+rule. Reported from 0.75, confirmed from 0.975. The rest is Snitch's own, and was chosen on clearings
+of known date (below):
+
+- *Averaged over 150 m.* The echo of a clearing falls by some 1.7 dB in the middle. Standing forest
+  scatters by 0.9 dB over 50 m and by 0.4 over 130 m.
+- *The weather is taken out.* It is the median of all ground that is forest on the land cover map of
+  the year before, here and two kilometres around, except where the trees are certain to be gone. A
+  small site can be cleared as a whole, and that must not pass for weather.
+- *One image proves little.* However low the echo, a single image makes it no likelier than 0.84.
+  What was seen loses half of its weight in 60 days, because grass, trunks and young trees bring the
+  echo back.
+- *Only trees can be felled.* Ground that is no forest on that map is left out, and a site without
+  any forest says that it cannot be watched this way.
+
+Twelve images of the past are enough; 24 were not better.
+
+It was held against clearings that Sentinel-2 photographs show and date: six squares of 5 km in the
+rain forest of Pará, Brazil (near 6.8° S, 52.6° W), and three in the dry forest of Velasco, Bolivia
+(near 16.4° S, 60.4° W). Learned from images until April 2023, watched from June 2023 to December
+2026. A clearing counts as reported when some of it is.
+
+| | Clearings | on the first image | within three | ever | confirmed |
+|---|---|---|---|---|---|
+| Rain forest, over 10 ha | 36 | 89 % | 92 % | 97 % | 83 % |
+| 2 to 10 ha | 136 | 58 % | 65 % | 76 % | 59 % |
+| 0.5 to 2 ha | 381 | 37 % | 45 % | 61 % | 46 % |
+| Dry forest, over 10 ha | 4 | 2 | 2 | 3 | 3 |
+| 2 to 10 ha | 24 | 1 | 1 | 4 | 4 |
+| 0.5 to 2 ha | 40 | 1 | 1 | 13 | 7 |
+
+On 10 km² of rain forest that still stands it reported 2.7 places a year for nothing (0.9 to 5.9 from
+square to square), and confirmed 0.1. In the dry forest it was 5.8 and 0.8. The version before 2.0
+came to about 130, nearly all of them confirmed: it had never seen real images. In Pará the archive
+has gaps of up to four months in 2023 to 2025, and nothing can be reported in a gap.
 
 **R3. Fire** (`dnbr`). The drop of the Normalized Burn Ratio below its seasonal curve, times 1000;
 100 is the lower limit of "low severity" (Key & Benson 2006). The ratio alone cannot tell fire from
@@ -439,12 +476,13 @@ and never makes a clear day look cloudy.
 
 | Mask | |
 |---|---|
-| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud brightens blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud |
+| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud and smoke brighten blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud. A drought turns a whole site pale and red, and the smoke of its fires with it, so what the site did as a whole is taken out first |
 | `scl_shadow` | Cloud, cirrus and shadow from the classification that comes with Sentinel-2 |
 | `snow` | The snow class, or a snow index above 0.4 on ground that is bright |
 | `slope`, `hand` | Steep ground, and ground high above the nearest stream |
 | `water_permanent` | An optional layer |
 | `built_up` | Ground that was not built up in the year before the fighting (R9) |
+| `trees` | Ground that was no forest in the year before the images end that the method learned from (R2) |
 | `reference` | Ground of which this radar orbit has shown too little before the fighting (R9) |
 
 Terrain comes from the Copernicus elevation model (`snitch/dem.py`): public files on AWS of 30 m, of
@@ -455,10 +493,13 @@ walls of a narrow valley reach down onto its floor. Only a hillside is steep in 
 gentler of the two counts. If the elevation cannot be read, the site says so and asks again ten
 minutes later; until then nothing is left out.
 
-Built-up ground comes from the yearly land cover maps by Impact Observatory, Esri and Microsoft
-(`snitch/landcover.py`): 10 m, since 2017, public files on AWS. Where a map for the year is not out
-yet, the last one before it counts. A site without any built-up ground cannot be watched for battle
-damage, and says so.
+Built-up ground and forest come from the yearly land cover maps by Impact Observatory, Esri and
+Microsoft (`snitch/landcover.py`): 10 m, since 2017, public files on AWS. Where a map for the year is
+not out yet, the last one before it counts. A site without any built-up ground cannot be watched for
+battle damage, nor one without trees for forest disturbance by radar, and both say so. The map takes
+young growth and plantations for forest too, and is slow to see that a forest has gone. Of the ground
+cleared half a year before or longer it still called a third "trees" at the middle one of seven of the
+places above, and all of it at the worst.
 
 Every image keeps how much of the site each mask took away, and the interface shows it.
 
@@ -534,7 +575,8 @@ Each scored date is compared with every open event, and that event was, on that 
    `consecutive_confirmations` clear dates in a row. Two different specks of noise do not confirm
    each other, and a cloudy date neither confirms nor breaks the row. Each piece of ground looks
    back for itself, over up to 40 images where clouds were in the way, whatever else goes on at the
-   site. R2 and R6 have their own published rules.
+   site. R2 and R6 have their own rules. In R2 only the ground that is certain is confirmed: a clearing
+   whose first half is certain is a confirmed event, and what was cut last is not yet part of it.
    R9 uses the images from every radar orbit, and there two more things count. Two orbits can pass
    within hours, and then one night of rain is on both images: only images at least three days apart
    confirm each other (`alerting.SAME_WEATHER`). And radar sees a wall from one side and not from the
@@ -914,7 +956,8 @@ from the image or when the data folder cannot be written to.
   Indigo on AWS, which only covers the United States.
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.
-- **R2 was not tried on radar images of real forest clearing.** Its tests are synthetic.
+- **R2 was tried in South America only,** at nine places. In the dry forest it finds little that
+  photographs do not show better.
 - **Looking back with a radar method** still shows radar pictures only. Photographs (§13.3) are
   looked for when there is an event, and looking back opens none.
 - **Sentinel-2 L1C and Sentinel-1 GRD** are not read.

@@ -18,3 +18,10 @@ def spans_event(start: str, end: str, sensor: str | None = None) -> list[dict]:
     s, e = start[:10], end[:10]
     return [ev for ev in events(sensor)
             if s < ev["start"] <= e or s <= ev["end"] < e]
+
+
+def last_change(crossed: list[dict], end: str) -> tuple[str, str]:
+    """The day since which nothing has changed any more, of events that divide a period up to
+    ``end``, and what changed then."""
+    return max((ev["end"] if ev["end"] < end[:10] else ev["start"], ev["title"])
+               for ev in crossed)

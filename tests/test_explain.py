@@ -24,6 +24,10 @@ def test_what_changed_comes_first_and_what_it_rests_on_after_it():
     ({"vh_db": -6.04}, "It looks like open water, or ground that has turned smooth: the radar "
                        "echo (VH) fell by 6.0 dB."),
     ({"vv_db": 0.5}, "The radar echo (VV) rose by 0.5 dB."),
+    ({"vv_forest_db": -2.2, "vh_forest_db": -2.4}, "It looks like felled trees: the radar echo "
+                                                   "fell by 2.2 dB (VV) and 2.4 dB (VH)."),
+    ({"vv_forest_db": -1.3, "vh_forest_db": 0.4}, "The radar echo fell by 1.3 dB (VV) and rose by "
+                                                  "0.4 dB (VH)."),
     ({"backscatter": "decrease"}, "It looks like felled trees: the radar echo fell to what this "
                                   "method expects of disturbed ground."),
     ({"water_extent": "decrease", "fraction": -0.31}, "The water surface is 31% smaller than "

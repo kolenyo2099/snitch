@@ -378,13 +378,36 @@ def test_growth_is_told_once_it_matters(con):
     assert a["new_area_m2"] == 3 * 40 * 100
 
 
+def test_the_first_line_of_an_alert_names_what_the_method_takes_for_proof():
+    def says(proof, streak=1, confidence="confirmed", reasons=("confirmed",)):
+        return alerting.lead(alerting.Sighting("seen", None, streak=streak, reasons=list(reasons),
+                                               confidence=confidence), proof)
+    counting, orbits = alerting.Proof(2), alerting.proof("pwtt_damage",
+                                                         {"consecutive_confirmations": 2})
+    building = alerting.proof("builtup_dual", {"consecutive_confirmations": 3})
+    forest = alerting.proof("radd_probabilistic", {})
+    assert says(counting, 2) == "Seen on 2 clear images in a row, so this change is now confirmed."
+    assert says(orbits, 2) == ("Seen again on images at least 3 days apart, so this change is now "
+                               "confirmed.")
+    assert says(building, 2) == "Radar images show it too, so this change is now confirmed."
+    assert says(building, 3) == "Seen on 3 clear images in a row, so this change is now confirmed."
+    assert says(building, reasons=("opened",)) == ("Radar images show it too, so this change is "
+                                                   "confirmed at once.")
+    assert says(forest) == ("Several images together make it nearly certain that the trees are "
+                            "gone, so this change is now confirmed.")
+    assert says(forest, confidence="provisional", reasons=("opened",)) == (
+        "First sighting. It is confirmed once several images together make it nearly certain that "
+        "the trees are gone.")
+    assert says(alerting.Proof(1), reasons=("opened",)) is None
+
+
 def test_a_large_change_beside_a_small_known_one_does_not_wait(con):
     site = Site(con, needed=2)
     small, large = (np.s_[0:4, 0:4], 5.0), (np.s_[10:40, 0:30], 5.0)
     site.see("2025-01-01", site.scene(small))
     site.see("2025-01-06", site.scene(small))
     assert site.see("2025-01-11", site.scene(small, large)) == [("grew", "provisional")]
-    assert "seen once so far" in alerting.lead(site.last[0], 2)
+    assert "seen once so far" in alerting.lead(site.last[0], alerting.Proof(2))
     assert _told(con, 1, db.now()) == ("opened", True)
     assert site.see("2025-01-16", site.scene(small, large)) == [("confirmed", "confirmed")]
     later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()

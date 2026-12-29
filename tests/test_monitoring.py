@@ -1405,19 +1405,31 @@ def test_an_image_is_only_moved_when_moving_it_helps(site):
     assert "harmonic_residual" in REGISTRY
 
 
-def test_a_cloud_over_a_pixel_does_not_make_a_sequential_method_forget_it(site, monkeypatch):
+def test_a_gap_over_a_pixel_does_not_make_a_sequential_method_forget_it(site, monkeypatch):
     con, _, pipeline = site
     newest = np.full(SHAPE, 0.9, "float32")
     newest[:, :20] = np.nan
     older = np.full(SHAPE, 0.4, "float32")
     older[:10] = np.nan
-    monkeypatch.setattr(pipeline, "_nearby_scores", lambda *a, **k: iter(
-        [("2025-01-06", None, newest), ("2025-01-01", None, older)]))
-    prior = pipeline._prior_probability(con, None, 1, "2025", TRANSFORM, SHAPE, default=0.05)
-    assert prior[20, 30] == pytest.approx(0.9)      # seen last time
-    assert prior[20, 5] == pytest.approx(0.4)       # hidden last time, seen before
-    assert prior[0, 0] == pytest.approx(0.05)       # never seen
-    assert np.isfinite(prior).all()
+    asked = []
+
+    def nearby(*a, **k):
+        for look in (("2025-01-06", None, newest), ("2025-01-01", None, older),
+                     ("2024-12-01", None, np.full(SHAPE, np.nan, "float32"))):
+            asked.append(look[0])
+            yield look
+    monkeypatch.setattr(pipeline, "_nearby_scores", nearby)
+    wanted = np.ones(SHAPE, bool)
+    got = pipeline._so_far(con, None, 1, "2025-01-18", TRANSFORM, wanted)
+    p, days = got["_previous_probability"], got["_previous_days"]
+    assert (p[20, 30], days[20, 30]) == (pytest.approx(0.9), 12)    # seen last time
+    assert (p[20, 5], days[20, 5]) == (pytest.approx(0.4), 17)      # missing then, seen before
+    assert np.isnan(p[0, 0])                                        # never seen
+    # Ground that nobody watches is not a reason to go through years of images.
+    del asked[:]
+    wanted[:10, :20] = False
+    pipeline._so_far(con, None, 1, "2025-01-18", TRANSFORM, wanted)
+    assert asked == ["2025-01-06", "2025-01-01"]
 
 
 def test_ground_that_had_already_changed_is_not_new(site):

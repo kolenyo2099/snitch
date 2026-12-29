@@ -1064,7 +1064,7 @@ def _described(recipe: dict | None) -> dict | None:
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
             "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe),
-            "days_apart": alerting.apart(spec.id).days}
+            "days_apart": alerting.apart(spec.id).days, "proof": spec.proof}
 
 
 @app.get(f"{V1}/detectors")

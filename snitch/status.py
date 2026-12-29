@@ -346,10 +346,13 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
     recipe = RECIPES.get(m["recipe_id"] if m else None) or {}
     det = DETECTORS.get(recipe.get("detector"))
     where = _place(alert)
-    last = con.execute(
-        "SELECT s.state, run.sensed_at, run.uuid FROM sighting s JOIN run ON run.id=s.run_id"
-        f" WHERE s.incident_id=? AND {db.live_run()} ORDER BY run.sensed_at DESC LIMIT 1",
-        (incident["id"],)).fetchone()
+    # Under cloud, or from the other side, an image says nothing about this ground.
+    images = [dict(r) for r in con.execute(
+        "SELECT s.state, run.sensed_at FROM sighting s JOIN run ON run.id=s.run_id"
+        f" WHERE s.incident_id=? AND {db.live_run()} ORDER BY run.sensed_at DESC",
+        (incident["id"],))]
+    blind = next((i for i, r in enumerate(images) if r["state"] != "hidden"), 0)
+    last = images[blind] if images else {"state": "seen", "sensed_at": alert["sensed_at"]}
     a = dict(alert)
     sure = con.execute("SELECT MAX(changed_area_m2) m2 FROM alert WHERE incident_id=? AND"
                        f" confidence='confirmed' AND {db.live_alert()}",
@@ -358,8 +361,7 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
         "id": incident["id"], "state": incident["state"],
         "opened_at": incident["opened_at"], "closed_at": incident["closed_at"],
         "last_seen_at": alerting.last_seen(con, incident["id"]) or alert["sensed_at"],
-        "now": last["state"] if last else "seen",
-        "now_at": last["sensed_at"] if last else alert["sensed_at"],
+        "now": last["state"], "now_at": last["sensed_at"], "blind_since": blind,
         "user_status": incident["user_status"], "user_note": incident["user_note"],
         "decided_at": incident["decided_at"],
         "confidence": "confirmed" if confirmed else "provisional",

@@ -7,7 +7,7 @@ import pytest
 
 from snitch import seasons
 from snitch.detectors import (
-    BuiltupDual, DNBR, MNDWIExtent, RaddProbabilistic, REGISTRY, SeasonalDistance,
+    BuiltupDual, DNBR, MNDWIExtent, REGISTRY, SeasonalDistance,
 )
 from snitch.recipes import REGISTRY as RECIPES
 
@@ -285,43 +285,6 @@ def test_the_shadow_of_an_unseen_cloud_is_not_a_change_but_dark_water_is():
     score = det.score(800, now, base, {}).score
     assert (score[4:18, 4:18] >= 3).mean() < 0.02
     assert (score[24:38, 24:38] >= 3).mean() > 0.95
-
-
-# --- forest, by radar ------------------------------------------------------
-
-def _radar_stack(n=16, shape=(42, 42)):
-    return [(float(i), {
-        "VV": RNG.lognormal(np.log(0.10), 0.12, shape).astype("float32"),
-        "VH": RNG.lognormal(np.log(0.025), 0.12, shape).astype("float32"),
-    }) for i in range(n)]
-
-
-def test_radd_probability_finds_backscatter_collapse_only():
-    det = RaddProbabilistic()
-    base = det.fit_baseline(_radar_stack(), {})
-    assert all(s.ndim == 2 for s in base["sigma"].values())
-    target = _radar_stack(1)[0][1]
-    target = {k: v.copy() for k, v in target.items()}
-    for pol in ("VV", "VH"):
-        target[pol][12:30, 12:30] *= 0.15
-    r = det.score(30, target, base, {})
-    assert np.nanmedian(r.score[14:28, 14:28]) > 0.95
-    outside = np.concatenate([r.score[:8].ravel(), r.score[34:].ravel()])
-    assert np.nanpercentile(outside, 95) < 0.75
-
-
-def test_radd_accumulates_the_previous_probability_as_bayesian_prior():
-    det = RaddProbabilistic()
-    base = det.fit_baseline(_radar_stack(), {})
-    target = _radar_stack(1)[0][1]
-    for pol in ("VV", "VH"):
-        target[pol][12:30, 12:30] *= 0.55
-    first = det.score(30, target, base, {})
-    second = det.score(36, target, base, {"_previous_probability": first.score})
-    a = np.nanmedian(first.score[14:28, 14:28])
-    b = np.nanmedian(second.score[14:28, 14:28])
-    assert b > a
-    assert second.aux["previous_probability_used"] is True
 
 
 def test_every_recipe_resolves_to_a_compatible_detector():

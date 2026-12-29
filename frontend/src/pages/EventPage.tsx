@@ -8,8 +8,8 @@ import {
   Back, CopyButton, ErrorBox, Facts, Fold, Icon, Loading, Notice, Segmented, Spinner, Switch,
 } from "../components/ui";
 import {
-  ago, area, capital, CHANNEL, coordinates, dates, day, percent, score, SEVERITY, story, tight,
-  workedOut,
+  ago, area, capital, CHANNEL, coordinates, dates, day, percent, plural, score, SEVERITY, story,
+  tight, workedOut,
 } from "../format";
 import { useAction, useApi, useRemembered, useTitle, Waiting } from "../hooks";
 import { SiteMap } from "../map";
@@ -243,7 +243,7 @@ function Where({ a, e }: { a: AlertDetail; e: Event }) {
 
 const LATEST: Record<Now, string> = {
   seen: "The change is there", faint: "The change is fading",
-  hidden: "This ground could not be seen", gone: "The change is not visible",
+  hidden: "This ground was not in view", gone: "The change is not visible",
 };
 
 function Numbers({ e }: { e: Event }) {
@@ -253,7 +253,8 @@ function Numbers({ e }: { e: Event }) {
         ? <>Between <Link to={`/runs/${e.not_yet.run}`}>{day(e.not_yet.t)}</Link>, when a clear image
             did not show it, and {day(e.opened_at)}</>
         : `Before ${day(e.opened_at)}, when it was first seen`],
-      ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}`],
+      ["Latest image", `${day(e.now_at)}: ${LATEST[e.now].toLowerCase()}${e.blind_since
+        ? `. Not in view on ${plural(e.blind_since, "image")} since` : ""}`],
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
         && <span className="dim">{e.largest_confirmed ? `, ${area(e.largest_area_m2)} at its largest`
           : `. One image showed ${area(e.largest_area_m2)}`}</span>}</>],
@@ -265,7 +266,7 @@ function Numbers({ e }: { e: Event }) {
 }
 
 const SAW: Record<Now, string> = {
-  seen: "Change visible", faint: "Fading", hidden: "Ground hidden", gone: "Not visible",
+  seen: "Change visible", faint: "Fading", hidden: "Ground not in view", gone: "Not visible",
 };
 
 function told(messages: Message[]): string | null {

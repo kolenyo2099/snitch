@@ -1,45 +1,48 @@
 id: forest_disturbance_radar
-version: "1.0"
+version: "2.0"
 display_name: "Forest disturbance (radar)"
 plain_question: "Has forest been cut or disturbed, even under cloud?"
 how: >-
-  Forest sends more of a radar beam back than cleared ground does. For every 10 m square it learns
-  both echoes, and works out image after image how likely it is that the trees are gone. It
-  reports the place once that is likely, and confirms it once it is nearly certain.
+  Forest sends more of a radar beam back than cleared ground does. For every 10 m square with trees
+  it learns the usual echo of the 150 m around it. If the echo falls below that, by more than
+  that of the whole forest did that day, it becomes likelier with every image that the trees are
+  gone. The place is reported once that is likely, and confirmed once it is nearly certain, which
+  takes at least two images.
 sensor: S1
 detector: radd_probabilistic
 resolution_m: 10
 bands: [VV, VH]
 indices: []
-mask_chain: [slope]
+mask_chain: [trees, slope]
 min_valid_fraction: 0.70
 baseline:
-  strategy: radar_mixture
+  strategy: radar_mean
   min_years: 1
   min_observations: 12
 defaults:
   threshold: 0.75
-  flag_probability: 0.75
   confirmation_probability: 0.975
-  min_mapping_unit_m2: 1000
-  consecutive_confirmations: 2
+  min_mapping_unit_m2: 5000
   max_slope_deg: 15.0
   exit_ratio: 0.8
+upgrade:
+  - to: "2.0"
+    note: "Held against real clearings, the earlier version reported more than a hundred places a year on 10 km² of forest that still stands. Now what the weather did to the whole forest is taken out first, ground without trees is left out, nothing under half a hectare is reported, and a change is confirmed by how certain it is instead of by counting images."
+    reset: [min_mapping_unit_m2]
 default_provenance:
   threshold: literature
-  flag_probability: literature
   confirmation_probability: literature
-  min_mapping_unit_m2: heuristic
-  consecutive_confirmations: literature
+  min_mapping_unit_m2: statistical
   max_slope_deg: heuristic
   exit_ratio: heuristic
 reference:
   citation: "Reiche, J. et al. (2021). Forest disturbance alerts for the Congo Basin using Sentinel-1. Environmental Research Letters 16, 024005."
   url: "https://doi.org/10.1088/1748-9326/abd0a8"
-  note: "The local detector fits two backscatter components per pixel and median-matches stable forest before scoring."
+  note: "Comparing each pixel with its own past, adding up probabilities by Bayes' rule and the limits of 0.75 and 0.975 are from the paper. The mean over 150 m, the median of the forest as the weather, and how much one image counts and for how long are Snitch's own, chosen on clearings of known date."
 limitations:
-  - "It was made for tropical rainforest. Elsewhere its limits have not been checked."
-  - "The edges of a clearing show first. Trunks left lying still look like forest to radar, so the middle can follow later."
-  - "It says that forest is gone, not whether people, a storm or a river did it."
+  - "It was held against 553 clearings in the Brazilian Amazon. Of those over 10 hectares it reported 89 in 100 on the first image after the trees went, of those from 2 to 10 hectares 58, and of smaller ones 37. A quarter of the medium and four in ten of the small ones it never reported."
+  - "On 10 km² of forest that still stands it reports about three places a year for nothing. Confirmed ones are hardly ever among them."
+  - "In the dry forest of Bolivia it found two of four large clearings at once, and almost none of the small ones. Watch such a forest with photographs as well."
+  - "Grass, trunks and young trees bring the echo back after two to four months. That an event has ended does not mean that the forest is back."
+  - "Plantations count as forest, and their harvest as its loss. Whether people, a storm or a river did it, radar cannot tell."
   - "Steep slopes are left out, because radar distorts them."
-  - "It sees the site every six to twelve days, because only images taken from the same angle can be compared."

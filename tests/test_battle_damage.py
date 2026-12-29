@@ -1083,7 +1083,7 @@ def test_a_war_cannot_begin_next_week(client, day, wrong):
     assert not wrong or "already come" in r.json()["detail"]
 
 
-# --- the map of built-up ground ----------------------------------------------
+# --- the map of built-up ground, and of trees --------------------------------
 
 @pytest.mark.parametrize("lon, lat, name", [
     (34.45, 31.5, "36R"), (-122.72, 38.47, "10S"), (37.5, 47.1, "37T"), (10.75, 59.91, "32V"),
@@ -1102,10 +1102,12 @@ def test_the_map_of_built_up_ground(image_server, monkeypatch):
     crs, shape = "EPSG:32636", (40, 60)
     at = Affine(10, 0, 637000, 0, -10, 3486000)
     land = np.zeros((300, 300), "uint8")
-    land[:, :100], land[:, 100:130] = 7, 5          # built up, then fields, then no data
+    land[:, :100], land[:, 100:130] = 7, 2          # built up, then a wood, then no data
     image_server.files["/36R_2021.tif"] = tif(land, crs, at * Affine.translation(-80, -50))
     built, year = landcover.built_up(crs, at, shape, 2021)
     assert year == 2021 and built[:, :20].all() and not built[:, 20:].any()
+    trees, year = landcover.trees(crs, at, shape, 2021)
+    assert year == 2021 and trees[:, 20:50].all() and trees.sum() == 30 * 40
     built, year = landcover.built_up(crs, at, shape, 2023)
     assert year == 2021 and built.sum() == 800, "the latest there is"
 

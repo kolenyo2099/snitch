@@ -174,6 +174,16 @@ _INDEX_LABEL = {"ndvi": "NDVI", "nbr": "NBR", "ndbi": "NDBI", "mndwi": "MNDWI",
                 "brightness": "visible brightness"}
 
 
+def _by(echoes: dict[str, float]) -> str:
+    """How the echo changed in each polarisation: "fell by 2.2 dB (VV) and 2.4 dB (VH)"."""
+    out, last = [], None
+    for band, v in echoes.items():
+        verb = "fell" if v < 0 else "rose"
+        out.append(f"{'' if verb == last else f'{verb} by '}{abs(v):.1f} dB ({band})")
+        last = verb
+    return " and ".join(out)
+
+
 def _direction(direction: dict) -> str:
     """What it looks like, and the numbers that say so. Detectors report different kinds of
     thing here (an index difference, decibels, a named trend), and each needs its own words; a
@@ -199,11 +209,14 @@ def _direction(direction: dict) -> str:
     town = {k[:2].upper(): direction[k] for k in ("vv_town_db", "vh_town_db")
             if isinstance(direction.get(k), (int, float))}
     if town:
-        parts.append("The radar echo " + " and ".join(
-            f"{'fell' if v < 0 else 'rose'} by {abs(v):.1f} dB ({band})"
-            for band, v in town.items()) + ". Destruction can do either: rubble throws more "
-            "of the beam back, missing walls throw back less.")
-    if direction.get("backscatter") == "decrease":
+        parts.append(f"The radar echo {_by(town)}. Destruction can do either: rubble throws more "
+                     "of the beam back, missing walls throw back less.")
+    forest = {k[:2].upper(): direction[k] for k in ("vv_forest_db", "vh_forest_db")
+              if isinstance(direction.get(k), (int, float))}
+    if forest:
+        parts.append(reads(f"the radar echo {_by(forest)}",
+                           "felled trees" if sum(forest.values()) <= -2 else None))
+    elif direction.get("backscatter") == "decrease":        # on results of the first version
         parts.append(reads("the radar echo fell to what this method expects of disturbed "
                            "ground", "felled trees"))
     water = {"increase": "larger than", "decrease": "smaller than"}.get(

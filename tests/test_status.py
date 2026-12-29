@@ -277,6 +277,72 @@ def test_images_from_several_orbits_have_to_lie_apart(client, records, confidenc
     assert apart.pop("battle_damage_radar") == 3 and set(apart.values()) == {0}
 
 
+CLEARED = "everal images together make it nearly certain that the trees are gone."
+
+
+@pytest.mark.parametrize("recipe, detector, seen, confirmed, said", [
+    ("construction_optical", "builtup_dual", 1, False,
+     "It takes 3 clear images in a row to confirm it, unless radar images show it too."),
+    ("construction_optical", "builtup_dual", 1, True, "Radar images show it too."),
+    ("construction_optical", "builtup_dual", 3, True, "Enough clear images in a row show it."),
+    ("vegetation_loss_optical", "harmonic_residual", 4, False,
+     "But not the same ground on 2 clear images in a row. That confirms a change."),
+    ("battle_damage_radar", "pwtt_damage", 4, False,
+     "But not the same ground on 2 images at least 3 days apart. That confirms a change."),
+    ("forest_disturbance_radar", "radd_probabilistic", 1, False,
+     f"It is confirmed once s{CLEARED}"),
+    ("forest_disturbance_radar", "radd_probabilistic", 2, True, f"S{CLEARED}")])
+def test_every_method_says_what_it_takes_for_proof(client, records, recipe, detector, seen,
+                                                   confirmed, said):
+    """The forest method adds up probabilities, and its events said "Enough clear images in a
+    row show it" about the first one. Others had been seen four times, and "It takes 2"."""
+    site = records.site(recipe=recipe)
+    event = records.event(site, "2025-05-01")
+    for i in range(seen):
+        run = records.run(site, f"2025-05-{1 + 5 * i:02d}")
+        records.con.execute("UPDATE run SET detector_id=? WHERE id=?", (detector, run))
+        if i in (0, seen - 1):
+            records.alert(site, f"2025-05-{1 + 5 * i:02d}", event, run, confidence="confirmed" if
+                          confirmed and i == seen - 1 else "provisional")
+        else:
+            records.sighting(event, run, area=10_000)
+    e, = client.get(f"{V1}/events").json()["items"]
+    assert e["certainty"]["text"] == said
+
+
+def test_what_confirmed_a_change_does_not_change_with_every_image(client, records):
+    site = records.site(recipe="construction_optical")
+    event = records.event(site, "2025-05-01")
+    for i in range(5):
+        day = f"2025-05-{1 + 5 * i:02d}"
+        run = records.run(site, day)
+        records.con.execute("UPDATE run SET detector_id='builtup_dual' WHERE id=?", (run,))
+        if i:
+            records.sighting(event, run, area=10_000)
+        else:
+            records.alert(site, day, event, run, confidence="confirmed")
+    e, = client.get(f"{V1}/events").json()["items"]
+    assert e["certainty"]["text"] == "Radar images show it too."
+
+
+def test_an_image_that_cannot_tell_is_not_the_latest_news(client, records):
+    """Half of the radar images are taken from the other side, where a wall hides the ground.
+    The list said "under cloud" about a change that was there two days before."""
+    site = records.site()
+    event = records.event(site, "2025-05-01")
+    records.alert(site, "2025-05-01", event)
+    records.sighting(event, records.run(site, "2025-05-06"), "faint", 5_000)
+    for day in ("2025-05-08", "2025-05-11"):
+        records.sighting(event, records.run(site, day), "hidden")
+
+    def latest():
+        e, = client.get(f"{V1}/events").json()["items"]
+        return e["now"], e["now_at"][:10], e["blind_since"]
+    assert latest() == ("faint", "2025-05-06", 2)
+    records.sighting(event, records.run(site, "2025-05-16"), "gone")
+    assert latest() == ("gone", "2025-05-16", 0)
+
+
 def test_what_one_image_showed_is_not_called_the_largest_a_change_has_been(client, records):
     """Wet snow marks a whole town for a day, on top of the block that is really gone. A flood
     whose size was confirmed before it ran off is another matter."""
@@ -314,7 +380,7 @@ def test_an_event_is_one_entry_however_often_it_was_in_the_news(client, records)
     e, = client.get(f"{V1}/events").json()["items"]
     assert (e["alert"], e["n_alerts"], e["area_m2"]) == (last, 3, 20_000)
     assert e["headline"] == "change has grown to 2.0 hectares"
-    assert (e["last_seen_at"][:10], e["now"]) == ("2025-05-01", "hidden")
+    assert (e["last_seen_at"][:10], e["now"], e["blind_since"]) == ("2025-05-01", "seen", 1)
     assert e["part"] == "south-west" and e["location"]["lat"] == pytest.approx(0.0015, abs=1e-3)
 
 

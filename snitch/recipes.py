@@ -76,12 +76,10 @@ PARAMS: dict[str, Param] = {
     "hand_drainage_area_m2": Param(
         "Smallest stream", "Land that must drain through a point before it counts as a "
         "stream.", unit="m²", least=10_000),
-    "flag_probability": Param(
-        "First sign", "Probability of disturbance at which ground is flagged.", least=0.5,
-        most=0.999),
     "confirmation_probability": Param(
-        "Certainty to confirm", "Probability of disturbance at which it counts as confirmed.",
-        least=0.5, most=0.9999),
+        "Certainty to confirm", "How likely it has to be that the trees are gone before it counts "
+        "as confirmed. One image alone never makes it likelier than 0.84.", least=0.5,
+        most=0.999, everyday=True),
     "war_start": Param(
         "Start of the fighting", "Images from before this date show the undamaged town. After an "
         "earthquake, a fire or an explosion: the day it happened.", "date", everyday=True),

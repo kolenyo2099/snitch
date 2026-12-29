@@ -22,7 +22,7 @@ import numpy as np
 from . import (adapters, alerting, artifacts, baseline as bl, chips, clearsky, config, db,
                explain, fetch, geo, landcover, masks, notify, photographs, pwtt, scheduler,
                seasons, vlm, worker)
-from .constellation import spans_event
+from .constellation import last_change, spans_event
 from .detectors import REGISTRY as DETECTORS
 from .log import log
 from .recipes import REGISTRY as RECIPES
@@ -516,12 +516,13 @@ class Look:
 
 def _load(project, recipe, adapter, scene, bands) -> dict:
     """Bands of one image on this site's grid. Whatever is to be laid over each other has to
-    be read here: a method that averages over its surroundings needs a margin around the
-    site, and an image read without that margin does not fit."""
+    be read here: a method that looks at the surroundings too needs a margin around the site,
+    and an image read without that margin does not fit."""
+    spec = DETECTORS[recipe["detector"]].spec
     return adapters.load_scene(
         adapter, scene, json.loads(project["aoi_geojson"]), list(dict.fromkeys(bands)),
         resolution=recipe.get("resolution_m"), target_crs=project["analysis_crs"],
-        buffer_px=getattr(DETECTORS[recipe["detector"]].spec, "kernel_radius_px", 0))
+        buffer_px=max(spec.kernel_radius_px, spec.surroundings_px))
 
 
 def _read(project, recipe, adapter, scene) -> Look:
@@ -637,11 +638,18 @@ def _report_masks(con, project, recipe, look: Look, learned: dict) -> None:
         else:
             db.resolve(con, pid, "MASK_UNAVAILABLE", key=name)
     key, left = recipe["id"], look.data.get("_scoreable_fraction", 1.0)
-    year = learned.get("map_year")
-    late = year and str(year) >= learned["settings"]["war_start"][:4]
+    year, war = learned.get("map_year"), learned.get("settings", {}).get("war_start")
+    late = year and war and str(year) >= war[:4]
     if left >= 0.5 and not late:
         db.resolve(con, pid, "AREA_EXCLUDED", key=key)
-    elif "built_up" in recipe["mask_chain"]:    # nothing wrong with that, but good to know
+    elif "trees" in recipe["mask_chain"]:       # nothing wrong with that, but good to know
+        db.condition(con, "AREA_EXCLUDED", "info",
+                     f"{recipe['display_name']} is only watched on {explain.percent(left)} of "
+                     f"the site. By the map of land cover of {year} there were no trees on the "
+                     "rest, or it is too steep.", project_id=pid, key=key, detail={
+                         "remedy": "Nothing to do. The page of an image shows which ground "
+                                   f"that is. {_NO_FOREST}"})
+    elif "built_up" in recipe["mask_chain"]:
         db.condition(con, "AREA_EXCLUDED", "warning" if late else "info",
                      f"{recipe['display_name']} is only watched on {explain.percent(left)} of "
                      f"the site. By the map of land cover of {year} the rest was not built up."
@@ -794,7 +802,8 @@ def _nearby_scores(con, det, methodology_id: int, sensed_at: str, transform, sha
 
 
 #: The settings that decide what to report. All others change the scores themselves.
-RULES = ("threshold", "min_mapping_unit_m2", "consecutive_confirmations", "exit_ratio")
+RULES = ("threshold", "min_mapping_unit_m2", "consecutive_confirmations", "exit_ratio",
+         "confirmation_probability")
 #: How many pixels a rehearsal looks at before it leaves the oldest dates out. Somebody is
 #: waiting for it: this takes about ten seconds.
 REHEARSED_PX = 40e6
@@ -836,7 +845,7 @@ def rehearse(con, p, m, *versions: dict) -> dict:
                 threshold = float(aux.get("derived_threshold")
                                   or params.get("threshold", det.spec.default_threshold))
                 yield at, {"power": alerting.strength(score, polarity),
-                           "confirms": _own_rule(det, score, aux, {}),
+                           "confirms": _own_rule(det, score, params, {}),
                            "side": orbit if det.spec.every_orbit else None,
                            **_bars(threshold, params, polarity, geo.pixel_area_m2(grid[1]))}
         found = alerting.rehearse(
@@ -850,18 +859,22 @@ def rehearse(con, p, m, *versions: dict) -> dict:
     return out
 
 
-def _prior_probability(con, det, methodology_id: int, sensed_at: str, transform, shape,
-                       default: float) -> np.ndarray | None:
-    """Where a sequential method had got to at each pixel. Ground hidden on the last date
-    picks up from the date before that; one gap must not blank a pixel for ever."""
-    prior = np.full(shape, np.nan, "float32")
-    found = False
-    for _, _, earlier in _nearby_scores(con, det, methodology_id, sensed_at, transform, shape):
-        found = True
-        prior = np.where(np.isfinite(prior), prior, earlier)
-        if np.isfinite(prior).all():
+def _so_far(con, det, methodology_id: int, sensed_at: str, transform,
+            wanted: np.ndarray) -> dict:
+    """Where a sequential method had got to at each pixel it wants to go on with, and how many
+    days ago. Ground hidden on the last date picks up from the date before that; one gap must
+    not blank a pixel for ever."""
+    probability = np.full(wanted.shape, np.nan, "float32")
+    days, missing = np.zeros(wanted.shape, "float32"), wanted.copy()
+    for at, _, earlier in _nearby_scores(con, det, methodology_id, sensed_at, transform,
+                                         wanted.shape):
+        found = missing & np.isfinite(earlier)
+        probability[found] = earlier[found]
+        days[found] = _days(sensed_at) - _days(at)
+        missing &= ~found
+        if not missing.any():
             break
-    return np.where(np.isfinite(prior), prior, default) if found else None
+    return {"_previous_probability": probability, "_previous_days": days}
 
 
 def _standing(looks, shape, orbits: set | None) -> np.ndarray:
@@ -1024,6 +1037,13 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
     before 2017 is nothing to warn anybody about."""
     if det.spec.id == "pwtt_damage":
         return _learn_undamaged(con, job, p, m, recipe, det, params, live)
+
+    def no(reason: str, learned_from: int = 0, remedy: str | None = None) -> dict:
+        if live:
+            db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"],
+                         key=recipe["id"], detail={"remedy": remedy} if remedy else None)
+        stack.close()
+        return {"fitted": False, "observations": learned_from, "reason": reason}
     spec = recipe.get("baseline", {})
     years, need = spec.get("min_years", 2), spec.get("min_observations", 30)
     fewest = max(seasons.MIN_DATES, det.spec.min_baseline_observations // 4)
@@ -1033,7 +1053,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
     stack = bl.Stack(dict.fromkeys([*det.spec.required_bands, *parts]),
                      packed=recipe["sensor"] == "S2")
     looks_in: list[Look] = []           # what the stack holds, without its arrays
-    last, adapter = None, None
+    last, adapter, trees, mapped = None, None, None, None
     unread, why_unread, found, matched = 0, None, 0, 0
     start = end - timedelta(days=365 * years + 30)
     windows = [(start, end)] + [
@@ -1056,12 +1076,24 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
                 log.warning("baseline scene skipped", extra={"extra": {
                     "scene": s.scene_id, "error": str(error)}})
                 continue
+            if "trees" in recipe["mask_chain"]:
+                if trees is None:
+                    grid = look.data["_crs"], look.data["_transform"], look.data["VV"].shape
+                    try:
+                        trees, mapped = landcover.trees(*grid, end.year - 1)
+                    except LookupError as e:
+                        return no(str(e), remedy=_NO_FOREST)
+                look.data["_trees"] = trees
             recorded = dict(look.data)
             _mask(look, recipe, params, json.loads(p["aoi_geojson"]))
+            if trees is not None and not look.data["_scoreable_fraction"]:
+                return no(f"There is no forest at this site that could be watched. By the "
+                          f"{landcover.SOURCE} there were no trees here in {mapped}, or only on "
+                          "steep ground.", remedy=_NO_FOREST)
             if look.valid_fraction < _floor(recipe):
                 continue
-            stack.add(_days(s.datetime),
-                      _with_clouds(recorded, look) if knows_sky else look.data)
+            stack.add(_days(s.datetime), _with_clouds(recorded, look) if knows_sky else
+                      recorded if det.spec.surroundings_px else look.data)
             if last is None or s.datetime > last.scene.datetime:
                 last = look
             looks_in.append(replace(look, invalid=None, shown={}, data={
@@ -1091,18 +1123,17 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
                   f"Found {len(clear)} {kind} of this site from before {end.date()}; "
                   f"{recipe['display_name']} needs at least {fewest}, and works best with "
                   f"{need}.")
-        if live:
-            db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"],
-                         key=recipe["id"], detail={"remedy": _OTHER_ORBIT}
-                         if recipe["sensor"] == "S1" else None)
-        stack.close()
-        return {"fitted": False, "observations": len(clear), "reason": reason}
+        return no(reason, len(clear), _OTHER_ORBIT if recipe["sensor"] == "S1" else None)
     db.progress(con, job, len(stack), len(stack), "Working out what is normal in each season…")
     crs, transform = last.data["_crs"], last.data["_transform"]
-    whole = {"_levels": det.levels(stack.sample(), params)} if hasattr(det, "levels") else {}
+    tells = det.reference(trees) if trees is not None else None
+    whole = ({"_levels": det.levels(stack.sample(tells), params)} if hasattr(det, "levels")
+             else {})
     fitted = bl.fit(lambda scenes: det.fit_baseline(scenes, {**params, **whole}), stack,
                     reach=det.spec.kernel_radius_px)
     fitted["sky"] = sky
+    if trees is not None:
+        fitted["coef"]["TREES"] = trees[None].astype("float32")
     fitted_on = len(clear)
     clearest = max(range(len(looks_in)), key=lambda i: (
         round(looks_in[i].valid_fraction, 1), looks_in[i].scene.datetime))
@@ -1117,7 +1148,8 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
             _report_radar(con, p, recipe, without)
     artifact_id = bl.save(con, fitted, crs, transform, obs_ids, dates, det.spec.id,
                           det.spec.version, adapter=adapter.name,
-                          settings=_shaping(det, params), learned_from=fitted_on)
+                          settings=_shaping(det, params), learned_from=fitted_on,
+                          map_year=mapped)
     notes = {"_stretch": stretch}
     if live:
         _report_learned(con, p, recipe, fitted_on, need, dates)
@@ -1223,6 +1255,8 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
 
 
 _NOT_BUILT_UP = "“Site activity (radar)” watches ground of every kind."
+_NO_FOREST = ("“Vegetation loss” watches fields and shrubs too, and “Site activity (radar)” any "
+              "ground.")
 _TRACK_ENDS = ("The satellite's track ends inside this site. Draw a smaller one, or split it into "
                "several sites.")
 
@@ -1256,10 +1290,14 @@ def _report_learned(con, project, recipe, n: int, need: int, dates: tuple) -> No
         db.resolve(con, pid, "BASELINE_TOO_SHORT", key=key)
     crossed = spans_event(*dates, recipe["sensor"])
     if crossed:
+        day, title = last_change(crossed, dates[1])
         db.condition(con, "BASELINE_SPANS_CONSTELLATION_EVENT", "warning",
-                     "The images this method learned from were taken before and after a "
-                     f"change to the satellites: {crossed[0]['title']}.",
-                     project_id=pid, detail={"events": crossed}, key=key)
+                     f"The images {recipe['display_name']} learned from were taken before and "
+                     f"after changes to the satellites, the last on {day}: {title}.",
+                     project_id=pid, key=key, detail={
+                         "events": crossed,
+                         "remedy": f"Learn again after {_dt(day) + timedelta(days=366):%Y-%m-%d}, "
+                                   "when a full year of images from the new satellites exists."})
     else:
         db.resolve(con, pid, "BASELINE_SPANS_CONSTELLATION_EVENT", key=key)
 
@@ -1439,7 +1477,6 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     """Align, score, and see what stands above the threshold."""
     scene, data = look.scene, look.data
     transform = data["_transform"]
-    grid = next(v.shape for k, v in data.items() if not k.startswith("_"))
     caveats: list[str] = []
     if base and base["meta"].get("adapter") not in (None, look.adapter):
         caveats.append("PROVENANCE_DISCONTINUITY")
@@ -1461,10 +1498,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     if det.spec.id == "pwtt_damage":
         extra = {"_orbit": scene.relative_orbit, "_recorded": look.shown}
     elif det.spec.id == "radd_probabilistic":
-        prior = _prior_probability(con, det, m["id"], scene.datetime, transform, grid,
-                                   float(params.get("disturbance_prior", 0.05)))
-        if prior is not None:
-            extra = {"_previous_probability": prior}
+        extra = {"_recorded": look.shown, **_so_far(con, det, m["id"], scene.datetime,
+                                                    transform, ~look.invalid)}
     result = det.score(_days(scene.datetime), data, base, {**params, **extra})
     score = np.where(result.valid & ~look.invalid, result.score, np.nan).astype("float32")
 
@@ -1560,12 +1595,12 @@ def _direction(scored: Scored, mask: np.ndarray) -> dict | None:
     return scored.direction
 
 
-def _own_rule(det, score: np.ndarray, aux: dict, layers: dict):
-    """How a method that publishes its own confirmation rule decides, per footprint."""
+def _own_rule(det, score: np.ndarray, params: dict, layers: dict):
+    """How a method that publishes its own confirmation rule decides, per footprint: all of it is
+    certain, or none, or just this ground."""
     if det.spec.id == "radd_probabilistic":
-        certain = float(aux.get("confirmation_probability", 0.975))
-        accumulated = bool(aux.get("previous_probability_used"))
-        return lambda mask: accumulated and float(np.nanmax(score[mask])) >= certain
+        certain = np.nan_to_num(score) >= float(params.get("confirmation_probability", 0.975))
+        return lambda mask: certain
     agreement = layers.get("_cross_stream_agreement")
     if agreement is not None:
         return lambda mask: True if _share_of(agreement, mask) > 0.6 else None
@@ -1652,6 +1687,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
             built = look.data["_built"] = base["coef"]["BUILT"][0] > 0.5
             look.data["_unknown"] = base["coef"].get(
                 f"N@{scene.relative_orbit}", np.zeros((1, *built.shape)))[0] == 0
+        if base and "TREES" in base["coef"]:
+            look.data["_trees"] = base["coef"]["TREES"][0] > 0.5
         recorded = clearsky.planes(look.data)
         _mask(look, recipe, params, aoi, sky=base["sky"] if base else None,
               earlier=lambda: _earlier_looks(con, p, recipe, look))
@@ -1755,7 +1792,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             events, scene.datetime, power=scored.power, **bars, transform=transform,
             needed=needed, watched_m2=aoi_area_m2 * summary["scoreable_fraction"],
             past=past, polarity=polarity,
-            confirms=_own_rule(det, scored.score, scored.aux, scored.layers),
+            confirms=_own_rule(det, scored.score, params, scored.layers),
             before=before, after=neighbours(later=True) if kind == "forward" else (),
             side=scene.relative_orbit if det.spec.every_orbit else None,
             apart=alerting.apart(det.spec.id))
@@ -1792,7 +1829,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             largest_component_m2=max(s.areas), direction=direction or {}, score=s.score,
             history=[h["score"] for h in past], valid_fraction=look.valid_fraction,
             caveats=caveats, polarity=polarity,
-            lead=alerting.lead(s, needed, alerting.apart(det.spec.id)),
+            lead=alerting.lead(s, alerting.proof(det.spec.id, params)),
             notes=scored.layers.get("assumptions"),
             scoreable=summary["scoreable_fraction"])
         chip_ids = _render_chips(con, p, recipe, m["id"], base, look, s.mask, params, recent,

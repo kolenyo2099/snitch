@@ -26,9 +26,15 @@ class DetectorSpec:
     threshold_semantics: str
     reference: dict
     param_schema: dict = field(default_factory=dict)
+    #: How far around each pixel it looks, and how far around the site it has to, to know what
+    #: the weather did.
     kernel_radius_px: int = 0
+    surroundings_px: int = 0
     #: Compares every radar orbit with itself, so the site need not settle for one.
     every_orbit: bool = False
+    #: What makes a change certain for this method, in words that go on from "once". Beside so
+    #: many images in a row, or, for a recipe that does not count images, instead of them.
+    proof: str | None = None
 
 
 @dataclass
@@ -208,22 +214,25 @@ def _shift(now_db: np.ndarray, usual_db: np.ndarray) -> float:
 
 def _average(power: np.ndarray, radius: int) -> np.ndarray:
     """Mean over a disc of so many pixels, leaving gaps out and leaving them gaps."""
-    from scipy.ndimage import convolve1d
     seen = np.isfinite(power)
-    filled = np.where(seen, power, 0.0).astype("float32")
-    r = np.arange(-radius, radius + 1)
-    total, count = np.zeros_like(filled), np.zeros_like(filled)
-    # A disc is a stack of rows, and a row is a running mean.
-    for dy in r:
-        half = int(np.sqrt(radius ** 2 - dy ** 2))
-        line = np.ones(2 * half + 1, "float32")
-        down = np.zeros(2 * radius + 1, "float32")
-        down[radius + dy] = 1.0
-        for field_, into in ((filled, total), (seen.astype("float32"), count)):
-            into += convolve1d(convolve1d(field_, line, axis=1, mode="constant"),
-                               down, axis=0, mode="constant")
     with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(seen, total / count, np.nan).astype("float32")
+        return np.where(seen, _disc_sum(np.where(seen, power, 0.0), radius)
+                        / _disc_sum(seen, radius), np.nan).astype("float32")
+
+
+def _disc_sum(a: np.ndarray, radius: int) -> np.ndarray:
+    """A disc is a stack of rows, and the sum along a row is the difference of two running
+    totals. That takes a fifth of the time of a convolution."""
+    h, w = a.shape
+    run = np.zeros((h + 2 * radius, w + 2 * radius + 1))
+    run[radius:radius + h, radius + 1:radius + 1 + w] = a
+    np.cumsum(run, axis=1, out=run)
+    out = np.zeros((h, w))
+    for down in range(2 * radius + 1):
+        half = int(np.sqrt(radius ** 2 - (down - radius) ** 2))
+        out += run[down:down + h, radius + half + 1:radius + half + 1 + w]
+        out -= run[down:down + h, radius - half:radius - half + w]
+    return out
 
 
 def _otsu(values: np.ndarray, bins: int = 256) -> float | None:
@@ -271,111 +280,106 @@ def _too_short(baseline: dict, spec: DetectorSpec) -> list[str]:
             f"{spec.min_baseline_observations} are recommended."]
 
 
-def _gaussian_pdf(x, mean, sigma):
-    sigma = np.maximum(sigma, 0.15)
-    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
-        return np.exp(-0.5 * ((x - mean) / sigma) ** 2) / sigma
+def _logit(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
 
 
 class RaddProbabilistic:
-    """RADD-style forest disturbance probability from dual-pol radar backscatter."""
+    """How likely it is that the trees are gone, after the RADD alerts for the Congo Basin. Every
+    pixel is compared with its own past, and the odds of "cleared" against "forest" add up from
+    image to image after Bayes.
+
+    The rest is Snitch's own, and was chosen on clearings of known date (BUILD.md §8). A single
+    pixel is mostly speckle, so each stands for the 150 m around it. What moved the echo of the
+    whole forest is weather. One image counts at most a hundred to one, and is never enough
+    to be certain. And what images have shown fades: grass, trunks and rain bring the echo of
+    a clearing back after two to four months, while its trees are as gone as before."""
 
     spec = DetectorSpec(
-        id="radd_probabilistic", version="1.0",
-        display_name="All-weather forest disturbance probability", sensor="S1",
+        id="radd_probabilistic", version="2.0",
+        display_name="Probability that forest is gone (S1)", sensor="S1",
         required_bands=["VV", "VH"], needs_baseline=True,
         min_baseline_observations=12, score_units="probability",
         score_polarity="higher_is_more_change", default_threshold=0.75,
         threshold_semantics=("The probability that the trees are gone, given this image and "
-                             "the ones before it. What shifts the echo of the whole forest, "
-                             "such as a dry spell, is taken out first."),
+                             "the ones before it. What moves the echo of the whole forest, "
+                             "such as rain or a dry spell, is taken out first."),
         reference={"citation": "Reiche et al. (2021), ERL 16, 024005.",
                    "url": "https://doi.org/10.1088/1748-9326/abd0a8"},
-        param_schema={"flag_probability": {"type": "number", "default": 0.75},
-                      "confirmation_probability": {"type": "number", "default": 0.975},
-                      "disturbance_prior": {"type": "number", "default": 0.05},
+        param_schema={"confirmation_probability": {"type": "number", "default": 0.975},
                       "threshold": {"type": "number", "default": 0.75,
-                                    "minimum": 0.5, "maximum": 0.999}},
+                                    "minimum": 0.5, "maximum": 0.95}},
+        kernel_radius_px=7,
+        # Two kilometres. A small site can be cleared as a whole, and often what lies next to
+        # it goes at the same time. That must not pass for weather.
+        surroundings_px=200,
+        proof="several images together make it nearly certain that the trees are gone",
     )
     POLS = ("VV", "VH")
+    #: The probability before any image has said anything. It never falls below that.
+    PRIOR = 0.05
+    #: A clearing sends this many decibels less back, and nothing varies less than that by itself.
+    DROP, LEAST = 2.0, 0.45
+    #: The most that one image counts, and all of them together, as log odds.
+    ONE, ALL = float(np.log(100)), 9.0
+    #: After so many days half of what an image has shown is forgotten.
+    HALF_LIFE = 60.0
+    #: With fewer trees than this in sight (50 ha), other ground helps to tell the weather.
+    ENOUGH = 5000
+
+    def reference(self, trees: np.ndarray, felled: np.ndarray | None = None) -> np.ndarray:
+        """The ground that tells what the weather did. What has been felled does not: once that
+        is half of the forest, every later clearing would pass for normal."""
+        left = np.ones_like(trees) if felled is None else ~felled
+        return trees & left if int((trees & left).sum()) >= self.ENOUGH else left
+
+    def levels(self, sample, params) -> dict:
+        return _shifts(sample, self.POLS)
 
     def fit_baseline(self, stack, params):
+        levels = params.get("_levels") or self.levels(stack, params)
         out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
                "coef": {}, "sigma": {}}
         for pol in self.POLS:
-            Y = np.stack([_db(d[pol]) for _, d in stack])
+            y = np.stack([_db(_average(d[pol], self.spec.kernel_radius_px)) - shift
+                          for (_, d), shift in zip(stack, levels[pol])])
+            few = np.isfinite(y).sum(axis=0) < seasons.MIN_DATES
             with _quiet():
-                q25, q75 = np.nanpercentile(Y, [25, 75], axis=0)
-                spread = np.nanstd(Y, axis=0)
-            low, high = q25, q75
-            s_low = s_high = np.maximum(spread * 0.75, 0.5)
-            for _ in range(20):
-                p0 = _gaussian_pdf(Y, low, s_low)
-                p1 = _gaussian_pdf(Y, high, s_high)
-                den = p0 + p1 + 1e-12
-                r0, r1 = p0 / den, p1 / den
-                w0, w1 = np.nansum(r0, 0), np.nansum(r1, 0)
-                low = np.nansum(r0 * Y, 0) / np.maximum(w0, 1e-6)
-                high = np.nansum(r1 * Y, 0) / np.maximum(w1, 1e-6)
-                s_low = np.sqrt(np.nansum(r0 * (Y - low) ** 2, 0) /
-                                np.maximum(w0, 1e-6))
-                s_high = np.sqrt(np.nansum(r1 * (Y - high) ** 2, 0) /
-                                 np.maximum(w1, 1e-6))
-            swap = low > high
-            lo, hi = np.where(swap, high, low), np.where(swap, low, high)
-            slo = np.where(swap, s_high, s_low)
-            shi = np.where(swap, s_low, s_high)
-            # Component scales travel as coefficient planes because the baseline COG
-            # contract reserves `sigma` for one 2-D plane per variable.
-            out["coef"][pol] = np.stack([lo, hi, slo, shi]).astype("float32")
-            out["sigma"][pol] = np.maximum(spread, 0.15).astype("float32")
+                for part, of in (("coef", np.nanmean), ("sigma", np.nanstd)):
+                    out[part][pol] = np.where(few, np.nan, of(y, axis=0)).astype("float32")
+            out["coef"][pol] = out["coef"][pol][None]
         return out
 
-    def alignment_pair(self, target, baseline):
-        return baseline["coef"]["VH"][1], _db(target["VH"])
-
     def score(self, day, target, baseline, params):
-        # A monitored forest starts with a conservative disturbance prior; both
-        # polarisations then update those odds from the fitted class likelihoods.
-        previous = params.get("_previous_probability")
-        if previous is None:
-            prior = float(params.get("disturbance_prior", 0.05))
-            prior = float(np.clip(prior, 1e-6, 1 - 1e-6))
-            log_odds = np.full_like(target["VH"], np.log(prior / (1 - prior)),
-                                    dtype="float64")
-        else:
-            previous = np.clip(np.asarray(previous, dtype="float64"), 1e-6, 1 - 1e-6)
-            if previous.shape != target["VH"].shape:
-                raise ValueError("previous RADD probability grid does not match target")
-            log_odds = np.log(previous / (1 - previous))
-        offsets = {}
-        valid = np.ones_like(target["VH"], dtype=bool)
+        seen, start = params.get("_recorded", target), _logit(self.PRIOR)
+        trees = baseline["coef"]["TREES"][0] > 0.5
+        odds = np.zeros(trees.shape, "float32")         # how far above the start
+        if params.get("_previous_probability") is not None:
+            faded = 0.5 ** (params["_previous_days"] / self.HALF_LIFE)
+            odds = np.nan_to_num(_logit(params["_previous_probability"]) - start) * faded
+        tells = self.reference(trees, felled=odds + start >= _logit(0.975))
+        evidence, weather, fell = np.zeros(trees.shape, "float32"), {}, {}
         for pol in self.POLS:
-            x = _db(target[pol])
-            forest = baseline["coef"][pol][1]
-            finite = np.isfinite(x) & np.isfinite(forest)
-            offset = float(np.nanmedian(x[finite] - forest[finite])) if finite.any() else 0.0
-            offset = float(np.clip(offset, -1.5, 1.5))
-            x = x - offset
-            low, high, slo, shi = baseline["coef"][pol]
-            # A shared scale keeps the posterior monotonic below the component
-            # midpoint. Separate tiny EM variances can otherwise call an extreme
-            # backscatter collapse "forest" merely because both densities underflow.
-            shared = np.maximum((slo + shi) / 2.0, 0.35)
-            log_low = -0.5 * ((x - low) / shared) ** 2
-            log_high = -0.5 * ((x - high) / shared) ** 2
-            log_odds += log_low - log_high
-            valid &= np.isfinite(x) & np.isfinite(log_odds)
-            offsets[f"{pol.lower()}_normalisation_db"] = offset
-        clipped = np.clip(log_odds, -80, 80)
-        probability = 1.0 / (1.0 + np.exp(-clipped))
-        probability = np.where(valid, probability, np.nan).astype("float32")
-        return DetectorResult(probability, valid, {"backscatter": "decrease"},
-                              {**offsets, "baseline_n_obs": baseline["n_obs"],
-                               "confirmation_probability": float(params.get(
-                                   "confirmation_probability", 0.975)),
-                               "previous_probability_used": previous is not None},
-                              _too_short(baseline, self.spec))
+            usual = baseline["coef"][pol][0]
+            now = _db(_average(seen[pol], self.spec.kernel_radius_px))
+            weather[pol] = _shift(now[tells], usual[tells])
+            fell[pol] = now - weather[pol] - usual
+            spread = np.maximum(baseline["sigma"][pol], self.LEAST)
+            evidence -= self.DROP / spread ** 2 * (fell[pol] + self.DROP / 2)
+        odds = np.clip(odds + np.clip(evidence, -self.ONE, self.ONE), 0, self.ALL - start)
+        valid = np.isfinite(odds)
+        notes, less = _too_short(baseline, self.spec), min(weather.values())
+        if less < -1.5:
+            notes.append(f"The forest as a whole returned {-less:.1f} dB less than usual, which "
+                         "is what drought and frost do. That was taken as weather, so a clearing "
+                         "of most of it at once would not show.")
+        return DetectorResult(
+            np.where(valid, 1 / (1 + np.exp(-(odds + start))), np.nan).astype("float32"), valid,
+            {"backscatter": "decrease"},
+            {"baseline_n_obs": baseline["n_obs"],
+             "scene_shift_db": {pol.lower(): round(v, 2) for pol, v in weather.items()},
+             "_residuals": {f"{pol.lower()}_forest_db": v for pol, v in fell.items()}}, notes)
 
 
 class DNBR:
@@ -526,6 +530,7 @@ class BuiltupDual:
                       "optical_z_threshold": {"type": "number", "default": 3.0},
                       "radar_z_threshold": {"type": "number", "default": 3.0},
                       "enl": {"type": "number", "default": 4.4}},
+        proof="radar images show it too",
     )
     #: The least spread to assume: index points, and reflectance.
     LEAST = {"NDBI": 0.03, "BRIGHTNESS": 0.01}

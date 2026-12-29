@@ -32,6 +32,8 @@ MASK_SOURCES = {
                 "the land cover map of Impact Observatory, Esri and Microsoft (CC BY 4.0).",
     "reference": "Ground that too few images from before the fighting show from the same angle "
                  "is left out.",
+    "trees": "Only ground with trees on it the year before is judged, by the land cover map of "
+             "Impact Observatory, Esri and Microsoft (CC BY 4.0).",
 }
 
 SOURCES = {"calibrated": "chosen by looking at what it would have reported on past images "

@@ -136,7 +136,9 @@ export const moreAlerts = (polarity: Polarity) =>
 export function inWords(recipe: Recipe, values: Values): string {
   const get = (key: string) => Number(values[key] ?? recipe.defaults[key]);
   const n = get("consecutive_confirmations"), m2 = get("min_mapping_unit_m2");
+  const images = recipe.days_apart ? `images at least ${recipe.days_apart} days apart`
+    : "clear images in a row";
   return `Reports patches of ${area(m2)} or more. ${n <= 1 ? "One image is enough to confirm a change."
-    : recipe.days_apart ? `${n} images at least ${recipe.days_apart} days apart confirm a change.`
-    : `${n} clear images in a row confirm a change.`}`;
+    : n > 1 ? `${n} ${images} confirm a change${recipe.proof ? `, or fewer if ${recipe.proof}` : ""}.`
+    : `A change is confirmed once ${recipe.proof}.`}`;
 }

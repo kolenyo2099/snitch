@@ -228,7 +228,9 @@ two more years back. If that is still too few, the site says so and Snitch tries
 
 **Settings.** `threshold`, `min_mapping_unit_m2`, `consecutive_confirmations` and `exit_ratio`
 decide what is reported from the scores; the interface can play other values over the stored
-scores at once. All other settings change the scores, so past images have to be scored again.
+scores at once. All other settings change the scores, so past images have to be scored again. A few
+shape what is learned: until Snitch has learned again with them, new images are still scored with the
+old ones, and each result says which it was.
 
 ---
 
@@ -436,19 +438,26 @@ Each scored date is compared with every open event, and that event was, on that 
    (upside down for probabilities), so that it does not flicker.
 3. **Confirmation.** An event is confirmed when *the same ground* stands on
    `consecutive_confirmations` clear dates in a row. Two different specks of noise do not confirm
-   each other, and a cloudy date neither confirms nor breaks the row. R2 and R6 have their own
-   published rules.
+   each other, and a cloudy date neither confirms nor breaks the row. Each piece of ground looks
+   back for itself, over up to 40 images where clouds were in the way, whatever else goes on at the
+   site. R2 and R6 have their own published rules.
 4. **Places.** A patch belongs to the event it overlaps, or to one less than 250 m away; otherwise
    it opens a new one. More than eight new places on one date are one widespread event. An event
    ends when its ground has looked normal for `alerts.cooldown_days` (45). One that was never
    confirmed ends after as many normal dates as it would have taken to confirm it, two at least.
-5. **News.** An alert is raised when an event opens, is confirmed, grows, or becomes severe.
-   Growth is new ground that has been seen often enough and is at least a tenth of what was known,
-   or new ground seen once that is at least as large as all of it. Everything else is recorded and
-   stays quiet. Whether anybody gets a message is decided in §13.4.
+5. **News.** An alert is raised when an event opens, is confirmed, grows, or rises to high severity
+   or past a bar that somebody has set for messages. Growth is new ground that has been seen often
+   enough and is at least a tenth of what was known, or new ground seen once that is at least as
+   large as all of it. Everything else is recorded and stays quiet. Whether anybody gets a message
+   is decided in §13.4.
 6. **Severity** is how unusual this is *for this site*, by strength or by size: above 90% of the
-   earlier dates is medium, above 99% high. With fewer than ten earlier dates, size alone decides.
-   An event keeps the worst it has been.
+   dates before the event began is medium, above 99% high. With fewer than ten such dates, size
+   alone decides. An event keeps the worst it has been, and one that stays as it is stays as severe
+   as it is. New ground counts for it once it is confirmed.
+
+The newest alert stands for the event, on screen and in messages. Growth that one image showed and
+the next one did not is the exception: a cloud's shadow must not double a clearing for good
+(`alerting.speaks_first`).
 
 A verdict (real change, false alarm, not sure) is about the event and silences it. If the event
 grows, there is new ground to look at, and it comes back for review. "Not sure" also comes back
@@ -457,8 +466,11 @@ when the event is confirmed. Every verdict can be undone.
 A date that raised nothing says why: below the threshold, too small, waiting for confirmation, a
 known event going on, or not visible.
 
-Late images are judged by what was known, and past images can be scored again as a whole: the
-events are then rebuilt, verdicts carry over by place and time, and nobody is told anything twice.
+Late images are judged by what was known, and past images can be scored again as a whole. One pass
+uses one set of settings, those saved when it begins; what is saved while it runs is for the images
+to come, or for the next pass. The events are then rebuilt. Verdicts, notes and what people were told
+carry over by place and time, also a verdict given while the pass runs. Growth that was there when
+somebody gave their verdict does not ask for another one.
 
 ---
 
@@ -568,12 +580,20 @@ and not when the alert was raised:
 
 **An alert is never given up.** A channel that fails is tried again after 1, 5, 30 and 120
 minutes, and from then on every 12 hours. After three failures that is a problem of its own,
-reported through the channels that work. When the channel works again, whatever has been waiting
-goes out at once, as one message per site about how things are now. The event says who was told,
-when, and what is still on its way.
+reported through the channels that work. While no channel is switched on, alerts wait for one. When
+a channel works again, whatever has been waiting goes out at once, as one message per site about how
+things are now. The event says who was told, when, and what is still on its way.
+
+A mail server may take the message and refuse one of its readers. That one gets it again alone, five
+times at most; an address that does not exist is reported at once. What has been reviewed in the
+meantime is not sent.
+
+Scoring past images again tells nobody anything twice, and does not forget what was still to be
+told: the new event takes the place of the old one in the queue.
 
 **About Snitch itself** (`alerts.notify_problems`): a message when a problem that stops the
-watching has lasted an hour, and again after a week.
+watching has lasted an hour, again when it has lasted another week, and at once if it comes back
+after a day without it. What comes and goes is said once a week.
 
 **Sign of life** (`alerts.sign_of_life_days`, 7): that the watch goes on, which sites it leaves out
 and how much waits for review. Snitch cannot report that its own computer is off. A message that
@@ -588,7 +608,8 @@ A webhook receives JSON with `id`, `type`, `title` and `url`, where `type` is on
 | `sign_of_life` | `to_review` and `sites`, each with its `state` |
 | `test` | |
 
-The same `id` means the same message, if it should arrive twice.
+The same `id` means the same news, if it should arrive twice. An email carries it as its
+`Message-ID`.
 
 ---
 

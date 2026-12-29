@@ -271,7 +271,7 @@ def test_a_new_threshold_counts_from_now_on_unless_the_past_is_scored_again(clie
     assert again["threshold"] == 5 and again["params"]["min_mapping_unit_m2"] == 900
 
 
-def test_a_setting_that_shapes_what_is_learned_waits_for_the_learning(client, records):
+def test_a_setting_that_shapes_what_is_learned_means_learning_again(client, records):
     p = make(client)
     m, = p["methods"]
     r = patch(client, p, m, params={"harmonics": 1}).json()
@@ -280,10 +280,20 @@ def test_a_setting_that_shapes_what_is_learned_waits_for_the_learning(client, re
                         " VALUES (1,'x','x','x',1,'x')")
     records.con.execute("UPDATE project_methodology SET baseline_artifact_id=1")
     r = patch(client, p, m, params={"harmonics": 2}).json()
-    assert r["relearning"] and r["params"]["harmonics"] == 1, \
-        "until then, what is on record is what is used"
+    assert r["relearning"] and r["params"]["harmonics"] == 2, "saved is saved"
     (_, payload, _), = jobs("reanalyse")
-    assert payload["params"] == {"harmonics": 2}
+    assert payload["relearn"] and "params" not in payload
+
+
+def test_the_last_thing_saved_counts(client):
+    """Somebody has the past scored again with 5, and changes their mind before the worker
+    gets round to it. It used to put the 5 back."""
+    p = make(client)
+    m, = p["methods"]
+    patch(client, p, m, params={"threshold": 5}, rescore=True)
+    assert patch(client, p, m, params={"threshold": 2.5}).json()["threshold"] == 2.5
+    (_, payload, _), = jobs("reanalyse")
+    assert "params" not in payload, "the pass goes by what is saved when it begins"
 
 
 def test_a_refused_setting_changes_nothing(client):

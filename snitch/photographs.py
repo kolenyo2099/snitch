@@ -42,17 +42,17 @@ def _at(iso: str) -> datetime:
 # --- which events ----------------------------------------------------------
 
 def wanted(con, project_id: int) -> list[int]:
-    """Newest alerts of the site's radar events that somebody still has to judge without a
-    photograph: first those nobody has looked for yet, the latest news first."""
+    """The alerts that stand for the site's radar events which somebody still has to judge
+    without a photograph: first those nobody has looked for yet, the latest news first."""
     methods = [m["id"] for m in con.execute(
         "SELECT id, recipe_id FROM project_methodology WHERE project_id=?", (project_id,))
         if RECIPES.get(m["recipe_id"], {}).get("sensor") == "S1"]
     rows = con.execute(
-        "SELECT * FROM (SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.incident_id ORDER BY"
-        " a.sensed_at DESC, a.id DESC) k FROM alert a JOIN incident i ON i.id=a.incident_id"
-        f" WHERE a.methodology_id IN ({','.join('?' * len(methods))}) AND"
+        "SELECT * FROM (SELECT alert.*, ROW_NUMBER() OVER (PARTITION BY incident_id ORDER BY"
+        f" {alerting.speaks_first()}) k FROM alert JOIN incident i ON i.id=incident_id"
+        f" WHERE alert.methodology_id IN ({','.join('?' * len(methods))}) AND"
         " i.state!='superseded' AND i.user_status IN ('new','unclear')"
-        f" AND {db.live_alert('a')}) WHERE k=1 AND sensed_at>?"
+        f" AND {db.live_alert()}) WHERE k=1 AND sensed_at>?"
         " ORDER BY photographs_json NOT NULL, sensed_at DESC, id DESC",
         (*methods, (datetime.now(timezone.utc) - RECENT).isoformat())).fetchall()
     return [a["id"] for a in rows if _unsettled(con, a)][:EVENTS]

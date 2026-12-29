@@ -139,7 +139,7 @@ def _rollback(con) -> None:
 
 
 def main(poll_seconds: float = 2.0):
-    from . import watchdog
+    from . import notify, watchdog
     _load_handlers()
     con = db.connect()
 
@@ -149,6 +149,7 @@ def main(poll_seconds: float = 2.0):
     signal.signal(signal.SIGINT, _stop)
 
     log.info("worker started", extra={"extra": {"handlers": sorted(HANDLERS)}})
+    notify.hurry(con)                   # whoever corrects a password in a file restarts it
     due = 0.0
     while True:
         try:

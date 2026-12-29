@@ -284,8 +284,7 @@ def _firm() -> str:
     """Condition: worth a person's time now. The same rule decides about messages: a small
     change that a single image showed waits for the next one, and often is gone by then."""
     at_once = [f"'{s}'" for s in alerting.LEVELS if alerting.tell_at_first_sight(s)]
-    return ("(l.confidence='confirmed' OR (i.state='open' AND l.severity IN"
-            f" ({','.join(at_once)})))")
+    return f"(l.confirmed OR (i.state='open' AND l.severity IN ({','.join(at_once)})))"
 
 
 def _pictures(con, before: int | None, after: int | None, outlined: int | None) -> dict:
@@ -320,7 +319,9 @@ def _place(alert) -> tuple | None:
     return _places[alert["uuid"]]
 
 
-def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
+def _event(con, incident, alert, n_alerts: int, confirmed: bool,
+           geometry: bool = False) -> dict:
+    """One change as it stands now. ``alert`` is the one that stands for it."""
     p = con.execute("SELECT uuid, name, aoi_geojson FROM project WHERE id=?",
                     (incident["project_id"],)).fetchone()
     m = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
@@ -341,8 +342,9 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
         "now_at": last["sensed_at"] if last else alert["sensed_at"],
         "user_status": incident["user_status"], "user_note": incident["user_note"],
         "decided_at": incident["decided_at"],
-        "confidence": a["confidence"], "severity": a["severity"],
-        "severity_basis": a["severity_basis"],
+        "confidence": "confirmed" if confirmed else "provisional",
+        "certainty": alerting.certainty(con, a),
+        "severity": a["severity"], "severity_basis": a["severity_basis"],
         "headline": notify.headline(a), "area_m2": a["changed_area_m2"],
         "new_area_m2": a["new_area_m2"], "largest_area_m2": incident["cumulative_area_m2"],
         "alert": a["uuid"], "sensed_at": a["sensed_at"], "reason": a["reason"],
@@ -361,12 +363,14 @@ def _event(con, incident, alert, n_alerts: int, geometry: bool = False) -> dict:
     }
 
 
-#: Newest alert that still counts of every event that still counts.
-_LATEST = (
-    "SELECT * FROM (SELECT a.id alert_id, a.incident_id, a.sensed_at, a.severity,"
-    " a.confidence, a.changed_area_m2, COUNT(*) OVER (PARTITION BY a.incident_id) n,"
-    " ROW_NUMBER() OVER (PARTITION BY a.incident_id ORDER BY a.sensed_at DESC, a.id DESC) k"
-    f" FROM alert a WHERE {db.live_alert('a')}) WHERE k=1")
+#: Of every event that still counts: the alert that stands for it, and whether any of them
+#: was confirmed. One image that shows more of a confirmed change does not make it doubtful.
+_STANDS = (
+    "SELECT * FROM (SELECT alert.id alert_id, incident_id, sensed_at, severity,"
+    " changed_area_m2, COUNT(*) OVER event n, MAX(confidence='confirmed') OVER event"
+    " confirmed, ROW_NUMBER() OVER (PARTITION BY incident_id ORDER BY"
+    f" {alerting.speaks_first()}) k FROM alert WHERE {db.live_alert()}"
+    " WINDOW event AS (PARTITION BY incident_id)) WHERE k=1")
 #: What a list of events can be ordered by, most of it first.
 SORTS = {"newest": ("l.sensed_at", str), "largest": ("l.changed_area_m2", float)}
 
@@ -378,8 +382,8 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
            geometry: bool = False) -> dict:
     """Events, the latest news first. One event is one entry, however many alerts it led
     to. ``review`` is a verdict, "decided" for any of them, "waiting" for what somebody
-    should look at, or "early" for what only one image showed so far."""
-    sql = (f" FROM ({_LATEST}) l JOIN incident i ON i.id=l.incident_id"
+    should look at, or "early" for what is small and not confirmed yet."""
+    sql = (f" FROM ({_STANDS}) l JOIN incident i ON i.id=l.incident_id"
            " JOIN project p ON p.id=i.project_id"
            " LEFT JOIN project_methodology m ON m.id=i.methodology_id"
            " WHERE p.status!='deleted' AND i.state!='superseded'")
@@ -402,7 +406,7 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
         only("i.user_status=?", review)
     only("i.state=?", state)
     only("l.severity=?", severity)
-    only("l.confidence=?", confidence)
+    only("l.confirmed=?", confidence and int(confidence == "confirmed"))
     only("l.sensed_at>=?", since)
     only("l.sensed_at<?", f"{until}T99" if until else None)     # the whole last day
     total = con.execute("SELECT COUNT(*) n" + sql, args).fetchone()["n"]
@@ -411,12 +415,12 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
         last, _, last_id = cursor.rpartition("|")
         sql += f" AND ({by}, i.id)<(?,?)"
         args += [kind(last), int(last_id)]
-    rows = con.execute(f"SELECT i.*, l.alert_id, l.n, {by} position" + sql +
+    rows = con.execute(f"SELECT i.*, l.alert_id, l.n, l.confirmed, {by} position" + sql +
                        f" ORDER BY {by} DESC, i.id DESC LIMIT ?",
                        [*args, limit + 1]).fetchall()
     items = [_event(con, r, con.execute("SELECT * FROM alert WHERE id=?",
-                                        (r["alert_id"],)).fetchone(), r["n"], geometry)
-             for r in rows[:limit]]
+                                        (r["alert_id"],)).fetchone(),
+                    r["n"], r["confirmed"], geometry) for r in rows[:limit]]
     more = 0 < limit < len(rows)
     return {"items": items, "total": total,
             "next_cursor": (f"{rows[limit - 1]['position']}|{rows[limit - 1]['id']}"
@@ -474,12 +478,15 @@ def event(con, incident_id: int) -> dict:
                          [a["id"] for a in alerts]):
         told.setdefault(n["alert_id"], []).append({k: n[k] for k in n.keys()
                                                    if k != "alert_id"})
-    out = _event(con, incident, alerts[-1], len(alerts))
+    # One that has been replaced as a whole is shown as it was in the end.
+    stands = next(iter(alerting.alerts(con, incident_id)), alerts[-1])
+    out = _event(con, incident, stands, len(alerts),
+                 any(a["confidence"] == "confirmed" for a in alerts))
     out["not_yet"] = not_yet(con, incident, alerts[0])
     if out["photographs"]:
         out["photographs"]["looking"] = any(
             db.pending(con, "photographs", incident["project_id"], alert_id=i)
-            for i in (None, alerts[-1]["id"]))
+            for i in (None, stands["id"]))
     out["alerts"] = [{
         "uuid": a["uuid"], "sensed_at": a["sensed_at"], "raised_at": a["raised_at"],
         "headline": notify.headline(dict(a)), "reason": a["reason"],

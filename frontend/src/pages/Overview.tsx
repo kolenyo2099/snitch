@@ -160,8 +160,8 @@ function Sites({ data }: { data: Data }) {
         : <ul className="sites">{sites.map((s) => <SiteRow key={s.uuid} s={s} />)}</ul>}
       {data.early > 0 && (
         <p className="small"><Link to="/events?review=early">{plural(data.early, "small change")}
-          {data.early === 1 ? " was" : " were"} seen on one image only</Link> and will count once
-          a second image confirms {data.early === 1 ? "it" : "them"}.</p>)}
+          {data.early === 1 ? " is" : " are"} not confirmed yet</Link>. Another clear image has to
+          show {data.early === 1 ? "it" : "them"} first.</p>)}
     </section>
   );
 }

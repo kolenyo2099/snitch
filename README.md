@@ -61,7 +61,7 @@ Both have to run. If one of them stops, the other one tells you.
    takes depends on the size of the area; the page shows how far it is. Then it looks at the last
    month, and from there on it checks every night.
 
-You hear about a change when it is confirmed by a second image, or at first sight if it is large
+You hear about a change when further images confirm it, or at first sight if it is large or strong
 for this site. Each one gets one page: before and after, where, since when, and the question whether
 it is real. Your answer silences it, unless it grows. Too many alerts, or too few? In the settings of
 the site you can move the threshold and see at once what it would have reported so far.

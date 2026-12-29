@@ -7,11 +7,11 @@ monitor that has gone blind looks exactly like a quiet site.
 What is worth saying, and to which channel, is decided in ``alerting.worth_telling``. This
 module puts it into words, delivers it, and keeps a record of what happened."""
 from __future__ import annotations
-import json, os, re, shutil, smtplib, ssl, subprocess, sys, time
+import contextlib, hashlib, json, os, re, shutil, smtplib, ssl, subprocess, sys, time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -30,13 +30,20 @@ RETRY_AFTER = (60, 300, 1800, 7200, 43200)
 #: Failures before the problem is put on the dashboard. The first may be a hiccup.
 FAILURES_TO_REPORT = 3
 
-#: Events in one message that come with their pictures.
+#: Events in one message that are written out, and those that come with their pictures. A
+#: message a channel finds too long would never get through.
+MOST_LISTED = 20
 MOST_PICTURED = 4
+
+#: Stands in for the channels while none is switched on.
+NOBODY = "none"
 
 #: A problem that lasts this long is not a hiccup.
 PROBLEM_AFTER = timedelta(hours=1)
-#: The same kind of problem at the same site is not repeated within this time.
+#: How often one that lasts, or that comes and goes, is said again.
 PROBLEM_AGAIN = timedelta(days=7)
+#: Without it for this long, it was over, and the next time is news.
+PROBLEM_OVER = timedelta(days=1)
 
 #: How many messages about Snitch itself have reached nobody, in a row, and when this process
 #: may try the next. Without it a wrong password would be tried every minute, until the mail
@@ -46,7 +53,8 @@ _misses, _not_before = 0, 0.0
 
 @dataclass
 class Message:
-    #: The same for every attempt at the same message, so a retry is not a second post.
+    #: The same for every attempt at the same news, so that who gets it twice can tell, and
+    #: different for any other: Matrix and mail servers drop what they think they know.
     id: str
     title: str
     text: str
@@ -62,6 +70,8 @@ class Message:
 # --- channels --------------------------------------------------------------
 
 def channel(name):
+    """A channel raises what kept a message from getting out. One with several readers
+    returns those who were refused it, and why."""
     def deco(fn):
         CHANNELS[name] = fn
         return fn
@@ -121,25 +131,46 @@ def _email(m: Message, cfg):
     msg["Subject"] = f"[Snitch] {' '.join(m.title.split())}"
     msg["From"], msg["To"] = cfg["from"], ", ".join(cfg["to"])
     msg["Date"] = formatdate()
-    msg["Message-ID"] = make_msgid(domain=cfg["from"].rpartition("@")[2].strip("> ")
-                                   or "snitch.invalid")
+    domain = cfg["from"].rpartition("@")[2].strip("> ") or "snitch.invalid"
+    msg["Message-ID"] = f"<{m.id}@{domain}>"
     msg.set_content(f"{m.text}\n\n{m.url}\n")
     for name, png in m.pictures.items():
         msg.add_attachment(png, maintype="image", subtype="png", filename=f"{name}.png")
     password = os.environ.get("SMTP_PASSWORD")
     port = int(cfg.get("smtp_port") or 587)
-    # Without a timeout a hung SMTP server parks the single worker thread forever —
-    # the one outbound call in the package that smtplib does not bound by default.
     # The certificate is checked: a password is about to be sent.
     tls = ssl.create_default_context()
     server = (smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=30, context=tls)
               if port == 465 else smtplib.SMTP(cfg["smtp_host"], port, timeout=30))
-    with server as s:
+    try:
         if password:
             if port != 465:
-                s.starttls(context=tls)
-            s.login(cfg.get("smtp_user") or cfg["from"], password)
-        s.send_message(msg)
+                server.starttls(context=tls)
+            server.login(cfg.get("smtp_user") or cfg["from"], password)
+        # Many servers look for viruses and spam before they say that they have a message.
+        # It is theirs by then, and whoever does not wait for the answer sends it twice.
+        server.sock.settimeout(MAIL_ACCEPTED_WITHIN)
+        refused = server.send_message(msg)
+        # It is on its way. How they say goodbye does not matter any more.
+        with contextlib.suppress(smtplib.SMTPException, OSError):
+            server.sock.settimeout(10)
+            server.quit()
+    finally:
+        server.close()
+    return {who: _answer(*said) for who, said in (refused or {}).items()}
+
+
+#: Seconds a mail server may take to accept a message.
+MAIL_ACCEPTED_WITHIN = 300
+
+
+def _answer(code: int, text: bytes | str) -> str:
+    text = text.decode(errors="replace") if isinstance(text, bytes) else str(text)
+    return " ".join(f"{code} {text}".split())
+
+
+def _not_to(refused: dict[str, str]) -> str | None:
+    return ", ".join(f"{who} was refused ({why})" for who, why in refused.items()) or None
 
 
 @channel("desktop")
@@ -168,6 +199,12 @@ def _why(e: Exception) -> str:
         return f"{urlsplit(str(r.url)).hostname} answered {r.status_code} {r.reason_phrase}"
     if isinstance(e, httpx.TimeoutException):
         return "no answer within 20 seconds"
+    if isinstance(e, TimeoutError):
+        return "no answer in time"
+    if isinstance(e, smtplib.SMTPRecipientsRefused):
+        return _not_to({who: _answer(*said) for who, said in e.recipients.items()})
+    if isinstance(e, smtplib.SMTPResponseException):
+        return f"the mail server answered {_answer(e.smtp_code, e.smtp_error)}"
     if isinstance(e, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
         return "the address is not a valid URL"
     return re.sub(r"^\[Errno -?\d+\] ", "", str(e)) or type(e).__name__
@@ -203,13 +240,14 @@ def _alert(con, alert_uuid: str) -> dict:
         " WHERE a.uuid=?", (alert_uuid,)).fetchone())
     a["method"] = RECIPES.get(a["recipe_id"], {}).get("display_name", a["recipe_id"])
     a["where"] = geo.landmark(json.loads(a["geometry_geojson"]))
+    a["certainty"] = alerting.certainty(con, a)["label"]
     return a
 
 
 def _standing(a: dict) -> list[str]:
     since = (f", first seen {_day(a['opened_at'])}"
              if a["opened_at"] and a["opened_at"][:10] != a["sensed_at"][:10] else "")
-    lines = [f"{a['severity'].capitalize()} severity, {a['confidence']}. "
+    lines = [f"{a['severity'].capitalize()} severity, {a['certainty']}. "
              f"Image of {_day(a['sensed_at'])}{since}."]
     if a["where"]:
         lines.append(f"Where: {a['where'][1]:.5f}, {a['where'][0]:.5f}")
@@ -260,19 +298,25 @@ def about(con, items: list[tuple[str, str | None]]) -> Message:
                             _in_words(first["explanation_text"]), *where]),
             url=data["alerts"][0]["url"], pictures=_pictures(con, first), data=data)
     text, pictures = [], {}
-    for n, (a, reason) in enumerate(alerts, 1):
+    for n, (a, reason) in enumerate(alerts[:MOST_LISTED], 1):
         news = headline(a, reason)
         text.append("\n".join([f"{n}. {news[0].upper()}{news[1:]} "
                                f"({a['method']})", *_standing(a),
                                f"{_base_url()}/alerts/{a['uuid']}"]))
         if n <= MOST_PICTURED:
             pictures |= _pictures(con, a, f"{n}-")
+    if len(alerts) > MOST_LISTED:
+        text.append(f"And {len(alerts) - MOST_LISTED} more, none of them more severe.")
     return Message(
-        id="-".join([first["uuid"], str(len(alerts)), why or "alert"]),
+        id=_digest(f"{a['uuid']}-{reason}" for a, reason in alerts),
         title=f"{first['project_name']}: {len(alerts)} changes. Largest: "
               + headline(*max(alerts, key=lambda x: x[0]["changed_area_m2"])),
         text="\n\n".join(text), pictures=pictures, data=data,
         url=f"{_base_url()}/projects/{first['project_uuid']}")
+
+
+def _digest(parts) -> str:
+    return hashlib.sha256("\n".join(sorted(parts)).encode()).hexdigest()[:32]
 
 
 def headline(a: dict, told: str | None = None) -> str:
@@ -300,7 +344,7 @@ def queue(con, project_id: int, incident_ids: list[int], attempt: int = 0,
                            " kind='notify' AND project_id=? AND status='queued'",
                            (project_id,)).fetchall():
         waiting = json.loads(job["payload_json"])
-        if waiting.get("attempt", 0) == attempt:
+        if "channel" not in waiting and waiting.get("attempt", 0) == attempt:
             ids = list(dict.fromkeys([*_events(waiting), *incident_ids]))
             con.execute("UPDATE job SET payload_json=?, available_at=? WHERE id=?",
                         (json.dumps({"incident_ids": ids, "attempt": attempt}),
@@ -314,29 +358,48 @@ def _events(payload: dict) -> list[int]:
     return payload.get("incident_ids") or [payload["incident_id"]]
 
 
+def _queued(con, project_id: int) -> dict[int, dict]:
+    """The messages about events of this site that have not gone out yet."""
+    jobs = {j["id"]: json.loads(j["payload_json"]) for j in con.execute(
+        "SELECT id, payload_json FROM job WHERE kind='notify' AND project_id=? AND"
+        " status IN ('queued','leased')", (project_id,))}
+    return {i: payload for i, payload in jobs.items() if "channel" not in payload}
+
+
+def awaited(con, project_id: int) -> set[int]:
+    """The events somebody still has to be told about."""
+    return {i for payload in _queued(con, project_id).values() for i in _events(payload)}
+
+
+def hand_over(con, project_id: int, incident_id: int, instead_of: list[int]) -> None:
+    """An event takes the place of others when past images are scored again. What was still
+    to be told about those is then told about this one."""
+    for job, payload in _queued(con, project_id).items():
+        ids = _events(payload)
+        if set(ids) & set(instead_of) and incident_id not in ids:
+            con.execute("UPDATE job SET payload_json=? WHERE id=?", (json.dumps(
+                {**payload, "incident_ids": [*ids, incident_id]}), job))
+
+
 @handler("notify")
 def deliver(con, job, payload) -> dict:
-    """Bring every channel up to date about these events."""
-    if "message" in payload:
+    """Bring every channel up to date about these events. While there is none, they wait:
+    whoever switches one off because it is broken wants to hear by another."""
+    if "channel" in payload:
         return _once_more(con, payload)
+    if job is not None:
+        payload = _with_what_else_is_due(con, job, payload)
     attempt, latest = payload.get("attempt", 0), {}
     for incident_id in _events(payload):
-        row = con.execute(
-            f"SELECT id FROM alert WHERE incident_id=? AND {db.live_alert()}"
-            " ORDER BY sensed_at DESC, id DESC LIMIT 1", (incident_id,)).fetchone()
-        if row:                         # else replaced by a newer result: nothing to say
-            latest[incident_id] = row["id"]
+        alerts = alerting.alerts(con, incident_id)
+        if alerts:                      # else replaced by a newer result: nothing to say
+            latest[incident_id] = alerts[0]["id"]
     if not latest:
-        return {"sent": []}
-    channels = enabled()
-    if not channels:
-        for alert_id in latest.values():
-            _note(con, alert_id, "none", "skipped", "no notification channel is set up")
         return {"sent": []}
     sent, failed = [], {}
     waits: dict[int, str] = {}
     unsent: set[int] = set()
-    for name, cfg in channels.items():
+    for name, cfg in (enabled() or {NOBODY: {}}).items():
         news = {}
         for incident_id, alert_id in latest.items():
             d = alerting.worth_telling(con, incident_id, name, db.now())
@@ -350,9 +413,15 @@ def deliver(con, job, payload) -> dict:
                   d["reason"])
         if not news:
             continue
+        if name == NOBODY:
+            unsent |= news.keys()
+            for d in news.values():
+                _note(con, d["alert"]["id"], name, "waiting",
+                      "no notification channel is switched on")
+            continue
+        items = [(d["alert"]["uuid"], d["reason"]) for d in news.values()]
         try:
-            CHANNELS[name](about(con, [(d["alert"]["uuid"], d["reason"])
-                                       for d in news.values()]), cfg)
+            refused = CHANNELS[name](about(con, items), cfg) or {}
         except Exception as e:  # noqa: BLE001
             failed[name] = _why(e)
             unsent |= news.keys()
@@ -363,8 +432,8 @@ def deliver(con, job, payload) -> dict:
             continue
         for incident_id, d in news.items():
             alerting.mark_told(con, incident_id, name, db.now())
-            _note(con, d["alert"]["id"], name, "sent", d["reason"])
-        _works(con, name)
+            _note(con, d["alert"]["id"], name, "sent", d["reason"], _not_to(refused))
+        _got_out(con, name, refused, {"items": items})
         sent.append(name)
     if attempt + 1 >= FAILURES_TO_REPORT:
         for name, error in failed.items():
@@ -380,6 +449,23 @@ def deliver(con, job, payload) -> dict:
     return {"sent": sent, "failed": failed}
 
 
+def _with_what_else_is_due(con, job, payload: dict) -> dict:
+    """A site sends one message, also when some of it has waited longer than the rest."""
+    with db.transaction(con):
+        due = {r["id"] for r in con.execute(
+            "SELECT id FROM job WHERE kind='notify' AND project_id=? AND status='queued' AND"
+            " available_at<=? AND id!=?", (job["project_id"], db.now(), job["id"]))}
+        others = {i: p for i, p in _queued(con, job["project_id"]).items() if i in due}
+        if others:
+            ids = [i for p in (payload, *others.values()) for i in _events(p)]
+            payload = {"incident_ids": list(dict.fromkeys(ids)),
+                       "attempt": min(p.get("attempt", 0) for p in (payload, *others.values()))}
+            con.execute("UPDATE job SET payload_json=? WHERE id=?",
+                        (json.dumps(payload), job["id"]))
+            con.executemany("DELETE FROM job WHERE id=?", [(i,) for i in others])
+    return payload
+
+
 def _wait(failures: int) -> int:
     return RETRY_AFTER[min(failures, len(RETRY_AFTER) - 1)]
 
@@ -387,6 +473,19 @@ def _wait(failures: int) -> int:
 def _broken(con, name: str, error: str) -> None:
     db.condition(con, "NOTIFICATION_FAILED", "error",
                  f"Alerts are not getting through by {name}: {error}.", key=name)
+
+
+def _got_out(con, name: str, refused: dict[str, str], what: dict, attempt: int = 0) -> None:
+    """A channel took a message. Readers who were refused it get ``what`` by themselves
+    later, unless the answer was final (one that begins with a 5)."""
+    if not refused:
+        _works(con, name)
+        return
+    again = [who for who, why in refused.items() if not why.startswith("5")]
+    if attempt + 1 >= FAILURES_TO_REPORT or len(again) < len(refused):
+        _broken(con, name, _not_to(refused))
+    if again and attempt < len(RETRY_AFTER):
+        _later(con, name, {**what, "to": again}, attempt + 1)
 
 
 def _works(con, name: str) -> None:
@@ -399,6 +498,7 @@ def hurry(con) -> None:
     twelve hours."""
     global _not_before
     _not_before = 0.0
+    _forget_those_switched_off(con)
     con.execute("UPDATE job SET available_at=? WHERE kind='notify' AND status='queued'"
                 " AND json_extract(payload_json, '$.attempt')>0", (db.now(),))
 
@@ -423,18 +523,18 @@ def _broadcast(con, message: Message) -> list[str]:
     sent, failed = [], {}
     for name, cfg in enabled().items():
         try:
-            CHANNELS[name](message, cfg)
+            refused = CHANNELS[name](message, cfg) or {}
         except Exception as e:  # noqa: BLE001
             failed[name] = _why(e)
             log.warning("message about Snitch failed", extra={"extra": {
                 "channel": name, "error": failed[name]}})
         else:
-            _works(con, name)
+            _got_out(con, name, refused, {"message": asdict(message)})
             sent.append(name)
     if sent:
         _misses = 0
         for name in failed:
-            _later(con, name, asdict(message), 1)
+            _later(con, name, {"message": asdict(message)}, 1)
     elif failed:
         _misses += 1
         _not_before = time.monotonic() + _wait(_misses - 1)
@@ -444,61 +544,117 @@ def _broadcast(con, message: Message) -> list[str]:
     return sent
 
 
-def _later(con, name: str, message: dict, attempt: int) -> None:
+def _later(con, name: str, what: dict, attempt: int) -> None:
     at = datetime.now(timezone.utc) + timedelta(seconds=_wait(attempt - 1))
-    db.enqueue(con, "notify", {"message": message, "channel": name, "attempt": attempt},
+    db.enqueue(con, "notify", {**what, "channel": name, "attempt": attempt},
                available_at=at.isoformat(timespec="seconds"))
 
 
 def _once_more(con, payload) -> dict:
-    """A message about Snitch itself, for the one channel that did not take it. The others
-    have it, so this one is given up when it keeps failing, but not in silence."""
-    name, attempt, cfg = payload["channel"], payload["attempt"], enabled().get(payload["channel"])
-    if cfg is None:
+    """A message others already have, for the one channel that did not take it or for those
+    of its readers who were refused (``to``). So this one is given up when it keeps failing,
+    but not in silence."""
+    name, attempt = payload["channel"], payload["attempt"]
+    cfg = enabled().get(name)
+    what = {k: payload[k] for k in ("message", "items", "to") if k in payload}
+    if "items" in what:
+        what["items"] = [i for i in what["items"] if _still_news(con, i[0])]
+    if cfg is None or not (what.get("items") or "message" in what):
         return {"sent": []}
     try:
-        CHANNELS[name](Message(**payload["message"]), cfg)
+        message = (Message(**what["message"]) if "message" in what
+                   else about(con, what["items"]))
+        refused = CHANNELS[name](message, {**cfg, "to": what["to"]} if "to" in what
+                                 else cfg) or {}
     except Exception as e:  # noqa: BLE001
         if attempt + 1 >= FAILURES_TO_REPORT:
             _broken(con, name, _why(e))
         if attempt < len(RETRY_AFTER):
-            _later(con, name, payload["message"], attempt + 1)
+            _later(con, name, what, attempt + 1)
         return {"sent": [], "failed": {name: _why(e)}}
-    _works(con, name)
+    for uuid, reason in what.get("items", []):
+        _note(con, con.execute("SELECT id FROM alert WHERE uuid=?", (uuid,)).fetchone()["id"],
+              name, "sent", reason, _not_to(refused))
+    _got_out(con, name, refused, what, attempt)
     return {"sent": [name]}
+
+
+def _still_news(con, alert_uuid: str) -> bool:
+    return bool(con.execute(
+        "SELECT 1 FROM alert JOIN incident i ON i.id=alert.incident_id JOIN project p"
+        " ON p.id=alert.project_id WHERE alert.uuid=? AND i.user_status='new'"
+        f" AND p.status!='deleted' AND {db.live_alert()}", (alert_uuid,)).fetchone())
 
 
 def problems(con) -> list[str]:
     """Send one message about everything that has gone wrong and stayed wrong. Called every
-    minute by both processes; a problem is claimed before it is sent, so only one does."""
+    minute by both processes."""
+    _forget_those_switched_off(con)
     if (time.monotonic() < _not_before or not enabled()
-            or not config.get("alerts.notify_problems", True)):
+            or not config.get("alerts.notify_problems", True) or not _untold(con)):
         return []
+    with _my_turn(con) as mine:
+        rows = _untold(con) if mine else []         # the other one may have said it by now
+        if not rows:
+            return []
+        at, sent = db.now(), _broadcast(con, _trouble(con, rows))
+        if sent:
+            con.executemany("UPDATE diagnostic SET notified_at=? WHERE id=?",
+                            [(at, r["id"]) for r in rows])
+        return sent
+
+
+def _untold(con) -> list:
+    """What has lasted long enough to be told. It is told again when it has lasted another
+    week, and at once if it comes back after a day without it. Something that comes and goes
+    is told once a week."""
     now = datetime.now(timezone.utc)
     iso = lambda d: d.isoformat(timespec="seconds")
-    due = ("notified_at IS NULL AND resolved_at IS NULL AND severity='error'"
-           " AND occurred_at<=:before AND COALESCE(last_seen_at, occurred_at)>=:recent"
-           " AND (project_id IS NULL OR project_id IN"
-           "      (SELECT id FROM project WHERE status='active'))")
-    args = {"now": iso(now), "before": iso(now - PROBLEM_AFTER),
-            "recent": iso(now - timedelta(days=2)), "again": iso(now - PROBLEM_AGAIN)}
-    if not con.execute(f"SELECT 1 FROM diagnostic WHERE {due}", args).fetchone():
-        return []
-    claimed = con.execute(
-        f"UPDATE diagnostic SET notified_at=:now WHERE {due} RETURNING *", args).fetchall()
-    mine = {r["id"] for r in claimed}
-    told = {(r["project_id"], r["code"]) for r in con.execute(
-        "SELECT id, project_id, code FROM diagnostic WHERE notified_at>=:again", args)
-        if r["id"] not in mine}
-    fresh = {(r["project_id"], r["code"]): r for r in claimed
-             if (r["project_id"], r["code"]) not in told}
-    if not fresh:
-        return []
-    sent = _broadcast(con, _trouble(con, list(fresh.values())))
-    if not sent:                        # nobody heard; try again later
-        con.executemany("UPDATE diagnostic SET notified_at=NULL WHERE id=?",
-                        [(r["id"],) for r in claimed])
-    return sent
+    same = ("x.code=d.code AND x.project_id IS d.project_id AND json_extract(x.detail_json,"
+            " '$.key') IS json_extract(d.detail_json, '$.key')")
+    return con.execute(
+        "SELECT d.* FROM diagnostic d WHERE d.resolved_at IS NULL AND d.severity='error'"
+        " AND d.occurred_at<=:before AND COALESCE(d.last_seen_at, d.occurred_at)>=:recent"
+        " AND (d.project_id IS NULL OR d.project_id IN"
+        "      (SELECT id FROM project WHERE status='active'))"
+        f" AND (NOT EXISTS (SELECT 1 FROM diagnostic x WHERE {same} AND"
+        "                   x.notified_at>:again)"
+        f"      OR d.notified_at IS NULL AND NOT EXISTS (SELECT 1 FROM diagnostic x WHERE"
+        f"         {same} AND x.id!=d.id AND"
+        "          julianday(x.resolved_at)>julianday(d.occurred_at)-:over)) ORDER BY d.id",
+        {"before": iso(now - PROBLEM_AFTER), "recent": iso(now - timedelta(days=2)),
+         "again": iso(now - PROBLEM_AGAIN), "over": PROBLEM_OVER / timedelta(days=1)}
+    ).fetchall()
+
+
+@contextlib.contextmanager
+def _my_turn(con):
+    """Both processes want to speak about Snitch, and one message is enough. Whoever has the
+    turn keeps it until what was said is on record. If it dies before that, the other has
+    the turn after half an hour, and says it."""
+    now = datetime.now(timezone.utc)
+    con.execute("INSERT OR IGNORE INTO heartbeat(name, at) VALUES (?, '')", (_TURN,))
+    mine = con.execute("UPDATE heartbeat SET at=? WHERE name=? AND at<?", (
+        now.isoformat(timespec="seconds"), _TURN,
+        (now - timedelta(minutes=30)).isoformat(timespec="seconds"))).rowcount
+    try:
+        yield bool(mine)
+    finally:
+        if mine:
+            con.execute("UPDATE heartbeat SET at='' WHERE name=?", (_TURN,))
+
+
+_TURN = "speaking"
+
+
+def _forget_those_switched_off(con) -> None:
+    """A channel nobody uses any more is no problem."""
+    on = enabled()
+    for r in con.execute("SELECT DISTINCT json_extract(detail_json, '$.key') key FROM"
+                         " diagnostic WHERE code='NOTIFICATION_FAILED' AND"
+                         " resolved_at IS NULL").fetchall():
+        if r["key"] not in on:
+            db.resolve(con, None, "NOTIFICATION_FAILED", key=r["key"])
 
 
 def _trouble(con, rows) -> Message:
@@ -507,15 +663,17 @@ def _trouble(con, rows) -> Message:
     for r in rows:
         site = names.get(r["project_id"])
         remedy = json.loads(r["detail_json"] or "{}").get("remedy", "")
+        still = f"This has been so since {r['occurred_at'][:10]}." if r["notified_at"] else ""
         items.append(f"{site['name']}: " if site else "")
-        items[-1] += _in_words(f"{r['message']} {remedy}".strip())
+        items[-1] += _in_words(" ".join(x for x in (r["message"], still, remedy) if x))
     sites = {r["project_id"] for r in rows}
     only = names.get(next(iter(sites))) if len(sites) == 1 else None
     title = (f"{only['name']} is not being watched properly" if only else
              "Snitch needs attention")
     text = items[0] if len(items) == 1 else "\n".join(f"• {i}" for i in items)
     return Message(
-        id=f"problem-{rows[0]['id']}", title=title, text=text,
+        id="problem-" + _digest(f"{r['id']} {r['notified_at']}" for r in rows),
+        title=title, text=text,
         url=_base_url() + (f"/projects/{only['uuid']}" if only else "/"),
         data={"type": "problem", "problems": [
             {"code": r["code"], "message": r["message"], "since": r["occurred_at"],
@@ -529,23 +687,22 @@ def sign_of_life(con) -> list[str]:
     every = float(config.get("alerts.sign_of_life_days", 7))
     if not every or time.monotonic() < _not_before or not enabled():
         return []
-    now = datetime.now(timezone.utc)
-    con.execute("INSERT OR IGNORE INTO heartbeat(name, at) VALUES (?,?)",
-                (_LIFE, now.isoformat(timespec="seconds")))
-    last = con.execute("SELECT at FROM heartbeat WHERE name=?", (_LIFE,)).fetchone()["at"]
-    if now - datetime.fromisoformat(last) < timedelta(days=every):
+    con.execute("INSERT OR IGNORE INTO heartbeat(name, at) VALUES (?,?)", (_LIFE, db.now()))
+
+    def due() -> bool:
+        last = con.execute("SELECT at FROM heartbeat WHERE name=?", (_LIFE,)).fetchone()["at"]
+        return datetime.now(timezone.utc) - datetime.fromisoformat(last) >= \
+            timedelta(days=every)
+    if not due():
         return []
-    # Both processes get here. The one that moves the date on sends the message.
-    if not con.execute("UPDATE heartbeat SET at=? WHERE name=? AND at=?",
-                       (now.isoformat(timespec="seconds"), _LIFE, last)).rowcount:
-        return []
-    message = _still_watching(con, every)
-    if message is None:
-        return []
-    sent = _broadcast(con, message)
-    if not sent:
-        con.execute("UPDATE heartbeat SET at=? WHERE name=?", (last, _LIFE))
-    return sent
+    with _my_turn(con) as mine:
+        if not mine or not due():
+            return []
+        at, message = db.now(), _still_watching(con, every)
+        sent = _broadcast(con, message) if message else []
+        if sent or message is None:
+            con.execute("UPDATE heartbeat SET at=? WHERE name=?", (at, _LIFE))
+        return sent
 
 
 _LIFE = "sign of life"
@@ -584,9 +741,11 @@ def test(con, name: str) -> str | None:
                            "has changed at any of your sites.",
                       url=_base_url(), data={"type": "test"})
     try:
-        CHANNELS[name](message, cfg)
+        refused = CHANNELS[name](message, cfg)
     except Exception as e:  # noqa: BLE001
         return _why(e)
+    if refused:
+        return _not_to(refused)
     db.resolve(con, None, "NOTIFICATION_FAILED", key=name)
     hurry(con)
     return None

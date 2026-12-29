@@ -49,7 +49,7 @@ function SiteEvents({ uuid }: { uuid: string }) {
           <select value={review} onChange={(e) => setReview(e.target.value)}>
             <option value="">All events</option>
             <option value="waiting">To review</option>
-            <option value="early">Seen once</option>
+            <option value="early">Not confirmed yet</option>
             <option value="decided">Reviewed</option>
             <option value="true">Real changes</option>
             <option value="false">False alarms</option>

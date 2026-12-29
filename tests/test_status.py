@@ -206,6 +206,41 @@ def test_a_small_change_seen_once_is_counted_apart(client, records, monkeypatch)
     assert (listed("waiting"), sorted(listed("early"))) == ([], sorted([small, large]))
 
 
+def test_one_image_that_shows_more_does_not_make_a_confirmed_change_doubtful(client, records):
+    """The newest alert used to speak for the whole event, so growth that one image showed
+    took a confirmed change off the list of what somebody should look at."""
+    site = records.site()
+    event = records.event(site, "2025-05-01")
+    records.alert(site, "2025-05-01", event, area=5_000, confidence="provisional")
+    sure = records.alert(site, "2025-05-06", event, area=5_000, reason="confirmed",
+                         severity="low")
+    more = records.alert(site, "2025-05-11", event, area=20_000, confidence="provisional",
+                         reason="grew", severity="low")
+
+    def listed(**query):
+        return [(e["alert"], e["certainty"]["label"]) for e in client.get(
+            f"{V1}/events", params=query).json()["items"]]
+    assert listed(review="waiting") == [(more, "growth not confirmed yet")]
+    assert listed(review="early") == [] == listed(confidence="provisional")
+    # The next image shows what was there before, and years later nothing has changed that.
+    records.sighting(event, records.run(site, "2025-05-16"), area=5_000)
+    assert listed(review="waiting") == listed(confidence="confirmed") == [(sure, "confirmed")]
+    records.con.execute("UPDATE incident SET state='closed'")
+    assert listed(review="waiting") == [(sure, "confirmed")]
+    assert look(client)["to_review"] == 1
+    assert client.get(f"{V1}/alerts/{more}").json()["event"]["alert"] == sure
+
+
+def test_it_is_said_what_a_change_still_needs_to_be_confirmed(client, records):
+    site = records.site(recipe="construction_optical")
+    event = records.event(site, "2025-05-01")
+    records.alert(site, "2025-05-01", event, confidence="provisional")
+    records.sighting(event, records.run(site, "2025-05-06"), area=10_000)
+    e, = client.get(f"{V1}/events").json()["items"]
+    assert e["certainty"] == {"label": "seen twice", "text":
+                              "It takes 3 clear images in a row to confirm it."}
+
+
 def test_a_speck_that_came_and_went_asks_nobody_for_a_decision(client, records):
     site = records.site()
     speck = records.alert(site, "2025-05-01", records.event(site, "2025-05-01", "closed"),

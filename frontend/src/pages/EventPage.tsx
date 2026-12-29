@@ -235,8 +235,7 @@ function Numbers({ e }: { e: Event }) {
       ["Size", <>{area(e.area_m2)}{(e.largest_area_m2 ?? 0) > e.area_m2 * 1.05
         && <span className="dim">, {area(e.largest_area_m2)} at its largest</span>}</>],
       [SEVERITY[e.severity], e.severity_basis],
-      ["Certainty", e.confidence === "confirmed" ? "Confirmed: enough images in a row show it"
-        : "Seen once. A second image has to confirm it"],
+      ["Certainty", `${capital(e.certainty.label)}. ${e.certainty.text}`],
       ["State", e.state === "closed" ? `Ended on ${day(e.closed_at)}` : "Going on"],
     ]} />
   );
@@ -250,13 +249,16 @@ function told(messages: Message[]): string | null {
   if (!messages.length) return null;
   // How each channel stands now. Attempts that failed before it got through are history.
   const now = new Map<string, Message>();
-  for (const m of messages) if (now.get(m.channel)?.status !== "sent") now.set(m.channel, m);
+  for (const m of messages)
+    if (m.status === "sent" || now.get(m.channel)?.status !== "sent") now.set(m.channel, m);
   const all = [...now.values()], name = (m: Message) => CHANNEL[m.channel] ?? m.channel;
   const sent = all.filter((m) => m.status === "sent"), failed = all.filter((m) => m.status === "failed");
-  const skipped = all.find((m) => m.status === "skipped" && m.reason);
-  return [sent.length && `Sent by ${sent.map(name).join(", ")}`,
+  const quiet = all.find((m) => (m.status === "skipped" || m.status === "waiting") && m.reason);
+  const but = sent.filter((m) => m.error).map((m) => m.error).join(", ");
+  return [sent.length && `Sent by ${sent.map(name).join(", ")}${but && `, but ${but}`}`,
           ...failed.map((m) => `${name(m)} has not got through yet (${m.error}), Snitch keeps trying`),
-          !sent.length && !failed.length && skipped && `Not sent: ${skipped.reason}`,
+          !sent.length && !failed.length && quiet
+            && `Not sent${quiet.status === "waiting" ? " yet" : ""}: ${quiet.reason}`,
   ].filter(Boolean).join(". ");
 }
 

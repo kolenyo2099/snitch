@@ -114,13 +114,16 @@ export interface SiteEvent {
   user_note: string | null;
   decided_at: string | null;
   confidence: "confirmed" | "provisional";
+  /** The same in words, and what it rests on. A confirmed change can have grown in a way that
+   *  is not confirmed yet. */
+  certainty: { label: string; text: string };
   severity: Severity;
   severity_basis: string | null;
   headline: string;
   area_m2: number;
   new_area_m2: number | null;
   largest_area_m2: number | null;
-  /** The newest alert, which is also the address of the event. */
+  /** The alert that stands for it as it is now, which is also the address of the event. */
   alert: string;
   sensed_at: string;
   reason: string;
@@ -143,7 +146,7 @@ export interface SiteEvent {
 }
 
 export interface Message {
-  channel: string; status: "sent" | "failed" | "skipped"; reason: string | null;
+  channel: string; status: "sent" | "failed" | "waiting" | "skipped"; reason: string | null;
   error: string | null; at: string;
 }
 export interface EventAlert {

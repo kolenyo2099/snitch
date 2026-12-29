@@ -22,7 +22,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
-from typing import Callable, Iterable
+from typing import Callable, Collection, Iterable
 
 import numpy as np
 
@@ -45,6 +45,9 @@ MAX_PLACES = 8
 GROWTH = 0.10
 #: Below this share of visible ground, an event that was not seen was not looked at.
 MIN_VISIBLE = 0.5
+#: On how many other images the ground of a change is looked for at most. The search ends
+#: with the first that shows it, so this only counts where clouds hide it for months.
+MAX_LOOKS = 40
 #: Fewer earlier dates than this say nothing about what is unusual.
 MIN_HISTORY = 10
 
@@ -161,25 +164,28 @@ def history(con, methodology_id: int, before: str) -> list[dict]:
 def severity(score: float, area_m2: float, aoi_area_m2: float, past: list[dict],
              polarity: str) -> tuple[str, str]:
     """Rule 6. How unusual this is *for this site*, by strength or by size, whichever is
-    more unusual, and a sentence saying what it was compared with."""
+    more unusual, and a sentence saying what it was compared with. ``past`` are the dates
+    before the change began: compared with its own later dates, one that stays as it is
+    would become more or less unusual all the time."""
     n = len(past)
     if n < MIN_HISTORY:
         share = area_m2 / aoi_area_m2 if aoi_area_m2 else 0.0
         level = "high" if share >= 0.10 else "medium" if share >= 0.02 else "low"
-        dates = "no earlier dates" if not n else f"only {n} earlier date{'s' * (n > 1)}"
-        return level, (f"With {dates} to compare with, this is judged by size alone: "
-                       f"{share_of(area_m2, aoi_area_m2)} of the site.")
+        images = f"only {n} image{'s' * (n > 1)}" if n else "no image"
+        return level, (f"With {images} from before this change to compare with, size alone "
+                       f"decides: {share_of(area_m2, aoi_area_m2)} of the site.")
     weaker = sum(1 for h in past
                  if (h["score"] > score if polarity == LOWER else h["score"] < score))
     smaller = sum(1 for h in past if h["area_m2"] < area_m2)
     rank = max(weaker, smaller) / n
     level = "high" if rank >= 0.99 else "medium" if rank >= 0.90 else "low"
     word = "Stronger" if weaker >= smaller else "Larger"
+    before = f"the {n} images from before this change"
     if rank == 0:
-        return level, f"Neither stronger nor larger than on any of the {n} earlier dates here."
+        return level, f"Neither stronger nor larger than what was new on any of {before}."
     if rank == 1:
-        return level, f"{word} than anything on the {n} earlier dates at this site."
-    return level, f"{word} than {int(rank * 100)}% of the {n} earlier dates at this site."
+        return level, f"{word} than anything new on {before}."
+    return level, f"{word} than what was new on {int(rank * 100)}% of {before}."
 
 
 # --- events ----------------------------------------------------------------
@@ -199,6 +205,10 @@ class Event:
     def near(self) -> np.ndarray:
         """Its ground, and the edge around it that flickers from date to date."""
         return widen(self.ground)
+
+    @cached_property
+    def near_settled(self) -> np.ndarray:
+        return widen(self.settled)
 
 
 @dataclass
@@ -252,13 +262,14 @@ def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
                 settled |= shown
         if not ground.any():
             continue
-        # The latest of the worst: its explanation speaks of the change as it is now.
-        worst = max(reversed(rows), key=lambda a: LEVELS.get(a["severity"], 0))
+        # The latest of the worst: its explanation speaks of the change as it is now. What
+        # one image claimed about a change that others confirmed does not stick to it.
+        sure = [a for a in rows if a["confidence"] == "confirmed"]
+        worst = max(reversed(sure or rows), key=lambda a: LEVELS.get(a["severity"], 0))
         out.append(Event(
             id=incident_id, ground=ground, settled=settled,
             opened_at=rows[0]["opened_at"],
-            confidence=("confirmed" if any(a["confidence"] == "confirmed" for a in rows)
-                        else "provisional"),
+            confidence="confirmed" if sure else "provisional",
             severity=worst["severity"], severity_basis=worst["severity_basis"] or ""))
     return out
 
@@ -272,13 +283,16 @@ def stood(today: np.ndarray, level: float, exit_at: float, smallest: int,
     It is the ground that has to be seen again. Two different patches of noise in the same
     corner of a site do not confirm each other. Only a date that looked at the ground and
     found it normal breaks the row; a cloudy date, or one where the change was still
-    faintly there, says nothing either way."""
+    faintly there, says nothing either way. Each piece of ground looks back for itself: an
+    old clearing that every date shows must not cut the search short for a new one that was
+    under a cloud last time."""
     count = np.zeros(today.shape, "int16")
-    unbroken = today.copy()
+    open_question = today.copy()
     for power in looks:
-        count[unbroken & widen(patches(power >= level, smallest)[0] > 0)] += 1
-        unbroken &= widen(patches(power >= exit_at, smallest)[0] > 0) | ~np.isfinite(power)
-        if not unbroken.any() or int(count.max()) >= enough:
+        count[open_question & widen(patches(power >= level, smallest)[0] > 0)] += 1
+        open_question &= (count < enough) & (
+            widen(patches(power >= exit_at, smallest)[0] > 0) | ~np.isfinite(power))
+        if not open_question.any():
             break
     return count
 
@@ -371,22 +385,32 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
                      areas=[float(size) * px for size, o in zip(sizes, owner[1:])
                             if o == i],
                      streak=int(dates[mine].max()))
-        best = patch_score(np.where(mine, power, -np.inf), smallest)
-        s.score = in_units(best, polarity)
-        s.severity, s.severity_basis = severity(s.score, s.area_m2, aoi_area_m2, past,
-                                                polarity)
         own_rule = confirms(mine)
         firm = (mine if own_rule else np.zeros_like(mine) if own_rule is False
                 else mine & (dates >= needed))
-        _news(s, firm, near[i] if event else None, smallest, px)
+        _news(s, firm, smallest, px)
+
+        def score_of(ground: np.ndarray) -> float:
+            return in_units(patch_score(np.where(ground, power, -np.inf), smallest), polarity)
+        s.score = score_of(mine)
+        weighed, by = mine, s.score
+        if event and s.confidence == "confirmed":
+            # New ground that one image shows does not make a confirmed change worse yet.
+            sure = patches(mine & (firm | event.near_settled), smallest)[0] > 0
+            if sure.any() and int(sure.sum()) < int(mine.sum()):
+                weighed, by = sure, score_of(sure)
+        s.severity, s.severity_basis = severity(
+            by, float(weighed.sum()) * px, aoi_area_m2,
+            [h for h in past if h["at"] < event.opened_at] if event else past, polarity)
+        if event:
+            _worst_so_far(s)
         out.append(s)
     return out
 
 
-def _news(s: Sighting, firm: np.ndarray, reported: np.ndarray | None, smallest: int,
-          px: float) -> None:
+def _news(s: Sighting, firm: np.ndarray, smallest: int, px: float) -> None:
     """What is there to tell about an event that was seen? ``firm`` is the ground that has
-    been changed for long enough, ``reported`` what people already know about."""
+    been changed for long enough."""
     event = s.event
     if event is None:
         s.new_area_m2, s.reasons = s.area_m2, ["opened"]
@@ -395,8 +419,8 @@ def _news(s: Sighting, firm: np.ndarray, reported: np.ndarray | None, smallest: 
 
     def matters(ground, known, share) -> bool:
         return int(ground.sum()) >= max(smallest, share * int(known.sum()))
-    fresh = patches(s.mask & ~reported, smallest)[0] > 0
-    settling = patches(firm & ~widen(event.settled), smallest)[0] > 0
+    fresh = patches(s.mask & ~event.near, smallest)[0] > 0
+    settling = patches(firm & ~event.near_settled, smallest)[0] > 0
     s.new_area_m2 = float(fresh.sum()) * px
     s.confidence = event.confidence
     if matters(fresh, event.ground, 1.0) and int((fresh & firm).sum()) < fresh.sum() / 2:
@@ -410,10 +434,20 @@ def _news(s: Sighting, firm: np.ndarray, reported: np.ndarray | None, smallest: 
         if grew:
             s.reasons.append("grew")
         s.confidence = "confirmed"
-    was = LEVELS.get(event.severity, 0)
-    if LEVELS[s.severity] < was:            # an event keeps the worst it has been
+
+
+def _worst_so_far(s: Sighting) -> None:
+    """An event keeps the worst it has been."""
+    event, was = s.event, LEVELS.get(s.event.severity, 0)
+    if LEVELS[s.severity] < was:
         s.severity, s.severity_basis = event.severity, event.severity_basis
-    elif LEVELS[s.severity] > was and s.severity == "high":
+        return
+    # A step to the top is news, and so is one past a bar that kept this event from being
+    # told so far.
+    bars = ["high", config.get("alerts.notify_min_severity", "low")]
+    if s.confidence != "confirmed":
+        bars.append(config.get("alerts.notify_first_sighting", "medium"))
+    if any(was < LEVELS.get(bar, 0) <= LEVELS[s.severity] for bar in bars):
         s.reasons.append("stronger")
 
 
@@ -457,9 +491,10 @@ def rehearse(dates: Iterable[tuple[str, dict]], past: list[dict], *, needed: int
     each date with what :func:`judge` has to know about it."""
     found: list[Rehearsed] = []
     going: dict[int, Rehearsed] = {}
-    before: deque = deque(maxlen=needed + 5)
+    before: deque = deque(maxlen=MAX_LOOKS)         # as they were stored: half the size
     for at, date in dates:
-        for s in judge([r.event for r in going.values()], at, before=before, needed=needed,
+        for s in judge([r.event for r in going.values()], at, needed=needed,
+                       before=(power.astype("float64") for power in before),
                        past=[h for h in past if h["at"] < at], **date, **rules):
             if s.event is None:
                 blank = np.zeros_like(s.mask)
@@ -474,15 +509,16 @@ def rehearse(dates: Iterable[tuple[str, dict]], past: list[dict], *, needed: int
                 r.told.append(at)
                 r.event = replace(
                     e, ground=e.ground | s.mask, settled=e.settled | s.mask if firm else
-                    e.settled, confidence="confirmed" if firm else e.confidence,
-                    severity=s.severity, severity_basis=s.severity_basis)
+                    e.settled, confidence="confirmed" if firm else e.confidence)
+                if firm or e.confidence != "confirmed":
+                    r.event.severity, r.event.severity_basis = s.severity, s.severity_basis
             if s.state in ("seen", "faint"):
                 r.last, r.gone = at, 0
             elif s.state == "gone":
                 r.gone += 1
                 if _over(at, r.last, r.gone, r.event.confidence == "confirmed", needed):
                     del going[r.event.id]
-        before.appendleft(date["power"])
+        before.appendleft(date["power"].astype("float32"))
     return found
 
 
@@ -507,15 +543,18 @@ def lead(s: Sighting, needed: int) -> str | None:
                 " The new part has been seen once so far.")
         return f"This event has grown{known}: {area(s.new_area_m2)} of it are new.{once}"
     if "confirmed" in s.reasons:
-        return (f"Seen on {s.streak} clear dates in a row, so this change is now confirmed."
+        return (f"Seen on {s.streak} clear images in a row, so this change is now confirmed."
                 if s.streak > 1 else "This change is now confirmed.")
     if "stronger" in s.reasons:
         return "This event is now more severe than before."
     if s.confidence == "provisional":
-        return ("First sighting. It stays provisional until "
-                + (f"{needed} clear dates in a row show it." if needed > 1
-                   else "a later date supports it."))
+        return f"First sighting. {_still_needed(needed)}"
     return None
+
+
+def _still_needed(needed: int) -> str:
+    return (f"It takes {needed} clear images in a row to confirm it." if needed > 1 else
+            "A later image has to confirm it.")
 
 
 # --- writing ---------------------------------------------------------------
@@ -534,14 +573,22 @@ class Draft:
 def commit(con, run_id: int, *, project_id: int, methodology_id: int, sensed_at: str,
            polarity: str, threshold: float, aoi_area_m2: float, title: str,
            sightings: list[Sighting], drafts: dict[int, Draft], needed: int = 1,
-           inherit: bool = False) -> list[dict]:
+           awaited: Collection[int] | None = None) -> list[dict]:
     """Write what this date showed. ``drafts`` holds one entry for each sighting that has
-    something to tell, by its position. Call it in the transaction that stores the run."""
-    raised = []
+    something to tell, by its position. Call it in the transaction that stores the run.
+
+    ``awaited`` is given when past images are scored again: the events somebody still has
+    to be told about, so that those which take their place are not forgotten."""
+    raised, replay = [], awaited is not None
     for i, s in enumerate(sightings):
-        incident_id = s.event.id if s.event else open_event(
-            con, project_id, methodology_id, s, drafts[i].geometry, sensed_at, title,
-            inherit)
+        instead_of: list[int] = []
+        if s.event:
+            incident_id = s.event.id
+        else:
+            incident_id = open_event(con, project_id, methodology_id, s, sensed_at, title)
+            if replay:
+                instead_of = _inherit(con, incident_id, methodology_id, drafts[i].geometry,
+                                      sensed_at, awaited)
         if s.reasons:
             d, uuid = drafts[i], db.new_uuid()
             con.execute(
@@ -558,50 +605,85 @@ def commit(con, run_id: int, *, project_id: int, methodology_id: int, sensed_at:
                  s.area_m2 / aoi_area_m2, len(s.areas), max(s.areas),
                  json.dumps(d.geometry), json.dumps(d.direction), d.text, d.llm,
                  d.chips.get("before"), d.chips.get("after"), d.chips.get("overlay"),
-                 json.dumps(d.caveats), status_for_new_alert(con, incident_id, s)))
+                 json.dumps(d.caveats),
+                 status_for_new_alert(con, incident_id, s, sensed_at, replay)))
             raised.append({"alert": uuid, "incident_id": incident_id,
                            "severity": s.severity, "confidence": s.confidence,
-                           "reason": s.reasons[0]})
+                           "reason": s.reasons[0], "instead_of": instead_of})
         record(con, run_id, incident_id, s, sensed_at, polarity, needed)
     return raised
 
 
-def open_event(con, project_id: int, methodology_id: int, s: Sighting, geometry: dict,
-               sensed_at: str, title: str, inherit: bool = False) -> int:
+def open_event(con, project_id: int, methodology_id: int, s: Sighting, sensed_at: str,
+               title: str) -> int:
     """Rule 4: a change on ground no open event covers starts a new one."""
-    incident_id = con.execute(
+    return con.execute(
         "INSERT INTO incident(uuid,project_id,methodology_id,opened_at,state,peak_score,"
         "cumulative_area_m2,title) VALUES (?,?,?,?,'open',?,?,?)",
         (db.new_uuid(), project_id, methodology_id, sensed_at, s.score, s.area_m2,
          title)).lastrowid
-    if inherit:
-        _inherit(con, incident_id, methodology_id, geometry, sensed_at)
-    return incident_id
 
 
 def _inherit(con, incident_id: int, methodology_id: int, geometry: dict,
-             sensed_at: str) -> None:
+             sensed_at: str, awaited: Collection[int]) -> list[int]:
     """Re-scoring rebuilds events from scratch. What a person already said about this
-    ground at this time, and what they were already told, carries over."""
+    ground at this time, and what they were already told, carries over. Returns those of the
+    events it takes the place of that somebody still has to be told about (``awaited``)."""
     days = float(config.get("alerts.cooldown_days", 45))
-    at = _dt(sensed_at)
-    best = None
+    at, before = _dt(sensed_at), []
     for r in con.execute(
-            "SELECT a.geometry_geojson, a.sensed_at, i.id, i.user_status, i.user_note,"
-            " i.decided_at, i.told_json FROM alert a"
-            " JOIN incident i ON i.id=a.incident_id WHERE i.methodology_id=? AND i.id!=?"
-            " AND (i.user_status!='new' OR i.told_json!='{}')",
-            (methodology_id, incident_id)):
+            "SELECT a.geometry_geojson, a.sensed_at, i.* FROM alert a JOIN incident i"
+            " ON i.id=a.incident_id WHERE i.methodology_id=? AND i.id!=? AND"
+            " (i.user_status!='new' OR i.user_note IS NOT NULL OR i.told_json!='{}' OR"
+            "  i.id IN (SELECT value FROM json_each(?)))",
+            (methodology_id, incident_id, json.dumps(list(awaited)))):
         gap = abs((_dt(r["sensed_at"]) - at).total_seconds()) / 86400
-        if gap <= days and (best is None or gap < best[0]) and \
-                geo.overlaps(json.loads(r["geometry_geojson"]), geometry):
-            best = (gap, r)
-    if best:
-        r = best[1]
+        if gap <= days and geo.overlaps(json.loads(r["geometry_geojson"]), geometry):
+            # One that had been replaced before says less than one that counted until now.
+            before.append(((r["state"] == "superseded", gap, -r["id"]), r))
+    if before:
+        r = min(before, key=lambda x: x[0])[1]
         con.execute("UPDATE incident SET user_status=?, user_note=?, decided_at=?,"
                     " told_json=? WHERE id=?",
                     (r["user_status"], r["user_note"], r["decided_at"], r["told_json"],
                      incident_id))
+    return sorted({r["id"] for _, r in before} & set(awaited))
+
+
+def retire(con, methodology_id: int, began: str) -> None:
+    """The end of scoring the past again: events nothing is left of have been replaced. What
+    somebody said about one of them since that ``began`` came too late to be passed on, so
+    now it is."""
+    gone = ("NOT EXISTS (SELECT 1 FROM alert WHERE incident_id=incident.id AND"
+            f" {db.live_alert()})")
+    with db.transaction(con):
+        for old in con.execute(
+                "SELECT * FROM incident WHERE methodology_id=? AND state!='superseded' AND"
+                f" decided_at>=? AND {gone} ORDER BY decided_at",
+                (methodology_id, began)).fetchall():
+            for new in _successors(con, old):
+                said = (old["user_status"], old["user_note"])
+                con.execute("UPDATE incident SET user_status=?, user_note=?, decided_at=?"
+                            " WHERE id=?", (*said, old["decided_at"], new))
+                con.execute("UPDATE alert SET user_status=?, user_note=? WHERE"
+                            " incident_id=?", (*said, new))
+        con.execute(f"UPDATE incident SET state='superseded' WHERE methodology_id=? AND {gone}",
+                    (methodology_id,))
+
+
+def _successors(con, old) -> list[int]:
+    """The events that cover the ground of this one, at its time, in its place."""
+    days = float(config.get("alerts.cooldown_days", 45))
+    shapes = [(_dt(r["sensed_at"]), json.loads(r["geometry_geojson"])) for r in con.execute(
+        "SELECT sensed_at, geometry_geojson FROM alert WHERE incident_id=?", (old["id"],))]
+    return sorted({r["incident_id"] for r in con.execute(
+        "SELECT alert.incident_id, alert.sensed_at, alert.geometry_geojson FROM alert"
+        " JOIN incident i ON i.id=alert.incident_id WHERE i.methodology_id=? AND i.id>?"
+        f" AND (i.decided_at IS NULL OR i.decided_at<?) AND {db.live_alert()}",
+        (old["methodology_id"], old["id"], old["decided_at"]))
+        if any(abs(_dt(r["sensed_at"]) - at) <= timedelta(days=days)
+               and geo.overlaps(json.loads(r["geometry_geojson"]), shape)
+               for at, shape in shapes)})
 
 
 def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
@@ -644,13 +726,17 @@ def last_seen(con, incident_id: int) -> str | None:
         f" AND {db.live_run()}", (incident_id,)).fetchone()["t"]
 
 
-def status_for_new_alert(con, incident_id: int, s: Sighting) -> str:
+def status_for_new_alert(con, incident_id: int, s: Sighting, sensed_at: str,
+                         replay: bool = False) -> str:
     """A verdict covers the ground it was given for. New ground needs a new look, and so
     does a confirmation of what somebody was not sure about; anything else about an event
-    already judged stays judged."""
-    verdict = con.execute("SELECT user_status FROM incident WHERE id=?",
-                          (incident_id,)).fetchone()["user_status"]
-    if "grew" in s.reasons or verdict == "unclear" and "confirmed" in s.reasons:
+    already judged stays judged. So does what an old image shows when it is scored again:
+    it was there when they made up their mind."""
+    verdict, decided = con.execute("SELECT user_status, decided_at FROM incident WHERE id=?",
+                                   (incident_id,)).fetchone()
+    old_news = replay and (not decided or _dt(sensed_at) <= _dt(decided))
+    if not old_news and ("grew" in s.reasons
+                         or verdict == "unclear" and "confirmed" in s.reasons):
         con.execute("UPDATE incident SET user_status='new' WHERE id=?", (incident_id,))
         return "new"
     return verdict
@@ -676,12 +762,63 @@ def decide(con, uuids: list[str], verdict: str | None = None,
             if r["incident_id"] is None:        # from before alerts were grouped
                 con.execute(f"UPDATE alert SET {sets} WHERE id=?", (*values, r["id"]))
                 continue
-            con.execute(f"UPDATE incident SET {sets}, decided_at=? WHERE id=?",
-                        (*values, None if verdict == "new" else db.now(),
-                         r["incident_id"]))
+            con.execute(f"UPDATE incident SET {sets} WHERE id=?", (*values, r["incident_id"]))
+            if verdict is not None:
+                con.execute("UPDATE incident SET decided_at=? WHERE id=?",
+                            (None if verdict == "new" else db.now(), r["incident_id"]))
             con.execute(f"UPDATE alert SET {sets} WHERE incident_id=?",
                         (*values, r["incident_id"]))
     return len(rows)
+
+
+# --- the event as it stands now ----------------------------------------------
+
+def speaks_first() -> str:
+    """SQL that puts the alerts of an event in order: the first one stands for the event as
+    it is now, with its size, its pictures and its severity.
+
+    That is the newest, unless it rests on a single image and has been overtaken since: by
+    another image that showed much less of it, or by one that came late and confirmed what
+    was there. The shadow of a cloud beside a clearing doubles it for one image, and that
+    must not be what is said about the clearing from then on."""
+    return ("alert.confidence!='confirmed' AND (EXISTS (SELECT 1 FROM alert sure WHERE"
+            " sure.incident_id=alert.incident_id AND sure.id>alert.id"
+            f" AND sure.confidence='confirmed' AND {db.live_alert('sure')})"
+            " OR EXISTS (SELECT 1 FROM sighting s JOIN run later ON later.id=s.run_id WHERE"
+            " s.incident_id=alert.incident_id AND s.state!='hidden'"
+            " AND later.sensed_at>alert.sensed_at AND COALESCE(s.area_m2, 0)"
+            " < alert.changed_area_m2-COALESCE(alert.new_area_m2, 0)/2"
+            f" AND {db.live_run('later')})),"
+            " alert.sensed_at DESC, alert.id DESC")
+
+
+def alerts(con, incident_id: int) -> list:
+    """The alerts of an event that count, the one that stands for it first."""
+    return con.execute(
+        "SELECT alert.*, run.kind FROM alert JOIN run ON run.id=alert.run_id WHERE"
+        f" alert.incident_id=? AND {db.live_alert()} ORDER BY {speaks_first()}",
+        (incident_id,)).fetchall()
+
+
+def certainty(con, alert) -> dict:
+    """How sure it is that a change is real, as its event stands now: a few words, and a
+    sentence about what that rests on. ``alert`` is the one that stands for the event."""
+    r = con.execute(
+        "SELECT (SELECT COUNT(*) FROM alert WHERE incident_id=:event AND"
+        f" confidence='confirmed' AND {db.live_alert()}) sure,"
+        " (SELECT COUNT(*) FROM sighting s JOIN run ON run.id=s.run_id WHERE"
+        f" s.incident_id=:event AND s.state='seen' AND {db.live_run()}) seen,"
+        " (SELECT params_json FROM project_methodology WHERE id=:method) params",
+        {"event": alert["incident_id"], "method": alert["methodology_id"]}).fetchone()
+    needed = int(json.loads(r["params"] or "{}").get("consecutive_confirmations") or 1)
+    if alert["confidence"] == "confirmed":
+        return {"label": "confirmed", "text": "Enough clear images in a row show it."
+                if needed > 1 else "One clear image is enough for this method."}
+    if r["sure"]:
+        return {"label": "growth not confirmed yet", "text":
+                "The change itself is confirmed. That it has grown was seen once so far."}
+    often = {0: "once", 1: "once", 2: "twice"}.get(r["seen"], f"{r['seen']} times")
+    return {"label": f"seen {often}", "text": _still_needed(needed)}
 
 
 # --- telling someone -------------------------------------------------------
@@ -703,38 +840,44 @@ def worth_telling(con, incident_id: int, channel: str, now_iso: str) -> dict:
     None, ``reason``, and ``retry_at`` when the answer is "not yet"."""
     no = {"alert": None, "retry_at": None}
     event = con.execute("SELECT * FROM incident WHERE id=?", (incident_id,)).fetchone()
-    alerts = con.execute(
-        "SELECT alert.*, run.kind FROM alert JOIN run ON run.id=alert.run_id"
-        f" WHERE incident_id=? AND {db.live_alert()} ORDER BY alert.sensed_at, alert.id",
-        (incident_id,)).fetchall()
-    if not event or not alerts:
+    everything = alerts(con, incident_id)
+    if not event or not everything:
         return {**no, "reason": "replaced by a newer result"}
     if event["user_status"] != "new":
         return {**no, "reason": "already reviewed"}
-    alerts = [a for a in alerts
-              if a["confidence"] == "confirmed" or tell_at_first_sight(a["severity"])]
-    if not alerts:
-        return {**no, "reason": "seen once, waiting for confirmation"}
-    level = max((a["severity"] for a in alerts), key=lambda x: LEVELS.get(x, 0))
+    sure = _sure_enough(everything)
+    if event["state"] != "open":
+        sure = [a for a in sure if a["confidence"] == "confirmed"]
+    if not sure:
+        return {**no, "reason": "not confirmed yet" if event["state"] == "open"
+                else "it was gone before it was confirmed"}
     floor = config.get("alerts.notify_min_severity", "low")
-    if LEVELS.get(level, 0) < LEVELS.get(floor, 0):
+    wanted = [a for a in sure if LEVELS.get(a["severity"], 0) >= LEVELS.get(floor, 0)]
+    if not wanted:
         return {**no, "reason": f"below the {floor} severity you asked for"}
 
     told = json.loads(event["told_json"]).get(channel)
     if told is None:
-        return {"alert": alerts[-1], "retry_at": None, "reason": "opened"}
-    # Re-scoring writes the old dates down again; that is not the event growing.
-    news = {r for a in alerts if a["id"] > told["alert"] and a["kind"] == "forward"
-            for r in a["reason"].split(",")}
-    if told["confidence"] != "confirmed" and \
-            any(a["confidence"] == "confirmed" for a in alerts):
-        why = "confirmed"
-    elif "grew" in news:
-        why = "grew"
-    elif "confirmed" in news:
-        why = "confirmed"
-    elif LEVELS.get(level, 0) > LEVELS.get(told["severity"], 0):
-        why = "stronger"
+        return {"alert": wanted[0], "retry_at": None, "reason": "opened"}
+
+    # What is sent is the alert that carries the news. The newest may show less: a corner
+    # of a clearing that a late image confirms as a whole.
+    def news(reason: str, of: list) -> list:
+        # Scoring the past again writes the old dates down once more. That is not the event
+        # growing, unless it did so after what they have heard.
+        return [a for a in of if a["id"] > told["alert"] and reason in a["reason"].split(",")
+                and (a["kind"] == "forward" or a["sensed_at"] > told.get("sensed_at", "9"))]
+    confirmed = [a for a in wanted if a["confidence"] == "confirmed"]
+    if told["confidence"] != "confirmed" and confirmed:
+        why, which = "confirmed", confirmed
+    elif found := news("grew", wanted):
+        why, which = "grew", found
+    elif found := news("confirmed", wanted):
+        # Of growth that was too small to mention at first sight, the reader hears now.
+        why, which = "grew" if news("grew", everything) else "confirmed", found
+    elif found := [a for a in wanted
+                   if LEVELS.get(a["severity"], 0) > LEVELS.get(told["severity"], 0)]:
+        why, which = "stronger", found
     else:
         return {**no, "reason": "nothing new since the last message"}
     due = _dt(told["at"]) + timedelta(
@@ -742,16 +885,23 @@ def worth_telling(con, incident_id: int, channel: str, now_iso: str) -> dict:
     if _dt(now_iso) < due:
         return {"alert": None, "retry_at": due.isoformat(timespec="seconds"),
                 "reason": "too soon after the last message"}
-    return {"alert": alerts[-1], "retry_at": None, "reason": why}
+    return {"alert": which[0], "retry_at": None, "reason": why}
+
+
+def _sure_enough(found: list) -> list:
+    """Of these alerts, those worth a message on what is known about them."""
+    return [a for a in found
+            if a["confidence"] == "confirmed" or tell_at_first_sight(a["severity"])]
 
 
 def mark_told(con, incident_id: int, channel: str, now_iso: str) -> None:
-    alerts = con.execute("SELECT id, severity, confidence FROM alert WHERE incident_id=?"
-                         f" AND {db.live_alert()}", (incident_id,)).fetchall()
-    told = {"at": now_iso, "alert": max((a["id"] for a in alerts), default=0),
+    """This channel knows how things are now, except for what nobody mentions yet."""
+    known = _sure_enough(alerts(con, incident_id))
+    told = {"at": now_iso, "alert": max((a["id"] for a in known), default=0),
+            "sensed_at": max((a["sensed_at"] for a in known), default=""),
             "confidence": ("confirmed" if any(a["confidence"] == "confirmed"
-                                              for a in alerts) else "provisional"),
-            "severity": max((a["severity"] for a in alerts),
+                                              for a in known) else "provisional"),
+            "severity": max((a["severity"] for a in known),
                             key=lambda x: LEVELS.get(x, 0), default="low")}
     con.execute("UPDATE incident SET told_json=json_set(told_json, ?, json(?)) WHERE id=?",
                 (f"$.{channel}", json.dumps(told), incident_id))

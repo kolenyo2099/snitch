@@ -38,7 +38,7 @@ export default function Events() {
       <div className="row between wrap which">
         <Segmented label="Which events" value={review} onChange={(v) => set("review", v)}
                    options={[{ value: "waiting", label: "To review" },
-                             { value: "early", label: "Seen once" },
+                             { value: "early", label: "Not confirmed" },
                              { value: "decided", label: "Reviewed" },
                              { value: "", label: "All" }]} />
         <button type="button" className="btn quiet narrow-only" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -82,7 +82,7 @@ function Pick({ label, value, options, onChange }: {
 
 const NOTHING: Record<string, string> = {
   waiting: "Nothing to review",
-  early: "Nothing is waiting for a second image",
+  early: "Nothing is waiting to be confirmed",
   decided: "Nothing reviewed yet",
   true: "No change was judged real yet",
   false: "No false alarms yet",

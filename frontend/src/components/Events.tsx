@@ -63,13 +63,16 @@ export const place = (e: SiteEvent, withSite = true) =>
   [withSite && e.site.name, e.part && (withSite ? e.part : capital(e.part))]
     .filter(Boolean).join(", ");
 
+/** Said only of what is not certain yet. */
+export const Doubt = ({ e }: { e: SiteEvent }) => e.certainty.label === "confirmed" ? null
+  : <Tag title={e.certainty.text}>{capital(e.certainty.label)}</Tag>;
+
 export function Tags({ e }: { e: SiteEvent }) {
   return (
     <div className="tags">
       <Tag tone={e.severity === "high" ? "bad" : e.severity === "medium" ? "warn" : "quiet"}
            title={e.severity_basis ?? undefined}>{SEVERITY[e.severity]}</Tag>
-      {e.confidence === "provisional"
-        && <Tag title="One image shows it. A second one has to confirm it.">Seen once</Tag>}
+      <Doubt e={e} />
       {e.state === "closed" && <Tag>Ended</Tag>}
       {e.caveats.slice(0, 2).map((c) => <Tag key={c.code} title={c.text}>{c.label}</Tag>)}
     </div>

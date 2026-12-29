@@ -724,7 +724,21 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
     the record would name a setting that was never used."""
     recipe = RECIPES[m["recipe_id"]]
     given = _asked(recipes.check, recipe, given, p["aoi_area_km2"] * 1e6)
-    now = json.loads(m["params_json"])
+    schema = DETECTORS[recipe["detector"]].spec.param_schema
+    with db.transaction(c):
+        now = json.loads(c.execute("SELECT params_json FROM project_methodology WHERE id=?",
+                                   (m["id"],)).fetchone()["params_json"])
+        changed = _changed(recipe, now, given, source)
+        if changed:
+            c.execute("UPDATE project_methodology SET params_json=?, updated_at=? WHERE id=?",
+                      (json.dumps({**now, **changed}), db.now(), m["id"]))
+        relearn = any(schema.get(k, {}).get("refit") for k in changed) and bool(
+            m["baseline_artifact_id"] or m["backtest_baseline_id"])
+        job = _rescore(c, p, m, relearn) if relearn or rescore else None
+    return {"job_id": job, "relearning": relearn}
+
+
+def _changed(recipe: dict, now: dict, given: dict, source: str) -> dict:
     changed = {k: v for k, v in given.items() if now.get(k) != v}
     if "threshold" in given and ("threshold" in changed or source == "calibrated"):
         default = given["threshold"] == recipe["defaults"].get("threshold") and \
@@ -733,28 +747,22 @@ def _change(c, p, m, given: dict, source: str, rescore: bool) -> dict:
         changed["threshold_provenance"] = {
             "source": "default" if default else source, "at": db.now(), "default_kind": (
                 recipe.get("default_provenance", {}).get("threshold") if default else None)}
-    schema = DETECTORS[recipe["detector"]].spec.param_schema
-    relearn = any(schema.get(k, {}).get("refit") for k in changed) and bool(
-        m["baseline_artifact_id"] or m["backtest_baseline_id"])
-    if changed and not relearn:
-        c.execute("UPDATE project_methodology SET params_json=?, updated_at=? WHERE id=?",
-                  (json.dumps({**now, **changed}), db.now(), m["id"]))
-    if not (relearn or rescore):
-        return {"job_id": None, "relearning": False}
-    return {"job_id": _rescore(c, p, m, changed), "relearning": relearn}
+    return changed
 
 
-def _rescore(c, p, m, params: dict) -> int:
+def _rescore(c, p, m, relearn: bool) -> int:
+    """It goes by the settings as they are when it begins, so one that has not begun yet
+    does for everything saved until then. One that is running does not."""
     for job in c.execute("SELECT id, payload_json FROM job WHERE kind='reanalyse' AND"
                          " project_id=? AND status='queued'", (p["id"],)).fetchall():
         waiting = json.loads(job["payload_json"])
         if waiting.get("methodology_id") == m["id"]:
-            waiting["params"] = {**(waiting.get("params") or {}), **params}
-            c.execute("UPDATE job SET payload_json=? WHERE id=?",
-                      (json.dumps(waiting), job["id"]))
+            if relearn:
+                c.execute("UPDATE job SET payload_json=? WHERE id=?",
+                          (json.dumps({**waiting, "relearn": True}), job["id"]))
             return job["id"]
     return db.enqueue(c, "reanalyse", {"project_id": p["id"], "methodology_id": m["id"],
-                                       "params": params}, p["id"])
+                                       "relearn": relearn}, p["id"])
 
 
 class RehearseIn(BaseModel):

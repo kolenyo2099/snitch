@@ -679,14 +679,16 @@ def _saturation(data: dict, threshold: float = 0.05) -> tuple[float, list[str]]:
 def _nearby_scores(con, methodology_id: int, sensed_at: str, transform, shape,
                    limit: int = 5, later: bool = False):
     """Score rasters of the dates before this one, or after it, nearest first, where they
-    were made on the same grid."""
+    were made on the same grid. The same overpass under another name is not another date: a
+    look at the past may have read it from a different source."""
     import rasterio
-    side, order = (">", "ASC") if later else ("<", "DESC")
+    side, order, edge = ((">", "ASC", adapters.SAME_PASS) if later else
+                         ("<", "DESC", -adapters.SAME_PASS))
     for r in con.execute(
             "SELECT score_raster_id FROM run WHERE methodology_id=? AND status='ok'"
             f" AND score_raster_id IS NOT NULL AND sensed_at{side}?"
             f" AND {db.live_run()} ORDER BY sensed_at {order} LIMIT ?",
-            (methodology_id, sensed_at, limit)).fetchall():
+            (methodology_id, _iso(_dt(sensed_at) + edge), limit)).fetchall():
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path):
             continue
@@ -842,13 +844,39 @@ def fit_baseline(con, job, payload):
             return out
         con.execute(
             "UPDATE project_methodology SET baseline_artifact_id=?, baseline_start=?,"
-            " baseline_end=?, params_json=?, baseline_error=NULL,"
+            " baseline_end=?, baseline_error=NULL,"
             " baseline_attempted_at=?, updated_at=? WHERE id=?",
-            (out["artifact_id"], *out["dates"], json.dumps(out["params"]), db.now(),
-             db.now(), m["id"]))
+            (out["artifact_id"], *out["dates"], db.now(), db.now(), m["id"]))
+        _set_params(con, m["id"], out["notes"])
+        wanted = db.methodology(con, p["id"], m["id"])["params_json"]
+        if _shaping(det, json.loads(wanted)) != _shaping(det, params) and \
+                not db.pending(con, "reanalyse", p["id"], methodology_id=m["id"]):
+            # Somebody has changed them since: learning takes a while.
+            db.enqueue(con, "reanalyse", {"project_id": p["id"],
+                                          "methodology_id": m["id"]}, p["id"])
     if payload.get("then_poll") and not db.pending(con, "poll", p["id"]):
         db.enqueue(con, "poll", {"project_id": p["id"]}, p["id"])
     return out
+
+
+def _shaping(det, params: dict) -> dict:
+    """The settings that shape what is learned, and not only what is made of it."""
+    return {k: params.get(k, v.get("default")) for k, v in det.spec.param_schema.items()
+            if v.get("refit")}
+
+
+def _learned_otherwise(det, meta: dict, params: dict) -> bool:
+    """Learned with other settings than these, or by an earlier version of the method."""
+    wanted = _shaping(det, params)
+    return _outdated(det, meta) or (meta.get("settings") or wanted) != wanted
+
+
+def _set_params(con, methodology_id: int, values: dict) -> None:
+    """These, and nothing else: somebody may have changed other settings since they were
+    read. Learning what is normal takes a while."""
+    for name, value in values.items():
+        con.execute("UPDATE project_methodology SET params_json=json_set(params_json, ?,"
+                    " json(?)) WHERE id=?", (f"$.{name}", json.dumps(value), methodology_id))
 
 
 _OTHER_ORBIT = ("If the radar satellite also passes on another orbit, choose that one in the "
@@ -952,10 +980,11 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
         if live:
             _report_radar(con, p, recipe, without)
     artifact_id = bl.save(con, fitted, crs, transform, obs_ids, dates, det.spec.id,
-                          det.spec.version, adapter=adapter.name)
-    params = {**params, "_stretch": stretch}
+                          det.spec.version, adapter=adapter.name,
+                          settings=_shaping(det, params))
+    notes = {"_stretch": stretch}
     if adapter.name == "gee":
-        params["_gee_sidecar_artifact_id"] = gee.sidecar(
+        notes["_gee_sidecar_artifact_id"] = gee.sidecar(
             con, p["id"], "baseline",
             {"script": f"{det.spec.id} v{det.spec.version} baseline fit over "
                        f"{fitted_on} GEE-served scenes",
@@ -964,7 +993,7 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
     if live:
         _report_learned(con, p, recipe, fitted_on, need, dates)
     return {"fitted": True, "observations": fitted_on, "artifact_id": artifact_id,
-            "dates": dates, "params": params}
+            "dates": dates, "notes": notes}
 
 
 def _report_learned(con, project, recipe, n: int, need: int, dates: tuple) -> None:
@@ -1339,6 +1368,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     ``recent`` the last clear looks it still has in memory, for the before picture."""
     p, m, recipe, det, params, aoi = _ctx(con, payload["project_id"],
                                           payload.get("methodology_id"))
+    # A pass over the past keeps to the settings it began with, whatever is saved meanwhile.
+    params = payload.get("params") or params
     if p["status"] == "deleted":
         return {"skipped": "deleted"}
     scene = adapters.scene_ref(payload["item"], payload["adapter"],
@@ -1372,6 +1403,9 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
                                  "this method; learn it again first")
             _request_baseline(con, p, m, before=base["meta"]["fitted_to"])
             return {"deferred": "baseline"}     # the check that follows picks it up again
+        # Until it has learned again, what is compared with it goes by what shaped it.
+        params = {**params, **(base["meta"].get("settings") or {} if base else {})}
+        row["params_json"] = json.dumps(params)
         look = look or _read(p, recipe, adapter, scene)
         recorded = clearsky.planes(look.data)
         _mask(look, recipe, params, aoi, sky=base["sky"] if base else None,
@@ -1451,7 +1485,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
 
     def neighbours(later=False):
         for score in _nearby_scores(con, m["id"], scene.datetime, transform, grid,
-                                    limit=needed + 5, later=later):
+                                    limit=alerting.MAX_LOOKS, later=later):
             yield alerting.strength(score, polarity)
     sightings: list[alerting.Sighting] = []
     if kind != "backtest":              # a rehearsal opens no events and alerts nobody
@@ -1535,7 +1569,11 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             con, run_id, project_id=p["id"], methodology_id=m["id"],
             sensed_at=scene.datetime, polarity=polarity, threshold=scored.threshold,
             aoi_area_m2=aoi_area_m2, title=recipe["display_name"], sightings=sightings,
-            drafts=drafts, needed=needed, inherit=kind == "reanalysis")
+            drafts=drafts, needed=needed,
+            awaited=notify.awaited(con, p["id"]) if kind == "reanalysis" else None)
+        for r in raised:
+            if r["instead_of"]:
+                notify.hand_over(con, p["id"], r["incident_id"], r["instead_of"])
         if kind == "forward":
             if raised:
                 notify.queue(con, p["id"], [r["incident_id"] for r in raised])
@@ -1683,17 +1721,17 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
     have = m["backtest_baseline_id"]
     if have:
         meta = _baseline_meta(con, have)
-        fitted_to = (None if not meta or _lacks_sky(recipe, meta) or _outdated(det, meta)
-                     else meta["fitted_to"])
+        fitted_to = (None if not meta or _lacks_sky(recipe, meta)
+                     or _learned_otherwise(det, meta, params) else meta["fitted_to"])
         if fitted_to and -90 <= (split - _dt(fitted_to)).days <= 90:
             return have, params
     out = _fit_baseline(con, job, p, m, recipe, det, params, split, live=False)
     if not out["fitted"]:
         return None, out["reason"]
-    con.execute("UPDATE project_methodology SET backtest_baseline_id=?, params_json=?,"
-                " updated_at=? WHERE id=?",
-                (out["artifact_id"], json.dumps(out["params"]), db.now(), m["id"]))
-    return out["artifact_id"], out["params"]
+    con.execute("UPDATE project_methodology SET backtest_baseline_id=?, updated_at=?"
+                " WHERE id=?", (out["artifact_id"], db.now(), m["id"]))
+    _set_params(con, m["id"], out["notes"])
+    return out["artifact_id"], {**params, **out["notes"]}
 
 
 def _yield_to_live_work(con) -> None:
@@ -1737,7 +1775,8 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
             out = run_scene(con, None, {
                 "project_id": p["id"], "methodology_id": m["id"], "scene_id": s.scene_id,
                 "adapter": adapter.name, "item": s.item, "kind": "backtest",
-                "baseline_artifact_id": baseline_id}, look=look, recent=recent)
+                "params": params, "baseline_artifact_id": baseline_id},
+                look=look, recent=recent)
             counts["hidden" if out.get("gated") else "scored"] += 1
         except Exception as e:  # noqa: BLE001
             counts["failed"] += 1
@@ -1756,25 +1795,18 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
 
 @handler("reanalyse")
 def reanalyse(con, job, payload):
-    """Re-run history with new params. Creates new runs that supersede the old ones;
-    nothing is ever overwritten (spec §1.3)."""
-    p, m, recipe, det, old, aoi = _ctx(con, payload["project_id"],
-                                       payload.get("methodology_id"))
-    params = {**old, **(payload.get("params") or {})}
-    con.execute("UPDATE project_methodology SET params_json=?, updated_at=?"
-                " WHERE id=?", (json.dumps(params), db.now(), m["id"]))
-    renewed = _refit_for(con, job, p, m, recipe, det, old, params)
-    since = job["created_at"] if job is not None else "9999"
-    rows = [r for r in con.execute(
-        "SELECT run.id, run.kind, run.started_at, run.supersedes_run_id, run.summary_json,"
-        " o.stac_item_json, o.adapter, o.scene_id, o.sensed_at FROM run"
-        " JOIN observation o ON o.id=run.target_observation_id WHERE run.methodology_id=?"
-        f" AND run.status IN ('ok','skipped') AND {db.live_run()} ORDER BY o.sensed_at",
-        (m["id"],))
-        # Already done by an earlier attempt at this same job.
-        if not (r["supersedes_run_id"] and r["started_at"] >= since)]
-    current = con.execute("SELECT baseline_artifact_id, backtest_baseline_id FROM"
-                          " project_methodology WHERE id=?", (m["id"],)).fetchone()
+    """Score every past image again with the settings as they are when this begins. Creates
+    new runs that supersede the old ones; nothing is ever overwritten (spec §1.3)."""
+    if payload.get("params"):           # queued by an earlier version, with new settings
+        _set_params(con, db.methodology(con, payload["project_id"],
+                                        payload.get("methodology_id"))["id"], payload["params"])
+    p, m, recipe, det, params, aoi = _ctx(con, payload["project_id"],
+                                          payload.get("methodology_id"))
+    began = db.now()
+    renewed = _learn_again(con, job, p, m, recipe, det, params, payload.get("relearn"))
+    current = con.execute("SELECT baseline_artifact_id, backtest_baseline_id, params_json"
+                          " FROM project_methodology WHERE id=?", (m["id"],)).fetchone()
+    params |= {k: v for k, v in json.loads(current["params_json"]).items() if k[0] == "_"}
 
     def learned_from(used, kind):
         """The baseline this date was scored with, or what has taken its place."""
@@ -1783,6 +1815,20 @@ def reanalyse(con, job, payload):
             return used
         return ((kind == "backtest" and current["backtest_baseline_id"])
                 or current["baseline_artifact_id"])
+
+    def done(r) -> bool:
+        """By an earlier attempt at this same job."""
+        used = json.loads(r["summary_json"] or "{}").get("baseline_artifact_id")
+        return bool(job is not None and r["supersedes_run_id"]
+                    and r["started_at"] >= job["created_at"]
+                    and _comparable(r["params_json"]) == _comparable(params)
+                    and learned_from(used, r["kind"]) == used)
+    rows = [r for r in con.execute(
+        "SELECT run.id, run.kind, run.started_at, run.supersedes_run_id, run.summary_json,"
+        " run.params_json, o.stac_item_json, o.adapter, o.scene_id, o.sensed_at FROM run"
+        " JOIN observation o ON o.id=run.target_observation_id WHERE run.methodology_id=?"
+        f" AND run.status IN ('ok','skipped') AND {db.live_run()} ORDER BY o.sensed_at",
+        (m["id"],)) if not done(r)]
     n = failures = 0
     for r in rows:
         db.progress(con, job, n + failures, len(rows),
@@ -1794,7 +1840,7 @@ def reanalyse(con, job, payload):
                 "scene_id": r["scene_id"], "adapter": r["adapter"],
                 "item": json.loads(r["stac_item_json"]), "supersedes": r["id"],
                 "kind": "backtest" if r["kind"] == "backtest" else "reanalysis",
-                "baseline_artifact_id": learned_from(used, r["kind"])})
+                "params": params, "baseline_artifact_id": learned_from(used, r["kind"])})
             n += 1
         except Exception as e:  # noqa: BLE001
             # One bad scene must not abandon the reanalysis halfway: the parameters
@@ -1803,9 +1849,7 @@ def reanalyse(con, job, payload):
             log.warning("reanalyse scene failed",
                         extra={"extra": {"scene": r["scene_id"], "error": str(e)}})
         _yield_to_live_work(con)
-    con.execute("UPDATE incident SET state='superseded' WHERE methodology_id=? AND NOT"
-                f" EXISTS (SELECT 1 FROM alert WHERE incident_id=incident.id AND"
-                f" {db.live_alert()})", (m["id"],))
+    alerting.retire(con, m["id"], began)
     note = f"Done: {n} dates scored again"
     if failures:
         note += f"; {failures} could not be read and keep their old result"
@@ -1816,25 +1860,25 @@ def reanalyse(con, job, payload):
     return {"reanalysed": n, "failed": failures}
 
 
-def _refit_for(con, job, p, m, recipe, det, old: dict, new: dict) -> dict:
+def _learn_again(con, job, p, m, recipe, det, params: dict, asked: bool | None) -> dict:
     """Some settings shape the baseline itself, and so does a new version of the method.
-    Changing one without learning again would record a setting that was never used. Returns
-    old baseline id -> new."""
-    changed = any(old.get(k) != new.get(k) for k, v in det.spec.param_schema.items()
-                  if v.get("refit"))
+    Returns old baseline id -> new. ``asked`` says that such a setting has changed, for a
+    baseline from before they were written down with it."""
     renewed = {}
     for column in ("baseline_artifact_id", "backtest_baseline_id"):
         have = m[column]
         if not have or have in renewed:
             continue
         meta = _baseline_meta(con, have)
-        if not changed and not _outdated(det, meta):
+        if not _learned_otherwise(det, meta, params) and \
+                not (asked and not meta.get("settings")):
             continue
-        out = _fit_baseline(con, job, p, m, recipe, det, new,
+        out = _fit_baseline(con, job, p, m, recipe, det, params,
                             _dt(meta["fitted_to"]) + timedelta(days=1),
                             live=column == "baseline_artifact_id")
         if out["fitted"]:
             renewed[have] = out["artifact_id"]
             con.execute(f"UPDATE project_methodology SET {column}=?, updated_at=?"
                         " WHERE id=?", (out["artifact_id"], db.now(), m["id"]))
+            _set_params(con, m["id"], out["notes"])
     return renewed

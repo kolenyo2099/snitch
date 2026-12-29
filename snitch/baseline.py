@@ -133,7 +133,7 @@ SKY = "sky."
 
 def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
          date_range: tuple[str, str], detector_id: str, detector_version: str,
-         adapter: str | None = None) -> int:
+         adapter: str | None = None, settings: dict | None = None) -> int:
     names, planes = [], []
     # The site's look in clear weather travels with the baseline, under names of its own.
     for prefix, part in (("", baseline), (SKY, baseline.get("sky"))):
@@ -151,6 +151,8 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
             "observation_ids": observation_ids,
             "fitted_from": date_range[0], "fitted_to": date_range[1],
             "detector_id": detector_id, "detector_version": detector_version,
+            # Those that shaped it. Whatever is compared with it has to use the same.
+            "settings": settings or {},
             # The serving adapter: compared against each run's adapter so a run fed
             # by a different source than its baseline is flagged
             # (PROVENANCE_DISCONTINUITY). Baselines fitted before this field existed

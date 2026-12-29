@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../api";
 import { Chart, usePeriod, type Measure } from "../components/Chart";
-import { eventName } from "../components/Events";
+import { Doubt, eventName } from "../components/Events";
 import { Problems } from "../components/Problems";
 import { ErrorBox, Icon, Loading, Segmented, Tag, useArrows } from "../components/ui";
 import { area, capital, day, percent, story } from "../format";
@@ -53,7 +53,7 @@ function GoingOn({ events, uuid, s }: { events: SiteEvent[]; uuid: string; s: Si
                 <span className="small dim">{e.method.name} · {story(e)}</span></span>
               {e.user_status === "true" && <Tag tone="good" icon="check">Real</Tag>}
               {e.user_status === "false" && <Tag icon="cross">False</Tag>}
-              {e.user_status === "new" && e.confidence === "provisional" && <Tag>Seen once</Tag>}
+              {e.user_status === "new" && <Doubt e={e} />}
             </Link>
           </li>))}
       </ul>

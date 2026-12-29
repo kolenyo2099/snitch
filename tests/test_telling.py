@@ -2,7 +2,10 @@
 problem."""
 import json
 import os
+import re
 import smtplib
+import socketserver
+import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -10,7 +13,7 @@ import httpx
 import pytest
 
 from snitch import artifacts, config, db, notify, scheduler, watchdog, worker
-from test_alerting import HERE, Site, con  # noqa: F401 - the fixture
+from test_alerting import HERE, THERE, Site, con  # noqa: F401 - the fixture
 import numpy as np
 
 NOW = datetime.now(timezone.utc)
@@ -260,13 +263,89 @@ def test_a_channel_that_works_again_sends_what_was_waiting_for_it(con, channels)
     assert [name for name, _ in sent] == ["email", "slack", "slack"], "email, the test, the alert"
 
 
-def test_without_any_channel_the_alert_says_nobody_was_told(con, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(notify, "enabled", dict)
+def test_without_any_channel_a_change_waits_for_the_first_one(con, channels, monkeypatch):  # noqa: F811
+    """Slack is broken, so somebody switches it off, and sets up email the next day. What was
+    waiting must not get lost in between, and neither must what the night in between brought."""
+    sent, broken = channels
+    broken.update(slack=RuntimeError("revoked"))
+    monkeypatch.setattr(notify, "enabled", lambda: {"slack": {}})
     site = Site(con)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
-    tell(con, site)
-    row = con.execute("SELECT * FROM notification").fetchone()
-    assert (row["status"], row["reason"]) == ("skipped", "no notification channel is set up")
+    notify.queue(con, site.project, [e["id"] for e in site.events()])
+    for _ in range(3):
+        _next_try(con)
+    assert "NOTIFICATION_FAILED" in open_problems(con)
+
+    monkeypatch.setattr(notify, "enabled", dict)
+    notify.hurry(con)
+    assert not open_problems(con), "what is switched off cannot be broken"
+    _next_try(con)
+    site.see("2025-01-06", site.scene((HERE, 5.0), (THERE, 5.0)))
+    notify.queue(con, site.project, [site.events()[1]["id"]])
+    _next_try(con)
+    assert {(r["channel"], r["status"], r["reason"]) for r in con.execute(
+        "SELECT * FROM notification") if r["channel"] != "slack"} == {
+            ("none", "waiting", "no notification channel is switched on")}
+    con.execute("DELETE FROM notification")
+    _next_try(con)
+    assert not con.execute("SELECT 1 FROM notification WHERE status!='waiting'").fetchone()
+
+    monkeypatch.setattr(notify, "enabled", lambda: {"email": {}})
+    notify.hurry(con)
+    while worker.run_one(con, kinds=("notify",)):
+        pass
+    assert [(name, m.title) for name, m in sent] == [
+        ("email", "t: 2 changes. Largest: new change, 1.0 hectares")]
+    assert not waiting(con)
+
+
+def test_what_was_gone_before_it_was_confirmed_is_not_told_any_more(con, channels):  # noqa: F811
+    sent, broken = channels
+    broken.update(slack=RuntimeError("down"), email=RuntimeError("down"))
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    notify.queue(con, site.project, [e["id"] for e in site.events()])
+    _next_try(con)
+    site.see("2025-01-06", site.scene())
+    site.see("2025-01-11", site.scene())
+    assert site.events()[0]["state"] == "closed"
+    broken.clear()
+    _next_try(con)
+    assert not sent and not waiting(con)
+
+
+def test_a_message_never_gets_too_long_to_be_sent(con, channels):  # noqa: F811
+    """Set up a channel after a year without one, and a site can have a lot to say."""
+    sent, _ = channels
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    alert = dict(con.execute("SELECT * FROM alert").fetchone())
+    for n in range(24):
+        event = con.execute(
+            "INSERT INTO incident(uuid,project_id,methodology_id,opened_at,state,title,"
+            "peak_score,cumulative_area_m2) VALUES (?,?,?,'2025-01-01','open','t',5,1)",
+            (f"e{n}", site.project, site.methodology)).lastrowid
+        row = {**alert, "id": None, "uuid": f"a{n}", "incident_id": event}
+        con.execute(f"INSERT INTO alert({','.join(row)}) VALUES ({','.join('?' * len(row))})",
+                    tuple(row.values()))
+    assert tell(con, site)["sent"] == ["slack", "email"]
+    m = sent[0][1]
+    assert m.title.startswith("t: 25 changes.") and len(m.data["alerts"]) == 25
+    assert m.text.count("/alerts/") == notify.MOST_LISTED
+    assert m.text.endswith("And 5 more, none of them more severe.")
+
+
+def test_the_same_news_keeps_its_number_and_other_news_gets_another(con, channels):  # noqa: F811
+    """Matrix and mail servers drop a message whose number they have seen before."""
+    site = Site(con)
+    corners = np.s_[:10, :10], np.s_[:10, 50:], np.s_[50:, :10]
+    site.see("2025-01-01", site.scene(*((where, 5.0) for where in corners)))
+    first, second, third = [r["uuid"] for r in con.execute("SELECT uuid FROM alert")]
+
+    def number(*uuids):
+        return notify.about(con, [(u, "opened") for u in uuids]).id
+    assert number(first, second) == number(second, first) != number(first, third)
+    assert number(first) != number(second) and number(first) == number(first)
 
 
 # --- the channels themselves ----------------------------------------------------
@@ -326,12 +405,8 @@ def test_email_checks_the_certificate_before_sending_the_password(monkeypatch, p
     class Server:
         def __init__(self, host, port, timeout, context=None):
             log.append(("connect", host, port, context is not None))
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            pass
+            self.sock = SimpleNamespace(settimeout=lambda s: log.append(("patience", s)))
+            self.quit = self.close = lambda: None
 
         def starttls(self, context):
             log.append(("starttls", context.check_hostname))
@@ -349,10 +424,112 @@ def test_email_checks_the_certificate_before_sending_the_password(monkeypatch, p
                             "smtp_user": "me"})
     assert log[0] == ("connect", "mail.x.org", port, tls == "implicit")
     assert (("starttls", True) in log) == (tls == "starttls")
-    assert log[-2] == ("login", "me", "pw")
-    msg = log[-1]
-    assert msg["To"] == "a@x.org, b@x.org" and msg["Date"] and msg["Message-ID"]
+    # Whoever looks for viruses takes a while, and must not be asked twice.
+    assert log[-4:-2] == [("login", "me", "pw"), ("patience", 300)]
+    msg = log[-2]
+    assert msg["To"] == "a@x.org, b@x.org" and msg["Date"]
+    assert msg["Message-ID"] == "<abc@x.org>"
     assert [a.get_filename() for a in msg.iter_attachments()] == ["overlay.png"]
+
+
+@pytest.fixture
+def mail(monkeypatch):
+    """The real email channel and a mail server that can be difficult."""
+    inbox = SimpleNamespace(messages=[], refuse={}, goodbye="221 bye")
+
+    class Server(socketserver.StreamRequestHandler):
+        def handle(self):
+            say = lambda line: self.wfile.write(f"{line}\r\n".encode())
+            to, text = [], b""
+            say("220 mail.test")
+            for line in self.rfile:
+                verb = line[:4].decode().upper()
+                if verb == "RCPT":
+                    who = re.search(rb"<(.*)>", line)[1].decode()
+                    to += [who] if who not in inbox.refuse else []
+                    say(inbox.refuse.get(who, "250 ok"))
+                elif verb == "DATA":
+                    say("354 go on")
+                    while not text.endswith(b"\r\n.\r\n"):
+                        text += self.rfile.readline()
+                    number = re.search(rb"Message-ID: (\S+)", text)[1].decode()
+                    inbox.messages.append((to, number))
+                    say("250 queued")
+                elif verb == "QUIT":
+                    return say(inbox.goodbye)
+                else:
+                    say("250 ok")
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Server)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    inbox.settings = {"enabled": True, "to": ["duty@x.org", "ranger@x.org"],
+                      "from": "Snitch <snitch@x.org>", "smtp_host": "127.0.0.1",
+                      "smtp_port": server.server_address[1]}
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda k, d=None: {"email": inbox.settings}
+                        if k == "notifications" else real(k, d))
+    yield inbox
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_reader_whose_address_is_refused_gets_it_later_and_alone(con, mail, patience):  # noqa: F811
+    """Many mail servers turn a stranger away at first, to see whether they come back."""
+    mail.refuse["ranger@x.org"] = "450 4.2.0 greylisted"
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    assert notify.test(con, "email") == "ranger@x.org was refused (450 4.2.0 greylisted)"
+    assert tell(con, site)["sent"] == ["email"]
+    last = "SELECT status, error FROM notification ORDER BY id DESC LIMIT 1"
+    assert tuple(con.execute(last).fetchone()) == (
+        "sent", "ranger@x.org was refused (450 4.2.0 greylisted)")
+    assert len(waiting(con)) == 1 and not open_problems(con), "that may be over in a minute"
+    _next_try(con)
+    _next_try(con)
+    assert "ranger@x.org was refused" in open_problems(con)["NOTIFICATION_FAILED"]
+    mail.refuse.clear()
+    _next_try(con)
+    assert [to for to, _ in mail.messages[1:]] == [["duty@x.org"], ["ranger@x.org"]]
+    assert mail.messages[1][1] == mail.messages[2][1]
+    assert tuple(con.execute(last).fetchone()) == ("sent", None)
+    assert not waiting(con) and not open_problems(con)
+
+
+def test_a_reader_who_does_not_exist_is_reported_and_not_tried_again(con, mail, patience):  # noqa: F811
+    mail.refuse["ranger@x.org"] = "550 5.1.1 no such mailbox"
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    assert tell(con, site)["sent"] == ["email"]
+    assert not waiting(con)
+    assert open_problems(con)["NOTIFICATION_FAILED"].startswith(
+        "Alerts are not getting through by email: ranger@x.org was refused (550 5.1.1 no")
+    # What is told about it reaches the other one, and does not go round in circles.
+    con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
+    assert notify.problems(con) == ["email"]
+    assert notify.problems(con) == [] and not waiting(con)
+    # With nobody left who takes it, it is the whole channel that fails.
+    mail.settings["to"] = ["ranger@x.org"]
+    assert notify.test(con, "email") == "ranger@x.org was refused (550 5.1.1 no such mailbox)"
+
+
+def test_what_a_reviewer_has_answered_is_not_sent_to_a_late_reader(con, mail, patience):  # noqa: F811
+    mail.refuse["ranger@x.org"] = "450 4.2.0 greylisted"
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    tell(con, site)
+    mail.refuse.clear()
+    con.execute("UPDATE incident SET user_status='false'")
+    _next_try(con)
+    assert len(mail.messages) == 1 and not waiting(con)
+
+
+def test_a_mail_that_was_taken_is_not_sent_again_over_a_rude_goodbye(con, mail, patience):  # noqa: F811
+    mail.goodbye = "500 what?"
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    assert tell(con, site) == {"sent": ["email"], "failed": {}}
+    assert len(mail.messages) == 1 and not waiting(con)
 
 
 def test_an_unfinished_channel_says_what_is_missing(con, monkeypatch):  # noqa: F811
@@ -386,6 +563,66 @@ def test_a_problem_that_lasts_is_sent_once_and_a_hiccup_is_not(con, channels, pa
     con.execute("UPDATE diagnostic SET occurred_at=? WHERE notified_at IS NULL",
                 (at(hours=-2),))
     assert notify.problems(con) == []
+
+
+def _lasts(con, days, code="WORKER_DOWN", **where):  # noqa: F811
+    """Let a problem go on for some days. Returns those on which somebody was told."""
+    told = []
+    for hour in range(0, 24 * days, 3):
+        db.condition(con, code, "error", "It is broken.", **where)
+        if notify.problems(con):
+            told.append(hour // 24)
+        _days_pass(con, 3 / 24)
+    return told
+
+
+def _days_pass(con, days):  # noqa: F811
+    for col in ("occurred_at", "last_seen_at", "notified_at", "resolved_at"):
+        con.execute(f"UPDATE diagnostic SET {col}=strftime('%Y-%m-%dT%H:%M:%S+00:00', {col},"
+                    f" '-{days * 86400:.0f} seconds') WHERE {col} IS NOT NULL")
+
+
+def test_an_outage_that_lasts_is_told_every_week(con, channels):  # noqa: F811
+    sent, _ = channels
+    assert _lasts(con, 16) == [0, 7, 14]
+    assert "This has been so since" not in sent[0][1].text
+    assert "This has been so since" in sent[2][1].text
+    assert sent[0][1].id != sent[2][1].id
+
+
+def test_an_outage_after_some_good_days_is_told_at_once(con, channels):  # noqa: F811
+    """The worker was started again and dies for good three days later. Nobody would have
+    heard of it, however long it lasted."""
+    assert _lasts(con, 1) == [0]
+    db.resolve(con, None, "WORKER_DOWN")
+    _days_pass(con, 3)
+    assert _lasts(con, 9) == [0, 7]
+
+
+def test_what_comes_and_goes_is_told_once_a_week(con, channels):  # noqa: F811
+    told = []
+    for day in range(15):
+        told += [day] * len(_lasts(con, 1))
+        db.resolve(con, None, "WORKER_DOWN")
+        _days_pass(con, 1 / 4)
+    assert 2 <= len(told) <= 3 and told[0] == 0
+
+
+def test_another_problem_of_the_same_kind_is_told_too(con, channels):  # noqa: F811
+    assert _lasts(con, 1, "METHOD_FAILED", key="a") == [0]
+    assert _lasts(con, 1, "METHOD_FAILED", key="b") == [0]
+
+
+def test_a_message_dies_with_neither_process(con, channels):  # noqa: F811
+    """One of them is killed between taking its turn and speaking."""
+    sent, _ = channels
+    db.condition(con, "DISK_LOW", "error", "The disk is full.")
+    con.execute("UPDATE diagnostic SET occurred_at=?", (at(hours=-2),))
+    turn = notify._my_turn(con)
+    assert turn.__enter__()
+    assert notify.problems(con) == [], "one at a time"
+    con.execute("UPDATE heartbeat SET at=? WHERE name=?", (at(minutes=-31), notify._TURN))
+    assert notify.problems(con) == ["slack", "email"]
 
 
 def test_a_wrong_password_is_not_tried_every_minute(con, monkeypatch, patience):  # noqa: F811

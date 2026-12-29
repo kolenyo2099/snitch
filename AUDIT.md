@@ -14,6 +14,7 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | A download that broke off once failed for ever. The library that reads images keeps the half it got and never asks again, so three attempts on three nights sent no request at all | Nothing that failed is kept, and a file is asked for twice |
 | An image that could not be read on three nights was given up, also when the whole archive was down, or the Earth Engine budget of the month used up | It is tried for as long as the checks reach back to it, which is 30 days |
 | An alert that could not be delivered was dropped after 14 hours | It is never given up, and each channel catches up by itself |
+| At a site with an old clearing still in sight, a new one was not confirmed if a cloud had covered it on the image before. Small changes are only told when they are confirmed | Each piece of ground is looked for on its own, for as long as clouds were in the way |
 | Two unrelated specks could confirm each other, and one cloudy image reset the count | An event is a place. It is confirmed when the same ground shows it again on the next clear image |
 | Images that were published late, or needed by a second method, were skipped. A site with too few clear images sent the queue in circles | Every check looks 30 days back, per method, and says what is missing |
 | A pipeline of 200 km, or two parks far apart, was accepted as a site for its small area. Images are read for the whole rectangle around it, so every single one failed, on a page that said "Being watched" | What could never be read is refused when the site is made, with the reason |
@@ -34,6 +35,9 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 | Radar activity took frost and wet soil for activity | What shifts the whole scene is taken out, and restless ground needs a larger change |
 | Thin cloud and its shadow were changes | The site's own clear weather shows them |
 | Steep ground was never left out, because the elevation could not be read without an account | It is read from public files. Forest edges no longer count as cliffs, nor the floor of a narrow valley as a slope |
+| A clearing became "high severity" on the eleventh image, though nothing had happened to it: it was compared with its own quiet weeks | A change is compared with what was there before it |
+| Switching a broken channel off threw away the alerts that waited for it, a second outage within a week was never reported, and an email that one of two readers was refused counted as sent | Alerts wait for the next channel. An outage is told again after a week, or when it comes back after a day. A refused reader is named and gets it later |
+| Scoring past images again could lose verdicts, notes and unsent alerts, and settings saved while it ran were lost or mixed in | They carry over, and one pass uses one set of settings |
 | One message for every patch, and one for every small change seen once, half of which are gone on the next image | One message per site and night. Small changes wait for a second image |
 | Snitch cried wolf about itself too. A method kept its error after it was switched off, and a site that was being watched was "not being watched properly" because someone had looked back to years without images | Only what keeps a method that is on from seeing is a problem of the site |
 

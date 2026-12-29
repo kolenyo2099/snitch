@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from affine import Affine
 
-from snitch import alerting, config, db, geo
+from snitch import alerting, config, db, geo, notify
 from snitch.alerting import Draft
 
 CRS = "EPSG:32631"
@@ -79,7 +79,11 @@ class Site:
                 self.con, run, project_id=self.project, methodology_id=self.methodology,
                 sensed_at=at, polarity=self.polarity, threshold=self.threshold,
                 aoi_area_m2=AOI_M2, title="t", sightings=sightings, drafts=drafts,
-                needed=self.needed, inherit=kind == "reanalysis")
+                needed=self.needed,
+                awaited=(notify.awaited(self.con, self.project)
+                         if kind == "reanalysis" else None))
+            for r in raised:
+                notify.hand_over(self.con, self.project, r["incident_id"], r["instead_of"])
         self.last = sightings
         return [(r["reason"], r["confidence"]) for r in raised]
 
@@ -168,6 +172,22 @@ def test_a_cloud_over_the_change_does_not_restart_the_count(con):
     site.see("2025-01-06", site.scene(hidden=[np.s_[5:25, 5:25]]))
     assert [s.state for s in site.last] == ["hidden"]
     assert site.see("2025-01-11", site.scene((HERE, 5.0))) == [("confirmed", "confirmed")]
+
+
+@pytest.mark.parametrize("needed,confirmed", [(2, "2025-01-11"), (3, "2025-01-21")])
+def test_an_old_clearing_does_not_keep_a_new_one_from_being_confirmed(con, needed, confirmed):
+    """What stands on every image has been seen often enough at once. The search has to go on
+    for the ground that was under a cloud last time."""
+    site = Site(con, needed=needed)
+    old, new = (HERE, 9.0), (THERE, 4.0)
+    for day in range(2, 30, 3):
+        site.see(f"2024-12-{day:02d}", site.scene(old))
+    told = {}
+    for n, day in enumerate(("2025-01-01", "2025-01-06", "2025-01-11", "2025-01-16",
+                             "2025-01-21", "2025-01-26")):
+        seen = site.scene(old, new) if n % 2 == 0 else site.scene(old, hidden=[THERE])
+        told.update({day: r[0] for r in site.see(day, seen)})
+    assert told == {"2025-01-01": "opened", confirmed: "confirmed"}
 
 
 def test_a_clear_look_at_normal_ground_does_restart_it(con):
@@ -267,15 +287,56 @@ def test_a_large_change_beside_a_small_known_one_does_not_wait(con):
     assert site.see("2025-01-21", site.scene(small, large)) == []
 
 
-def test_only_a_step_to_high_severity_is_news(con, monkeypatch):
-    past = [{"score": 3.05 + i / 10, "area_m2": 1e9} for i in range(20)]
+@pytest.fixture
+def busy(monkeypatch):
+    """A site with a past: something new on each of twenty dates, ever stronger."""
+    past = [{"at": f"2024-{1 + i // 2:02d}-01T00:00:00Z", "score": 3.05 + i / 10,
+             "area_m2": 1e9} for i in range(20)]
     monkeypatch.setattr(alerting, "history", lambda *a: past)
+
+
+def test_only_a_step_to_high_severity_is_news(con, busy):
     site = Site(con)
     assert site.see("2025-01-01", site.scene((HERE, 3.5))) == [("opened", "confirmed")]
     assert site.last[0].severity == "low"
     assert site.see("2025-01-06", site.scene((HERE, 4.9))) == []
     assert site.last[0].severity == "medium"
     assert site.see("2025-01-11", site.scene((HERE, 9.0))) == [("stronger", "confirmed")]
+
+
+def test_a_step_past_the_bar_somebody_set_is_news_too(con, busy, setting):
+    """"Tell me from medium severity on" has to hold for a change that starts out low."""
+    setting("notify_min_severity", "medium")
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 3.5)))
+    assert _told(con, 1, db.now()) == ("below the medium severity you asked for", False)
+    assert site.see("2025-01-06", site.scene((HERE, 4.9))) == [("stronger", "confirmed")]
+    assert _told(con, 1, db.now()) == ("opened", True)
+    assert site.see("2025-01-11", site.scene((HERE, 4.9))) == []
+
+
+def test_what_becomes_unusual_before_it_is_confirmed_does_not_wait(con, busy):
+    site = Site(con, needed=3)
+    site.see("2025-01-01", site.scene((HERE, 3.5)))
+    assert _told(con, 1, db.now()) == ("not confirmed yet", False)
+    assert site.see("2025-01-06", site.scene((HERE, 4.9))) == [("stronger", "provisional")]
+    assert _told(con, 1, db.now()) == ("opened", True)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_change_that_stays_as_it_is_never_becomes_more_severe(con, seed):
+    """From the tenth image on a site is judged by its past. A clearing that was there before
+    must not turn into something unusual that day, only because it is compared with its own
+    quiet weeks."""
+    rng = np.random.default_rng(seed)
+    site, raised = Site(con, needed=2), []
+    for n in range(24):
+        score = rng.normal(0, 0.5, SHAPE).astype("float32")
+        if n >= 2:
+            score[HERE] = 20 * rng.normal(1, 0.01) + rng.normal(0, 0.3, (10, 10))
+        raised += site.see(f"2025-{1 + n // 5:02d}-{1 + 5 * (n % 5):02d}", score)
+    assert [r for r, _ in raised] == ["opened", "confirmed"]
+    assert "only 2 images from before this change" in site.last[0].severity_basis
 
 
 def test_an_edge_that_flickers_by_a_pixel_is_not_growth(con):
@@ -311,6 +372,18 @@ def test_a_first_sighting_that_does_not_last_closes_soon(con):
     assert [e["state"] for e in site.events()] == ["closed", "open"]
 
 
+def test_a_rehearsal_looks_as_far_back_as_monitoring_does(con):
+    """A change seen in January and again in March, under cloud in between, is confirmed."""
+    site = Site(con, needed=2)
+    days = ["2025-01-01", *(f"2025-02-{d:02d}" for d in range(1, 13)), "2025-03-01"]
+    for day in days:
+        clear = day in (days[0], days[-1])
+        site.see(day, site.scene((HERE, 5.0)) if clear else site.scene(hidden=[HERE]))
+    assert con.execute("SELECT reason FROM alert ORDER BY id DESC").fetchone()[0] == "confirmed"
+    only, = _rehearse(site)
+    assert only.event.confidence == "confirmed" and len(only.told) == 2
+
+
 def test_months_of_cloud_never_close_an_event(con):
     site = Site(con)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
@@ -341,6 +414,54 @@ def test_an_event_keeps_its_worst_severity_and_explains_it_with_the_numbers_of_t
     assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
     site.see("2026-06-03", site.scene((np.s_[10:16, 10:20], 5.0)))          # 1.7%: low
     assert site.last[0].severity == "high" and "44.4%" in site.last[0].severity_basis
+
+
+def test_the_shadow_beside_a_clearing_does_not_stick_to_it(con):
+    """A small clearing is confirmed. One image shows ten times as much, and the next one the
+    clearing again. It is as large and as severe as it was."""
+    site = Site(con, needed=2)
+    small, shadow = (np.s_[10:14, 10:14], 5.0), (np.s_[10:50, 16:30], 5.0)
+    site.see("2025-01-01", site.scene(small))
+    site.see("2025-01-06", site.scene(small))
+    assert site.see("2025-01-11", site.scene(small, shadow)) == [("grew", "provisional")]
+    first = alerting.alerts(con, 1)[0]
+    assert (first["reason"], first["severity"]) == ("grew,stronger", "high")
+    assert alerting.certainty(con, first)["label"] == "growth not confirmed yet"
+    # A cloud says nothing about it, a clear look does.
+    site.see("2025-01-16", site.scene(hidden=[np.s_[:, :]]))
+    assert alerting.alerts(con, 1)[0]["id"] == first["id"]
+    assert site.see("2025-01-21", site.scene(small)) == []
+    assert site.last[0].severity == "low"
+    first = alerting.alerts(con, 1)[0]
+    assert (first["reason"], first["changed_area_m2"]) == ("confirmed", 1600)
+    assert alerting.certainty(con, first)["label"] == "confirmed"
+
+
+def test_growth_that_is_still_there_goes_on_speaking_for_the_event(con):
+    site = Site(con, needed=3)
+    small, large = (np.s_[10:14, 10:14], 5.0), (np.s_[10:50, 16:30], 5.0)
+    for day in ("2025-01-01", "2025-01-06", "2025-01-11"):
+        site.see(day, site.scene(small))
+    assert site.see("2025-01-16", site.scene(small, large)) == [("grew", "provisional")]
+    assert site.see("2025-01-21", site.scene(small, large)) == []
+    first = alerting.alerts(con, 1)[0]
+    assert (first["reason"], first["severity"]) == ("grew,stronger", "high")
+    assert site.see("2025-01-26", site.scene(small, large)) == [("confirmed", "confirmed")]
+    first = alerting.alerts(con, 1)[0]
+    assert (first["reason"], first["severity"]) == ("confirmed,stronger", "high")
+
+
+def test_what_one_image_adds_does_not_make_a_confirmed_change_more_severe(con):
+    """Less than a doubling, so it waits for a second look, and so does what it means for
+    the severity."""
+    site = Site(con, needed=2)
+    known, more = (np.s_[10:20, 10:30], 5.0), (np.s_[10:20, 34:53], 5.0)   # 5.6% and 5.3%
+    site.see("2025-01-01", site.scene(known))
+    assert site.see("2025-01-06", site.scene(known)) == [("confirmed", "confirmed")]
+    assert site.see("2025-01-11", site.scene(known, more)) == []
+    assert site.last[0].severity == "medium"
+    assert site.see("2025-01-16", site.scene(known, more)) == [("grew", "confirmed")]
+    assert site.last[0].severity == "high" and "10.8%" in site.last[0].severity_basis
 
 
 # --- the same rules, played over stored scores -----------------------------------------
@@ -406,15 +527,15 @@ def test_a_rehearsal_shows_what_other_settings_would_have_done(con):
 def test_severity_ranks_the_strongest_change_highest(polarity, strong, weak):
     past = [{"score": weak, "area_m2": 100.0}] * 20
     level, why = alerting.severity(strong, 50.0, AOI_M2, past, polarity)
-    assert level == "high" and "Stronger than anything on the 20 earlier dates" in why
+    assert level == "high" and why.startswith("Stronger than anything new on the 20 images")
     past = [{"score": strong, "area_m2": 100.0}] * 20
     level, why = alerting.severity(weak, 50.0, AOI_M2, past, polarity)
-    assert level == "low" and why.startswith("Neither stronger nor larger than on any")
+    assert level == "low" and why.startswith("Neither stronger nor larger than what was new")
 
 
 def test_severity_without_history_is_judged_by_size_and_says_so():
     level, why = alerting.severity(4.0, AOI_M2 * 0.2, AOI_M2, [], HIGHER)
-    assert level == "high" and "no earlier dates" in why and "20.0%" in why
+    assert level == "high" and "no image from before" in why and "20.0%" in why
     level, why = alerting.severity(4.0, AOI_M2 * 0.0001, AOI_M2, [], HIGHER)
     assert level == "low" and why.endswith("less than 0.1% of the site.")
 
@@ -436,6 +557,82 @@ def test_rescoring_a_history_changes_nothing_when_the_settings_are_the_same(con)
     # Nobody is told again about what they know, and re-scoring is not news either.
     con.execute("UPDATE incident SET user_status='new'")
     assert _told(con, event["id"], db.now()) == ("nothing new since the last message", False)
+
+
+def _again(site, days):
+    """Score these dates again, as ``reanalyse`` does it."""
+    for day, score in days:
+        site.see(day, score, kind="reanalysis")
+    site.con.execute("UPDATE incident SET state='superseded' WHERE NOT EXISTS (SELECT 1 FROM"
+                     f" alert WHERE incident_id=incident.id AND {db.live_alert()})")
+    return site.events()[-1]
+
+
+def test_a_verdict_survives_what_was_there_when_it_was_given(con):
+    """The clearing had grown before somebody judged it. Scoring those images again finds the
+    growth again, and that is no reason to ask again."""
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0))),
+            ("2025-01-06", site.scene((np.s_[10:20, 10:40], 5.0)))]
+    for day in days:
+        site.see(*day)
+    first = con.execute("SELECT uuid FROM alert").fetchone()["uuid"]
+    alerting.decide(con, [first], "false", "Planned felling")
+    event = _again(site, days)
+    assert (event["user_status"], event["user_note"]) == ("false", "Planned felling")
+    # What came after the verdict asks again, then as now.
+    con.execute("UPDATE incident SET decided_at='2025-01-03T00:00:00+00:00'")
+    assert _again(site, days)["user_status"] == "new"
+
+
+def test_a_note_without_a_verdict_survives_too(con):
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0)))]
+    site.see(*days[0])
+    first = con.execute("SELECT uuid FROM alert").fetchone()["uuid"]
+    alerting.decide(con, [first], note="Asked the forester on Monday")
+    assert site.events()[0]["decided_at"] is None, "a note is not a decision"
+    event = _again(site, days)
+    assert (event["user_status"], event["user_note"]) == ("new", "Asked the forester on Monday")
+
+
+def test_the_last_word_on_an_event_is_the_one_that_carries_over(con):
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0)))]
+    site.see(*days[0])
+    for verdict in ("false", "true"):
+        newest = con.execute("SELECT uuid FROM alert ORDER BY id DESC").fetchone()["uuid"]
+        alerting.decide(con, [newest], verdict)
+        assert _again(site, days)["user_status"] == verdict
+
+
+def test_what_waits_to_be_told_is_told_about_the_event_that_takes_its_place(con):
+    """The mail server is down, and meanwhile somebody changes a setting and has the past
+    scored again. The event that was to be told does not exist any more."""
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0)))]
+    site.see(*days[0])
+    old = site.events()[0]["id"]
+    notify.queue(con, site.project, [old], attempt=2)
+    new = _again(site, days)["id"]
+    assert notify.awaited(con, site.project) == {old, new}
+    assert _told(con, old, db.now()) == ("replaced by a newer result", False)
+    assert _told(con, new, db.now()) == ("opened", True)
+
+
+def test_growth_that_waits_to_be_told_is_not_lost_when_the_past_is_scored_again(con):
+    """Told on Monday, grown on Tuesday, and the next message may go out on Wednesday."""
+    site = Site(con)
+    days = [("2025-01-01", site.scene((HERE, 5.0))),
+            ("2025-01-06", site.scene((np.s_[10:20, 10:40], 5.0)))]
+    site.see(*days[0])
+    assert _told(con, 1, "2025-01-01T11:00:00+00:00") == ("opened", True)
+    site.see(*days[1])
+    new = _again(site, days)["id"]
+    assert _told(con, new, "2025-01-01T12:00:00+00:00")[0] == "too soon after the last message"
+    assert _told(con, new, "2025-01-06T12:00:00+00:00") == ("grew", True)
+    # Everything is known now, however often it is scored.
+    assert _told(con, _again(site, days)["id"], db.now())[0] == "nothing new since the last message"
 
 
 def test_history_counts_each_date_once_however_often_it_was_scored(con):
@@ -477,6 +674,43 @@ def test_a_channel_that_was_down_catches_up_without_the_others_repeating(con):
     assert _told(con, event, db.now(), "email")[1] is False
 
 
+def test_what_is_sent_is_the_alert_that_carries_the_news(con):
+    """A corner of a clearing is seen beside a cloud. Then an older image comes in, on which
+    all of it can be seen. The corner has been sent already."""
+    site = Site(con, needed=2)
+    now = datetime.now(timezone.utc)
+    for n in range(3):
+        at = (now + timedelta(days=n)).isoformat()
+        if n == 0:
+            site.see("2025-01-01", site.scene((HERE, 5.0)))
+        elif n == 1:
+            assert site.see("2025-01-11", site.scene((HERE, 5.0), hidden=[np.s_[10:17, :]])) \
+                == [("confirmed", "confirmed")]
+        else:
+            assert site.see("2025-01-06", site.scene((HERE, 5.0))) == \
+                [("confirmed", "confirmed")]
+        news = alerting.worth_telling(con, 1, "email", at)
+        alerting.mark_told(con, 1, "email", at)
+    assert news["reason"] == "confirmed" and news["alert"]["changed_area_m2"] == 10_000
+    assert alerting.worth_telling(con, 1, "slack", at)["reason"] == "opened"
+
+
+def test_growth_nobody_was_told_about_is_called_growth_when_it_is_confirmed(con):
+    """At first sight it was too small to mention."""
+    site = Site(con, needed=2, mmu=300)
+    small, more = (np.s_[10:13, 10:13], 5.0), (np.s_[10:13, 16:20], 5.0)
+    site.see("2025-01-01", site.scene(small))
+    site.see("2025-01-06", site.scene(small))
+    now = datetime.now(timezone.utc)
+    assert _told(con, 1, now.isoformat()) == ("opened", True)
+    later = (now + timedelta(days=2)).isoformat()
+    assert site.see("2025-01-11", site.scene(small, more)) == [("grew", "provisional")]
+    assert _told(con, 1, later) == ("nothing new since the last message", False)
+    assert site.see("2025-01-16", site.scene(small, more)) == [("confirmed", "confirmed")]
+    assert _told(con, 1, later) == ("grew", True)
+    assert _told(con, 1, (now + timedelta(days=9)).isoformat())[1] is False
+
+
 def test_a_reviewed_event_stays_quiet_until_it_grows(con):
     site = Site(con, needed=2)
     site.see("2025-01-01", site.scene((HERE, 5.0)))
@@ -505,7 +739,7 @@ def test_the_reader_decides_how_much_they_want_to_hear(con, setting):
     event = site.events()[0]["id"]
     con.execute("UPDATE alert SET severity='medium'")
     setting("notify_first_sighting", "never")
-    assert _told(con, event, db.now()) == ("seen once, waiting for confirmation", False)
+    assert _told(con, event, db.now()) == ("not confirmed yet", False)
     setting("notify_first_sighting", "low")
     setting("notify_min_severity", "high")
     assert _told(con, event, db.now()) == ("below the high severity you asked for", False)
@@ -520,7 +754,7 @@ def test_a_small_change_seen_once_waits_for_a_second_look(con):
     site.see("2025-01-01", site.scene((HERE, 5.0)))
     event = site.events()[0]["id"]
     con.execute("UPDATE alert SET severity='low'")
-    assert _told(con, event, db.now()) == ("seen once, waiting for confirmation", False)
+    assert _told(con, event, db.now()) == ("not confirmed yet", False)
     con.execute("UPDATE alert SET severity='high'")
     assert alerting.worth_telling(con, event, "email", db.now())["reason"] == "opened"
     con.execute("UPDATE alert SET severity='low'")

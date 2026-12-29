@@ -890,6 +890,118 @@ def test_tonights_images_do_not_wait_for_another_sites_rehearsal(site):
     assert len(runs(con, "forward", project_id=watched["id"])) == 3
 
 
+def _save(con, project, **params):
+    for name, value in params.items():
+        con.execute("UPDATE project_methodology SET params_json=json_set(params_json, ?, ?)"
+                    " WHERE project_id=?", (f"$.{name}", value, project["id"]))
+
+
+def _again(con, project, **params):
+    """Save new settings and have the past scored again with them."""
+    _save(con, project, **params)
+    db.enqueue(con, "reanalyse", {"project_id": project["id"]}, project["id"])
+    _drain(con)
+
+
+def _used(con, name):
+    """The setting each date that counts was scored with."""
+    return [json.loads(r["params_json"])[name] for r in con.execute(
+        f"SELECT params_json FROM run WHERE status='ok' AND {db.live_run()}"
+        " ORDER BY sensed_at")]
+
+
+def test_a_pass_over_the_past_keeps_to_one_set_of_settings(site):
+    """Somebody saves another threshold while it runs. That is for the images to come, or
+    for the next pass, and must not leave one half of the past judged differently."""
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    sky.on_load = lambda scene: _save(con, p, threshold=4.0)
+    _again(con, p, threshold=2.0)
+    assert _used(con, "threshold") == [2.0] * 3
+    assert json.loads(method(con, p)["params_json"])["threshold"] == 4.0
+
+
+def test_a_pass_asked_for_while_another_one_runs_does_everything_again(site):
+    """It used to take what the first one still wrote for its own work."""
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+
+    def meanwhile(scene):
+        sky.on_load = lambda scene: None
+        _save(con, p, threshold=4.0)
+        db.enqueue(con, "reanalyse", {"project_id": p["id"]}, p["id"])
+    sky.on_load = meanwhile
+    _again(con, p, threshold=2.0)
+    assert _used(con, "threshold") == [4.0] * 3
+
+
+def test_a_pass_that_was_cut_short_goes_on_where_it_stopped(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+
+    def stop(scene):
+        if len(sky.loads) == 2:
+            raise worker.StopWorker()
+    sky.loads.clear()
+    sky.on_load = stop
+    with pytest.raises(worker.StopWorker):
+        _again(con, p, threshold=2.0)
+    sky.on_load = lambda scene: None
+    _drain(con)
+    assert _used(con, "threshold") == [2.0] * 3 and len(sky.loads) == 4
+
+
+def test_learning_does_not_take_back_what_was_saved_meanwhile(site):
+    con, sky, pipeline = site
+    p = _project(con)
+
+    def meanwhile(scene):
+        sky.on_load = lambda scene: None
+        _save(con, p, threshold=4.0, harmonics=1)
+    sky.on_load = meanwhile
+    night(con, p)
+    params = json.loads(method(con, p)["params_json"])
+    assert params["threshold"] == 4.0 and params["harmonics"] == 1 and params["_stretch"]
+    # The images were first compared with what had been learned the old way, and it says so
+    # on record. Then it learned again.
+    first = con.execute("SELECT params_json FROM run WHERE kind='forward'").fetchone()
+    assert json.loads(first["params_json"])["harmonics"] == 2
+    assert _used(con, "harmonics") == [1] * 3
+    m = method(con, p)
+    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["settings"] == {"harmonics": 1}
+
+
+def test_a_verdict_given_while_the_past_is_scored_again_is_not_lost(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    sky.changed = str(ago(22).date())
+    night(con, p)
+    old = con.execute("SELECT uuid FROM alert ORDER BY id DESC").fetchone()["uuid"]
+
+    def meanwhile(scene):
+        if con.execute("SELECT COUNT(*) FROM incident").fetchone()[0] == 2:
+            alerting.decide(con, [old], "false", "Planned felling")     # too late to inherit
+    sky.on_load = meanwhile
+    _again(con, p)
+    assert [tuple(r) for r in con.execute(
+        "SELECT state, user_status, user_note FROM incident ORDER BY id")] == [
+            ("superseded", "false", "Planned felling"), ("open", "false", "Planned felling")]
+    assert {r["user_status"] for r in con.execute("SELECT * FROM alert")} == {"false"}
+
+
+def test_a_pass_queued_by_an_earlier_version_brings_its_settings(site):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    db.enqueue(con, "reanalyse", {"project_id": p["id"], "params": {"threshold": 4.5}}, p["id"])
+    _drain(con)
+    assert _used(con, "threshold") == [4.5] * 3
+    assert json.loads(method(con, p)["params_json"])["threshold"] == 4.5
+
+
 def test_rescoring_replaces_results_instead_of_adding_to_them(site):
     con, sky, pipeline = site
     p = _project(con)
@@ -920,7 +1032,7 @@ def test_a_stricter_threshold_takes_back_events_it_would_not_have_raised(site):
     sky.changed = str(ago(22).date())
     night(con, p)
     assert con.execute("SELECT state FROM incident").fetchone()["state"] == "open"
-    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 9999.0}})
+    _again(con, p, threshold=9999.0)
     assert [r["state"] for r in con.execute("SELECT state FROM incident")] == ["superseded"]
     assert not con.execute(f"SELECT 1 FROM alert WHERE {db.live_alert()}").fetchall()
 
@@ -930,9 +1042,9 @@ def test_a_setting_that_shapes_the_baseline_makes_it_learn_again(site):
     p = _project(con)
     night(con, p)
     first = method(con, p)["baseline_artifact_id"]
-    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 3.5}})
+    _again(con, p, threshold=3.5)
     assert method(con, p)["baseline_artifact_id"] == first
-    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"harmonics": 1}})
+    _again(con, p, harmonics=1)
     m = method(con, p)
     assert m["baseline_artifact_id"] != first
     used = {json.loads(r["summary_json"])["baseline_artifact_id"]
@@ -946,7 +1058,7 @@ def test_past_dates_keep_the_baseline_they_were_compared_with(site):
     pipeline.backtest(con, None, {"project_id": p["id"], "years": 1})
     night(con, p)
     m = method(con, p)
-    pipeline.reanalyse(con, None, {"project_id": p["id"], "params": {"threshold": 3.5}})
+    _again(con, p, threshold=3.5)
     for kind, expected in (("backtest", m["backtest_baseline_id"]),
                            ("reanalysis", m["baseline_artifact_id"])):
         live = con.execute(f"SELECT summary_json FROM run WHERE kind=? AND {db.live_run()}",
@@ -1028,3 +1140,21 @@ def test_reading_ahead_keeps_the_order_and_survives_a_bad_scene(site):
         assert [x for x, _, _ in got] == list(range(12))
         assert [r for _, r, _ in got] == [None if x == 7 else x * 10 for x in range(12)]
         assert [e is not None for _, _, e in got] == [x == 7 for x in range(12)]
+
+
+def test_one_overpass_under_two_names_is_one_look(site):
+    """A look at the past may have read it from another source. It must not confirm what the
+    same overpass shows now."""
+    con, _, pipeline = site
+    p = _project(con)
+    night(con, p)
+    last = datetime.fromisoformat(runs(con, status="ok")[-1]["sensed_at"].replace("Z", "+00:00"))
+
+    def looks(at, **k):
+        return len(list(pipeline._nearby_scores(con, method(con, p)["id"], at.isoformat(),
+                                                TRANSFORM, SHAPE, limit=40, **k)))
+    before = looks(last)
+    assert looks(last + timedelta(seconds=10)) == before
+    assert looks(last + timedelta(days=1)) == before + 1
+    assert looks(last - timedelta(seconds=10), later=True) == 0
+    assert looks(last - timedelta(days=1), later=True) == 1

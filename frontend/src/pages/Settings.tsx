@@ -4,7 +4,7 @@ import { Commands, Problems } from "../components/Problems";
 import {
   Confirm, ErrorBox, Facts, Field, Fold, Icon, Loading, Notice, Spinner, Switch, Tag,
 } from "../components/ui";
-import { bytes, CHANNEL, moment, plural, relative } from "../format";
+import { bytes, capital, CHANNEL, moment, plural, relative } from "../format";
 import { useAction, useApi, useTitle } from "../hooks";
 import type { Channel, Health, Setting, Settings as All, Values } from "../types";
 
@@ -184,7 +184,7 @@ function Row({ name, form }: { name: string; form: Form }) {
 }
 
 const CHOICE: Record<string, string> = {
-  low: "Low", medium: "Medium", high: "High", never: "Never, always wait for a second image",
+  low: "Low", medium: "Medium", high: "High", never: "Never, wait until it is confirmed",
 };
 
 function ChannelCard({ id, form, state, onTested }: {
@@ -202,15 +202,15 @@ function ChannelCard({ id, form, state, onTested }: {
         <Switch checked={on} disabled={form.keys[key].readOnly} onChange={(v) => form.set(key, v)}
                 label={<><strong>{CHANNEL[id]}</strong>
                   <span className="dim block">{form.keys[key].help}</span></>} />
-        {state?.enabled && last && <Tag tone={last.status === "sent" ? "good" : "bad"}
-          icon={last.status === "sent" ? "check" : "warning"} title={moment(last.at)}>
+        {state?.enabled && last && <Tag tone={last.error ? "bad" : "good"}
+          icon={last.error ? "warning" : "check"} title={moment(last.at)}>
           {last.status === "sent" ? "Last sent" : "Last one failed"} {relative(last.at)}</Tag>}
       </div>
       {on && (
         <div className="inside">
           <Rows keys={rest} form={form} />
-          {state?.enabled && last?.status === "failed" && !sent
-            && <ErrorBox error={last.error ?? "The last message could not be sent."} />}
+          {state?.enabled && last?.error && !sent
+            && <ErrorBox error={`${capital(last.error)}.`} />}
           <div className="row wrap">
             <button type="button" className="btn" disabled={!!busy || unsaved || !state?.enabled}
                     onClick={() => run("test", async () => {

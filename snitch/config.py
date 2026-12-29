@@ -93,7 +93,7 @@ SETTINGS: dict[str, Setting] = {
     "alerts.notify_first_sighting": Setting(
         "Send at first sight from", "medium",
         "A change that only one image shows is sent straight away if it is at least this "
-        "severe. Smaller ones wait until a second image confirms them.",
+        "severe. Smaller ones wait until more images confirm them.",
         choices=("low", "medium", "high", "never")),
     "alerts.notification_cooldown_hours": Setting(
         "Hours between messages", 24, "Least time between two messages about the same event.",

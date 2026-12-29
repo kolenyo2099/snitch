@@ -25,7 +25,7 @@ export default function NewSite() {
   const go = useNavigate();
   const recipes = useApi(api.recipes, []);
   const [shape, setShape] = useState<Shape | null>(null);
-  const { area, supply, asking, problem } = useArea(shape);
+  const { area, supply, asking, problem, again } = useArea(shape);
   const [chosen, setChosen] = useState<string[]>([]);
   const [settings, setSettings] = useState<Settings>({});
   const [name, setName] = useState("");
@@ -54,10 +54,11 @@ export default function NewSite() {
   const start = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (missing.length || !area) return;
+    if (missing.length) return;
     void run("start", async () => {
       const site = await api.createSite({
-        name: title, aoi_geojson: area.aoi, start: true,
+        // The server reads the area once more, so nobody has to wait for the preview.
+        name: title, aoi_geojson: area?.aoi ?? shape!, start: true,
         methods: methods.map((r) => ({ recipe_id: r.id, params: settings[r.id]?.values ?? {} })),
         schedule_cron: cron === DAILY ? undefined : cron,
         ...(radar && { s1_relative_orbit: pass.orbit!,
@@ -73,7 +74,7 @@ export default function NewSite() {
       <Step n={1} title="Where">
         <DrawMap value={shape} onDraw={setShape} onPlace={setSuggested} />
         <FromText onArea={setShape} />
-        {problem && <ErrorBox error={problem} />}
+        {problem && <ErrorBox error={problem} retry={again} />}
         {area && <Seen area={area} supply={supply} asking={asking}
                        optical={methods.some((r) => r.sensor === "S2")} />}
       </Step>
@@ -129,8 +130,9 @@ function useArea(shape: Shape | null) {
   const [supply, setSupply] = useState<Supply>();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [turn, setTurn] = useState(0);
   useEffect(() => {
-    setArea(undefined); setSupply(undefined); setProblem(undefined); setAsking(false);
+    setArea(undefined); setSupply(undefined); setProblem(undefined); setAsking(!!shape);
     if (!shape) return;
     const stop = new AbortController();
     void (async () => {
@@ -139,17 +141,18 @@ function useArea(shape: Shape | null) {
         if (stop.signal.aborted) return;
         setArea(read);
         if (read.too_large) return;
-        setAsking(true);
         const got = await api.supply(read.aoi, stop.signal).catch((e: ApiError) => (
           { optical: null, radar: null, errors: { optical: e.message, radar: e.message } }));
-        if (!stop.signal.aborted) { setSupply(got); setAsking(false); }
+        if (!stop.signal.aborted) setSupply(got);
       } catch (e) {
         if (!stop.signal.aborted) setProblem((e as Error).message);
+      } finally {
+        if (!stop.signal.aborted) setAsking(false);
       }
     })();
     return () => stop.abort();
-  }, [shape]);
-  return { area, supply, asking, problem };
+  }, [shape, turn]);
+  return { area, supply, asking, problem, again: () => setTurn((n) => n + 1) };
 }
 
 function Seen({ area, supply, asking, optical }: {

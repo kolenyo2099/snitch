@@ -5,13 +5,14 @@ import { capital, SEVERITY, story, tight, VERDICT } from "../format";
 import { Waiting } from "../hooks";
 import type { SiteEvent, Verdict } from "../types";
 import { ChipPicture, chipLabel } from "./Pictures";
-import { Icon, Tag, type IconName } from "./ui";
+import { Icon, Notice, Tag, type IconName } from "./ui";
 
 type Given = { verdict: Verdict; alert: string };
 
 /** Verdicts given on this page. They show at once, and are taken back if they could not be
- *  stored. News about an event (another alert) puts it up for review again. */
-export function useVerdicts() {
+ *  stored. News about an event (another alert) puts it up for review again. If there is some that
+ *  this page does not show yet, the server says so, and ``refresh`` gets it. */
+export function useVerdicts(refresh: () => void) {
   const [given, setGiven] = useState<Record<number, Given>>({});
   const [error, setError] = useState<string>();
   const { recount } = useContext(Waiting);
@@ -21,22 +22,50 @@ export function useVerdicts() {
     setGiven({ ...before, ...Object.fromEntries(
       events.map((e) => [e.id, { verdict, alert: e.alert }])) });
     setError(undefined);
-    try {
-      await api.decide(events.map((e) => e.alert), verdict);
-      recount();
-    } catch (e) {
+    const takeBack = (which: SiteEvent[], why: string) => {
       setGiven((later) => {
         const back = { ...later };
-        for (const { id } of events)
+        for (const { id } of which)
           if (before[id]) back[id] = before[id]; else delete back[id];
         return back;
       });
-      setError(`Your verdict was not saved. ${(e as Error).message}`);
+      setError(why);
+    };
+    try {
+      const { outdated } = await api.decide(events.map((e) => e.alert), verdict);
+      recount();
+      if (!outdated.length) return;
+      takeBack(events.filter((e) => outdated.includes(e.alert)), events.length === 1
+        ? "There is news about this event that you had not seen yet, so your verdict was not saved. "
+          + "Please look again."
+        : `There is news about ${outdated.length} of these events that you had not seen yet, so your `
+          + "verdict does not count for them. Please look again.");
+      refresh();
+    } catch (e) {
+      takeBack(events, `Your verdict was not saved. ${(e as Error).message}`);
     }
-  }, [recount]);
+  }, [recount, refresh]);
   const verdict = useCallback((e: SiteEvent): Verdict =>
     given[e.id]?.alert === e.alert ? given[e.id].verdict : e.user_status, [given]);
-  return { decide, verdict, error };
+  return { decide, verdict, error, clear: () => setError(undefined) };
+}
+
+/** Why a verdict does not count. It stays in view, because the list can be long. */
+export const NotSaved = ({ error, onClose }: { error?: string; onClose: () => void }) =>
+  error ? (
+    <div className="savebar">
+      <Notice tone="bad" action={
+        <button type="button" className="btn quiet icon-only" aria-label="Close" onClick={onClose}>
+          <Icon name="cross" /></button>}><p>{error}</p></Notice>
+    </div>) : null;
+
+/** Many people click twice where once is enough. By then the list has moved, and the second click
+ *  would land on another event, or take the verdict back. */
+function once(act: () => void) {
+  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+  window.addEventListener("click", stop, true);
+  window.setTimeout(() => window.removeEventListener("click", stop, true), 500);
+  act();
 }
 
 const CHOICES: [Verdict, IconName][] = [
@@ -50,7 +79,7 @@ export function Verdicts({ value, onChange, what }: {
     <div className="verdicts" role="group" aria-label={`Your verdict on ${what}`}>
       {CHOICES.map(([v, icon]) => (
         <button type="button" key={v} className={`btn verdict ${v}`} aria-pressed={value === v}
-                onClick={() => onChange(value === v ? "new" : v)}>
+                onClick={() => once(() => onChange(value === v ? "new" : v))}>
           <Icon name={icon} size={16} />{VERDICT[v]}
         </button>
       ))}
@@ -93,7 +122,8 @@ export function EventItem({ e, verdict, onDecide, withSite = true, picked, onPic
       <li className="event decided">
         <Icon name={CHOICES.find(([v]) => v === verdict)?.[1] ?? "check"} size={16} />
         <span className="grow"><Link to={to}>{where}</Link>: {VERDICT[verdict].toLowerCase()}</span>
-        <button type="button" className="btn quiet small" autoFocus onClick={() => onDecide("new")}>
+        <button type="button" className="btn quiet small" autoFocus
+                onClick={() => once(() => onDecide("new"))}>
           <Icon name="undo" size={15} />Undo</button>
       </li>
     );

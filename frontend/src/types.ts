@@ -360,7 +360,7 @@ export interface Setting {
   help: string;
   secret: boolean;
   choices: string[];
-  minimum: number | null;
+  minimum: number | null; maximum: number | null;
   env: string | null;
   readOnly: boolean;
 }

@@ -14,6 +14,7 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | A download that broke off once failed for ever. The library that reads images keeps the half it got and never asks again, so three attempts on three nights sent no request at all | Nothing that failed is kept, and a file is asked for twice |
 | An image that could not be read on three nights was given up, also when the whole archive was down, or the Earth Engine budget of the month used up | It is tried for as long as the checks reach back to it, which is 30 days |
 | An alert that could not be delivered was dropped after 14 hours | It is never given up, and each channel catches up by itself |
+| Only the web server knew when a site was due. While it was down nothing was checked, and an archive that was away for five minutes at the wrong moment cost a day, or a week | The worker knows it too. A check is made again until it works |
 | At a site with an old clearing still in sight, a new one was not confirmed if a cloud had covered it on the image before. Small changes are only told when they are confirmed | Each piece of ground is looked for on its own, for as long as clouds were in the way |
 | Two unrelated specks could confirm each other, and one cloudy image reset the count | An event is a place. It is confirmed when the same ground shows it again on the next clear image |
 | Images that were published late, or needed by a second method, were skipped. A site with too few clear images sent the queue in circles | Every check looks 30 days back, per method, and says what is missing |
@@ -21,7 +22,11 @@ of it, and what is still open. How things work now is in [BUILD.md](BUILD.md). T
 | Direct access to Copernicus could never work: it asked an undocumented address for keys that have to be made by hand | It takes those keys, keeps to four connections, and "Check" opens a real image |
 | A frozen January opened a "flood" of 2,000 hectares, behind which the real one in March was no news | Weather that changes the whole site is taken out first |
 | A site that saw nothing but cloud, a dead worker, a full disk: the site still read "active" | Each site says whether it is being watched, and why not. Trouble that lasts an hour is a message, and so is, once a week, that all is well |
-| One click on "Dismiss" hid that a site was not being watched, and a site without any method left passed for a watched one | What could hide a change stays until it is over, and at least one method stays on |
+| One click on "Dismiss" hid that a site was not being watched, and a site without any method left, or with one whose recipe had been deleted, passed for a watched one | What could hide a change stays until it is over, at least one method stays on, and a missing recipe is said |
+| The first screen kept its good news when every request failed, unless nobody answered at all. A proxy that answers for a server that is down looked like Snitch | Whatever is not an answer of Snitch counts as none, and nothing is claimed that is not known |
+| "False alarm", pressed in the morning on a list from the evening, silenced growth of the night that nobody had seen | A verdict counts for what its reader has seen. Lists refresh by themselves |
+| Two clicks on the map replaced an area that had been loaded from a file, the Delete key emptied the map but not the form, and where the lines of an outline crossed, half of the ground was dropped | What is saved is what is on the map, and all the ground it encloses |
+| Email that was switched on without an address passed for a way of being told | A channel can only be switched on when it can send |
 
 ## Alarms about nothing
 
@@ -49,6 +54,9 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 | Passwords could be guessed without limit through the request header | The same growing pause everywhere, and one for all addresses together |
 | The Settings page wrote the password and webhook addresses into `config.yaml`, which is under version control | They go into `data/settings.yaml`, readable for Snitch only |
 | The sign-in cookie depended on the password alone, so whoever got hold of one could try passwords on it at home | A secret of the installation is part of it |
+| Behind a proxy on the same computer everybody was let in without the password, unless a second setting said otherwise | Once there is a password, everybody needs it |
+| Started with `--root-path`, the server asked nobody for a password | It asks, whatever stands in front of the paths. A test tries every one of them |
+| Another website could show Snitch invisibly and collect the clicks | Browsers refuse to show it inside another page |
 
 ## The page
 
@@ -61,11 +69,13 @@ opening it. What changed, is it real, and is anything being missed?
 - Each image can be laid on the map, clouds and all, so "could not see" can be checked by eye.
 - The threshold of a site can be tried on all images so far, to see what it would have reported.
 - When nobody answers any more the page says so, instead of showing the last good news.
+- Two open windows do not undo each other's settings, a second click by accident does no harm, and what
+  was typed is still there after signing in again.
 - Plain words throughout, in messages too. Phones, keyboard, dark mode, screen readers.
 
 ## How this was checked
 
-- About 500 tests, without network, which give the same answer on every day of the year. The rules
+- About 600 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
@@ -73,6 +83,10 @@ opening it. What changed, is it real, and is anything being missed?
   there, old problems are closed, and the work it had queued up a dozen times over is done once.
 - All screens were used in a browser on that data, from 320 to 1,360 pixels wide.
 - The terrain rules were compared on the real elevation of 13 places.
+- Whole years of monitoring were simulated at random, with clouds, clearings, dead mail servers and
+  power cuts, and every change had to be told in time, once, and as it was.
+- Two reviews of the result by fresh eyes found twenty more faults, each with a script that proves it.
+  They are fixed, and the scripts, or tests made from them, were run again.
 
 ## Open
 

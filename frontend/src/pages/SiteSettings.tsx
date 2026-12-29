@@ -55,11 +55,13 @@ function Basics({ s, byId, onChange }: {
   s: SiteDetail; byId: Record<string, Recipe>; onChange: (s: SiteDetail) => void;
 }) {
   const { busy, error, run } = useAction();
-  const [name, setName] = useState(s.name);
-  const [notes, setNotes] = useState(s.description ?? "");
-  const [cron, setCron] = useState(s.schedule_cron);
-  const [pass, setPass] = useState<Pass>({ orbit: s.s1_relative_orbit,
-                                           direction: s.s1_pass_direction });
+  // Only what somebody has touched. Everything else follows the site, which may have been changed
+  // in another window, and saving must not undo that.
+  const [edits, setEdits] = useState<{ name?: string; notes?: string; cron?: string; pass?: Pass }>({});
+  const edit = (e: typeof edits) => setEdits((old) => ({ ...old, ...e }));
+  const name = edits.name ?? s.name, notes = edits.notes ?? s.description ?? "";
+  const cron = edits.cron ?? s.schedule_cron;
+  const pass = edits.pass ?? { orbit: s.s1_relative_orbit, direction: s.s1_pass_direction };
   const [saved, setSaved] = useState(false);
   const radar = s.methods.some((m) => byId[m.recipe_id]?.needs_orbit);
   const supply = useAction();
@@ -79,9 +81,8 @@ function Basics({ s, byId, onChange }: {
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run("save", async () => {
-      const now = await api.changeSite(s.uuid, changes);
-      onChange(now);
-      setName(now.name); setNotes(now.description ?? ""); setCron(now.schedule_cron);
+      onChange(await api.changeSite(s.uuid, changes));
+      setEdits({});
       setSaved(true);
     });
   };
@@ -89,13 +90,14 @@ function Basics({ s, byId, onChange }: {
     <form className="panel" onSubmit={save}>
       <Field label="Name">{(ids) => (
         <input type="text" {...ids} value={name} maxLength={120} required
-               onChange={(e) => setName(e.target.value)} />)}</Field>
+               onChange={(e) => edit({ name: e.target.value })} />)}</Field>
       <Field label="Notes" hint="optional">{(ids) => (
-        <textarea rows={2} {...ids} value={notes} onChange={(e) => setNotes(e.target.value)} />)}
+        <textarea rows={2} {...ids} value={notes}
+                  onChange={(e) => edit({ notes: e.target.value })} />)}
       </Field>
-      <ScheduleField value={cron} onChange={setCron} />
+      <ScheduleField value={cron} onChange={(to) => edit({ cron: to })} />
       {radar && <>
-        <OrbitField value={pass} onChange={setPass} found={found} />
+        <OrbitField value={pass} onChange={(to) => edit({ pass: to })} found={found} />
         {!found?.radar && <p><button type="button" className="btn small" disabled={!!supply.busy}
           onClick={() => supply.run("orbits", async () => setFound(await api.supply(s.aoi)))}>
           {supply.busy && <Spinner />}See which orbits pass here</button></p>}
@@ -149,11 +151,23 @@ function MethodCard({ s, m, recipe, reload }: {
 
   const change = (what: string, body: MethodChange, done?: string) => run(what, async () => {
     const got = await api.changeMethod(s.uuid, m.id, body);
-    draft.reset(); setRescore(false); reload();
+    if (what !== "on") { draft.reset(); setRescore(false); }    // those are not saved yet
+    reload();
     setNote(got.relearning ? "Saved. Snitch is learning afresh what is normal here."
       : got.job_id ? "Saved. Past images are being scored again." : done);
   });
-  if (!recipe) return null;
+  const onOff = (
+    <Switch checked={watched} disabled={!!busy} label={<>
+      <span className="sr-only">Watch for {m.name}</span>
+      <span aria-hidden="true">{watched ? "On" : "Off"}</span></>}
+            onChange={(on) => change("on", { on }, on ? "Switched on." : "Switched off. Its "
+              + "results stay on record.")} />);
+  if (!recipe)
+    return (
+      <section className="panel method" aria-label={m.name}>
+        <div className="row between top"><h3>{m.name}</h3>{onOff}</div>
+        {(error || (watched && m.error)) && <ErrorBox error={(error || m.error)!} />}
+      </section>);
   const old = m.baseline && Date.now() - Date.parse(m.baseline.to) > 1.5 * YEAR
     && s.status === "active";
   return (
@@ -163,11 +177,7 @@ function MethodCard({ s, m, recipe, reload }: {
           <h3>{m.name}{state && <> <Tag tone={state[1]}>{state[0]}</Tag></>}</h3>
           <p className="dim">{m.question}</p>
         </div>
-        <Switch checked={watched} disabled={!!busy} label={<>
-          <span className="sr-only">Watch for {m.name}</span>
-          <span aria-hidden="true">{watched ? "On" : "Off"}</span></>}
-                onChange={(on) => change("on", { on }, on ? "Switched on." : "Switched off. Its "
-                  + "results stay on record.")} />
+        {onOff}
       </div>
       {m.error && m.state === "failed" && <ErrorBox error={m.error} />}
       <p className="row wrap">

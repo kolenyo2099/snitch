@@ -35,6 +35,7 @@ const read = (s: Setting, v: unknown) => typeof v !== "string" ? v
 const differs = (s: Setting, v: unknown) => s.secret
   // What a secret holds is never sent to the browser.
   ? v === null ? !!s.set : v !== ""
+  : s.type === "bool" ? !!v !== !!s.value
   : JSON.stringify(v ?? "") !== JSON.stringify(s.value ?? "");
 
 export default function Settings() {
@@ -172,7 +173,8 @@ function Row({ name, form }: { name: string; form: Form }) {
             {s.choices.map((c) => <option key={c} value={c}>{CHOICE[c] ?? c}</option>)}</select>
         : s.type === "list"
         ? <textarea rows={2} {...ids} value={text} disabled={s.readOnly} onChange={change} />
-        : <input {...ids} value={text} disabled={s.readOnly} min={s.minimum ?? undefined}
+        : <input {...ids} value={text} disabled={s.readOnly}
+                 min={s.minimum ?? undefined} max={s.maximum ?? undefined}
                  type={s.secret ? "password" : number ? "number" : "text"}
                  step={s.type === "float" ? "any" : undefined}
                  autoComplete={s.secret ? "new-password" : "off"}
@@ -206,6 +208,7 @@ function ChannelCard({ id, form, state, onTested }: {
           icon={last.error ? "warning" : "check"} title={moment(last.at)}>
           {last.status === "sent" ? "Last sent" : "Last one failed"} {relative(last.at)}</Tag>}
       </div>
+      {form.errors[key] && <p className="error">{form.errors[key]}</p>}
       {on && (
         <div className="inside">
           <Rows keys={rest} form={form} />

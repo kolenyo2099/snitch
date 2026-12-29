@@ -343,7 +343,8 @@ tr:not(.news) td { color: var(--dim); }
   align-items: center; gap: 10px; margin-top: 16px; padding: 10px 12px 10px 18px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: var(--shadow); }
-.savebar .notice { width: 100%; margin: 0; }
+.savebar .notice { width: 100%; margin: 0; flex-wrap: nowrap; }
+.savebar .notice > .icon-only { margin: -7px -8px -7px 0; }
 .more { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-weight: 550; }
 
 /* --- overview ------------------------------------------------------------------------------------ */

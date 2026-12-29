@@ -4,7 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType 
   from "react-router";
 import { api, onRefused } from "./api";
 import { Away, Icon } from "./components/ui";
-import { useApi, useServer, useTitle, Waiting } from "./hooks";
+import { SignedIn, useApi, useServer, useTitle, Waiting } from "./hooks";
 import EventPage from "./pages/EventPage";
 import Events from "./pages/Events";
 import ImagePage from "./pages/ImagePage";
@@ -16,9 +16,17 @@ import Site from "./pages/Site";
 
 export default function App() {
   const [refusal, setRefusal] = useState<Refusal>();
+  const [signedIn, setSignedIn] = useState(0);
   useEffect(() => { onRefused((status, why) => setRefusal({ status, why })); }, []);
-  if (refusal) return <Login refusal={refusal} onIn={() => setRefusal(undefined)} />;
-  return <Inside />;
+  const enter = () => { setRefusal(undefined); setSignedIn((n) => n + 1); };
+  // The page waits underneath. A session that ends must not take along what somebody has drawn
+  // and typed since.
+  return (
+    <SignedIn.Provider value={signedIn}>
+      {refusal && <Login refusal={refusal} onIn={enter} />}
+      <div hidden={!!refusal}><Inside /></div>
+    </SignedIn.Provider>
+  );
 }
 
 function Inside() {

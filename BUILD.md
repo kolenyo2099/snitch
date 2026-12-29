@@ -64,8 +64,11 @@ When a decision is not obvious, settle it with this list.
 
 | Process | What it does | How many |
 |---|---|---|
-| `api` (`uvicorn snitch.api:app`) | REST API, the web page, the scheduler | exactly one |
+| `api` (`uvicorn snitch.api:app`) | REST API and the web page | exactly one |
 | `worker` (`python -m snitch.worker`) | reads images, scores them, sends messages | one or more |
+
+Both queue the checks that are due and keep an eye on each other (§17). The worker watches the
+sites and sends alerts even while the server is down.
 
 There is no broker and no database server. The queue is a table in SQLite:
 
@@ -74,13 +77,17 @@ There is no broker and no database server. The queue is a table in SQLite:
 - **One job per site at a time, in order.** A date is judged by what the date before it showed.
 - Checks, new images and messages go first, then photographs for what radar found (§13.3), then
   looks at the past. A long look at the past lets the others through between two images.
-- A job is tried three times. One that takes its worker down with it each time is given up and
-  reported.
+- A job that fails is tried again after 30 seconds, 1, 15 and 40 minutes (`db.PAUSES`), and then
+  given up and reported. A look at the past is given up after three tries, because somebody is
+  waiting for the answer. A check is never given up: it is made again every four hours until it
+  works, as the next one on the schedule may be a week away.
+- One that takes its worker down with it each time is given up and reported.
 - A worker that is told to stop puts its job back in the queue.
 
-The scheduler only puts jobs in the queue. It stores nothing: which checks were missed while the
-computer was off can be read from the job table, and they are made up for at the next start.
-Schedules are cron expressions in UTC, by default every night. The default does not follow the
+A check is due when the schedule has come round since the last one (`scheduler.queue_due`). Once a
+minute both processes compare the two and queue what is due. Nothing else is remembered, so a check
+that was missed because the computer was off is simply still due. Schedules are cron expressions in
+UTC, by default every night. The default does not follow the
 satellites, because asking the catalogue is one small request, while a check that waits for the
 next expected pass finds a late image a week later.
 
@@ -401,7 +408,8 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
 | `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
 | `NOTIFICATION_FAILED` | A channel does not deliver |
-| `WORKER_DOWN`, `WORKER_STUCK`, `SCHEDULER_DOWN`, `DISK_LOW` | Nothing is watched any more (§17) |
+| `WORKER_DOWN`, `WORKER_STUCK`, `DISK_LOW` | Nothing is watched any more (§17) |
+| `SERVER_DOWN` | The pages cannot be opened; the sites are still watched (§17) |
 | `SCHEDULE_INVALID` | The schedule cannot be read |
 | `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
 | `QUOTA_LOW`, `QUOTA_EXHAUSTED` | Earth Engine budget. An error if new images have to wait for the next one |
@@ -463,14 +471,19 @@ A verdict (real change, false alarm, not sure) is about the event and silences i
 grows, there is new ground to look at, and it comes back for review. "Not sure" also comes back
 when the event is confirmed. Every verdict can be undone.
 
+A verdict is given for an alert, and counts for what that alert showed. If one of those two things
+has happened since, it is refused, and the page shows the event as it is now. Otherwise a list that
+was opened in the evening could silence what grew over night (`alerting.decide`).
+
 A date that raised nothing says why: below the threshold, too small, waiting for confirmation, a
 known event going on, or not visible.
 
 Late images are judged by what was known, and past images can be scored again as a whole. One pass
 uses one set of settings, those saved when it begins; what is saved while it runs is for the images
 to come, or for the next pass. The events are then rebuilt. Verdicts, notes and what people were told
-carry over by place and time, also a verdict given while the pass runs. Growth that was there when
-somebody gave their verdict does not ask for another one.
+carry over by place and time, also a verdict given while the pass runs, or afterwards on a page that
+still shows the old event. Growth that was there when somebody gave their verdict does not ask for
+another one.
 
 ---
 
@@ -536,13 +549,21 @@ or whether an alert is raised. Without it, or when it fails, nothing is missing.
 What only one image shows so far, and is small, is listed apart as "early".
 
 Every screen says within half a minute when the server does not answer. A page that was left open
-must not go on claiming that a site is being watched.
+must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
+faults, so anything else comes from a proxy or a page about maintenance and counts as no answer.
+
+Lists refresh by themselves, except while somebody has selected something or opened further pages.
+What was decided on a page keeps its place there. If the session ends, the page waits behind the
+sign-in with everything that was typed.
 
 ### 13.2 A new site
 
 Three steps on one page: *where* (draw, load a GeoJSON or KML file, or look up a place), *what to
 watch for* (the questions of §8), *name*. Snitch shows how often the satellites really saw this
 area and, for radar, from which orbits. Watching starts right away, with the published defaults.
+
+All the ground that an outline encloses counts, on both sides of a point where its lines cross. One
+with more than 10,000 corners is thinned out, by ten metres at most, which is one pixel.
 
 Trying a method on past images and choosing another threshold comes later, in the settings of the
 site. There the real alert rules are played over the stored scores: how many events there would
@@ -623,9 +644,11 @@ GET    /overview                                 everything the first screen sho
 GET    /events                                   one entry per event; site, method, review, state,
                                                  severity, confidence, since, until, sort
 GET    /alerts/{uuid}                            the whole story of its event
-PATCH  /alerts/{uuid}                            verdict and note, for the event
+PATCH  /alerts/{uuid}                            verdict and note, for the event; 409 if there is
+                                                 news since this alert
 POST   /alerts/{uuid}/photographs                look for photographs of what radar found
-POST   /alerts/triage                            one verdict for several events
+POST   /alerts/triage                            one verdict for several events; `outdated` names
+                                                 those with news
 
 POST   /aoi/preview                              the area as Snitch reads it
 POST   /aoi/supply                               how often satellites see it, from which orbits
@@ -683,9 +706,11 @@ Settings page is generated from it. The later one of these wins:
 4. the environment, or `.env`: `SNITCH_UI__BASE_URL` is `ui: base_url`.
 
 Files are read again when they change, so a click reaches the worker without a restart. One with a
-mistake in it is reported in the log and the last good version stays in force. The page does not
+mistake in it is reported in the log and the last good version stays in force. At the start there is
+none, and Snitch says what is wrong and stops. The page does not
 write to `config.yaml`, because that is under version control: an update would collide with it, and
-a commit would publish passwords. The data folder itself cannot be changed on the page.
+a commit would publish passwords. The data folder itself cannot be changed on the page. Nor can a
+channel be switched on there that has nowhere to send to.
 
 Credentials for other services come from the environment or `.env` only (`.env.example` lists
 them). They do not appear in logs, exports or answers of the API, which says whether one is present
@@ -695,11 +720,13 @@ and no more.
 
 ## 17. Who watches the monitor
 
-A dead worker and a quiet site look the same from outside. So `api` and `worker` watch each other,
-once a minute (`watchdog.tick`):
+A dead worker and a quiet site look the same from outside. So `api` and `worker` watch each other.
+Both do the rounds once a minute (`watchdog.tick`):
 
 - Each leaves a heartbeat, and reports the other after ten minutes of silence.
-- A job without progress for three hours, or less than 1 GB of free disk space, is reported.
+- A job without progress for three hours, or less than 1 GB of free disk space, is reported. On a
+  disk that is completely full nothing can be recorded. The page looks for itself, and the worker
+  sends the message without a record.
 - Messages about this are sent directly and not through the queue, because they may have to say
   that nobody works on the queue.
 - Neither can report that the whole computer is off. That is what the sign of life is for.

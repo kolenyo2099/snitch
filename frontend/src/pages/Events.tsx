@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, type EventFilter } from "../api";
-import { EventItem, EventList, useVerdicts, Verdicts } from "../components/Events";
+import {
+  EventItem, EventList, keepPlaces, NotSaved, useVerdicts, Verdicts,
+} from "../components/Events";
 import { Empty, ErrorBox, Icon, Loading, Segmented, Spinner } from "../components/ui";
 import { plural, SEVERITY } from "../format";
 import { useAction, useApi, useRemembered, useTitle } from "../hooks";
@@ -95,25 +97,44 @@ export function EventBrowser({ filter, narrowed, withSite = true }: {
 }) {
   const [sort, setSort] = useRemembered("sort", "newest");
   const query = { ...filter, sort, limit: PAGE }, asked = JSON.stringify(query);
-  const first = useApi(() => api.events(query), [asked]);
-  const [more, setMore] = useState<{ items: SiteEvent[]; next: string | null }>();
+  const [more, setMore] = useState<{ of: unknown; items: SiteEvent[]; next: string | null }>();
   const [picked, setPicked] = useState<Set<number>>(new Set());
-  const { decide, verdict, error } = useVerdicts();
+  // New events come in by themselves, but not into the middle of what somebody is doing.
+  const busy = picked.size > 0 || !!more;
+  const first = useApi(async () => ({ asked, ...await api.events(query) }), [asked],
+                       busy ? undefined : 60);
+  const { decide, verdict, error, clear } = useVerdicts(first.reload);
   const next = useAction();
-  useEffect(() => { setMore(undefined); setPicked(new Set()); }, [asked, first.data]);
+  const shown = useRef<{ asked: string; events: SiteEvent[] }>({ asked: "", events: [] });
+  const latest = useRef(first.data); latest.current = first.data;
+  useEffect(() => setPicked(new Set()), [asked]);
+  useEffect(() => {
+    setMore(undefined);
+    const there = new Set(first.data?.items.map((e) => e.id));
+    setPicked((old) => new Set([...old].filter((id) => there.has(id))));
+  }, [first.data]);
 
   if (!first.data)
     return first.error ? <ErrorBox error={first.error} retry={first.reload} /> : <Loading />;
-  const events = [...first.data.items, ...(more?.items ?? [])];
-  const cursor = more ? more.next : first.data.next_cursor;
+  // What is listed answers this question. For a moment, the filters can be ahead of it.
+  const about = first.data.asked;
+  const later = more?.of === first.data ? more : undefined;
+  const fresh = [...first.data.items, ...(later?.items ?? [])];
+  const events = keepPlaces(fresh, shown.current.asked === about ? shown.current.events : [],
+                            (e) => verdict(e) !== e.user_status);
+  shown.current = { asked: about, events };
+  const cursor = later ? later.next : first.data.next_cursor;
   const chosen = events.filter((e) => picked.has(e.id));
+  // What has just been decided stays in the list for a while. "All" means what is still to do.
+  const open = filter.review === "waiting" ? events.filter((e) => verdict(e) === "new") : events;
   const pick = (id: number, on: boolean) => setPicked((old) => {
     const s = new Set(old);
     if (on) s.add(id); else s.delete(id);
     return s;
   });
+  const failed = first.error && <ErrorBox error={first.error} retry={first.reload} />;
   if (!events.length)
-    return (
+    return failed || (
       <Empty title={narrowed ? "No event matches these filters" : NOTHING[filter.review ?? ""] ?? "Nothing here"}>
         <p>{filter.review === "waiting" && !narrowed
           && "New changes appear here as soon as an image shows them."}</p>
@@ -122,10 +143,10 @@ export function EventBrowser({ filter, narrowed, withSite = true }: {
   return (
     <div className={first.loading ? "stale" : ""}>
       <div className="row between listhead">
-        <Everything all={events} chosen={chosen.length}
-                    onChange={(on) => setPicked(new Set(on ? events.map((e) => e.id) : []))} />
-        <span className="row"><span className="dim">{events.length < first.data.total
-          ? `${events.length} of ${plural(first.data.total, "event")}`
+        <Everything all={open.length} chosen={open.filter((e) => picked.has(e.id)).length}
+                    onChange={(on) => setPicked(new Set(on ? open.map((e) => e.id) : []))} />
+        <span className="row"><span className="dim">{fresh.length < first.data.total
+          ? `${fresh.length} of ${plural(first.data.total, "event")}`
           : plural(first.data.total, "event")}</span>
           {first.data.total > 1 && (
             <select aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -133,7 +154,7 @@ export function EventBrowser({ filter, narrowed, withSite = true }: {
               <option value="largest">Largest first</option>
             </select>)}</span>
       </div>
-      {error && <ErrorBox error={error} />}
+      {failed}
       <EventList>
         {events.map((e) => (
           <EventItem key={e.id} e={e} verdict={verdict(e)} withSite={withSite}
@@ -144,9 +165,12 @@ export function EventBrowser({ filter, narrowed, withSite = true }: {
       {cursor && (
         <p className="center"><button type="button" className="btn" disabled={!!next.busy} onClick={() =>
           next.run("more", async () => {
-            const page = await api.events({ ...query, cursor });
-            setMore({ items: [...(more?.items ?? []), ...page.items], next: page.next_cursor });
+            const of = first.data, page = await api.events({ ...query, cursor });
+            // By now the reader may have chosen another site: these are not its events.
+            if (latest.current === of)
+              setMore({ of, items: [...(later?.items ?? []), ...page.items], next: page.next_cursor });
           })}>{next.busy && <Spinner />}Show more</button></p>)}
+      <NotSaved error={error} onClose={clear} />
       {chosen.length > 0 && (
         <div className="bulk" role="region" aria-label="Verdict on the selected events">
           <span className="grow">{plural(chosen.length, "event")} selected</span>
@@ -162,14 +186,14 @@ export function EventBrowser({ filter, narrowed, withSite = true }: {
 }
 
 function Everything({ all, chosen, onChange }: {
-  all: SiteEvent[]; chosen: number; onChange: (on: boolean) => void;
+  all: number; chosen: number; onChange: (on: boolean) => void;
 }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (box.current) box.current.indeterminate = chosen > 0 && chosen < all.length;
-  }, [chosen, all.length]);
+    if (box.current) box.current.indeterminate = chosen > 0 && chosen < all;
+  }, [chosen, all]);
   return (
-    <label className="row all"><input ref={box} type="checkbox" checked={chosen === all.length}
-      onChange={(e) => onChange(e.target.checked)} />Select all</label>
+    <label className="row all"><input ref={box} type="checkbox" disabled={!all}
+      checked={all > 0 && chosen === all} onChange={(e) => onChange(e.target.checked)} />Select all</label>
   );
 }

@@ -9,7 +9,11 @@ export type Refusal = { status: 401 | 403; why: string };
 export default function Login({ refusal, onIn }: { refusal: Refusal; onIn: () => void }) {
   const [password, setPassword] = useState("");
   const { busy, error, run } = useAction();
-  useEffect(() => { document.title = "Sign in · Snitch"; }, []);
+  useEffect(() => {
+    const before = document.title;
+    document.title = "Sign in · Snitch";
+    return () => { document.title = before; };
+  }, []);
   const enter = async (e: FormEvent) => {
     e.preventDefault();
     if (await run("login", () => api.login(password))) onIn();

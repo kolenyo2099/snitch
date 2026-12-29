@@ -27,10 +27,14 @@ function style(): StyleSpecification {
 }
 
 export function bounds(...shapes: Shape[]): [Point, Point] {
-  const points = shapes.flatMap((s) => (s.type === "Polygon" ? s.coordinates
-    : s.coordinates.flat()).flat());
-  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
-  return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
+  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  for (const s of shapes)
+    for (const ring of s.type === "Polygon" ? s.coordinates : s.coordinates.flat())
+      for (const [x, y] of ring) {
+        west = Math.min(west, x); east = Math.max(east, x);
+        south = Math.min(south, y); north = Math.max(north, y);
+      }
+  return [[west, south], [east, north]];
 }
 
 /** A map with the usual controls, or undefined where the browser cannot draw one. */

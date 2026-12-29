@@ -6,11 +6,13 @@ import { Icon, Spinner } from "../components/ui";
 import type { Point, Shape } from "../types";
 import { addOutline, bounds, createMap, empty, maplibregl } from "./base";
 
-type Tool = "rectangle" | "polygon" | "select";
+/** With "static", clicks do nothing: the area came from a file, and is as it should be. */
+type Tool = "rectangle" | "polygon" | "select" | "static";
 const HINT: Record<Tool, string> = {
   rectangle: "Click one corner of the area, then the opposite one.",
   polygon: "Click each corner, then the first one again to finish.",
   select: "Drag a corner to adjust the area, or the whole area to move it.",
+  static: "The area to watch. To draw another one, choose a shape below.",
 };
 type Found = { place_id: number; display_name: string; lat: string; lon: string;
                boundingbox: [string, string, string, string] };
@@ -44,6 +46,7 @@ export default function DrawMap({ value, onDraw, onPlace }: {
       ? { bounds: bounds(value), fitBoundsOptions: { padding: 60, maxZoom: 15 } }
       : { center: [10, 25], zoom: 1.6 });
     if (!m) { setBroken(true); return; }
+    let settling = 0;
     // Not "load", which waits for the map tiles: drawing works without them.
     m.once("style.load", () => {
       m.addSource("given", { type: "geojson", data: empty });
@@ -71,12 +74,13 @@ export default function DrawMap({ value, onDraw, onPlace }: {
       });
       d.start();
       d.setMode("rectangle");
+      const areas = () => d.getSnapshot().filter((f) =>
+        f.properties.mode === "rectangle" || f.properties.mode === "polygon");
       d.on("finish", (id) => {
         const shape = d.getSnapshotFeature(id)?.geometry as Shape | undefined;
         if (!shape) return;
         // One area per site: the newest shape replaces the one before.
-        const others = d.getSnapshot().filter((f) => f.id !== id
-          && (f.properties.mode === "rectangle" || f.properties.mode === "polygon"));
+        const others = areas().filter((f) => f.id !== id);
         if (others.length) d.removeFeatures(others.map((f) => f.id!));
         say(shape);
         if (d.getMode() !== "select") {
@@ -84,10 +88,24 @@ export default function DrawMap({ value, onDraw, onPlace }: {
           d.selectFeature(id);
         }
       });
+      // Taking away a corner, or everything with the Delete key, does not count as finishing.
+      // What is saved has to be what is on the map all the same.
+      d.on("change", () => {
+        window.clearTimeout(settling);
+        settling = window.setTimeout(() => {
+          if (d.getMode() !== "select") return;             // not finished yet
+          const shape = (areas()[0]?.geometry ?? null) as Shape | null;
+          if (JSON.stringify(shape) !== drawn.current) say(shape);
+          if (!shape) use("rectangle");
+        }, 250);
+      });
       draw.current = d;
       setMap(m);
     });
-    return () => { draw.current?.stop(); draw.current = undefined; setMap(undefined); m.remove(); };
+    return () => {
+      window.clearTimeout(settling);
+      draw.current?.stop(); draw.current = undefined; setMap(undefined); m.remove();
+    };
   }, []);
 
   // An area that did not come from this map: show it, and make room for it.
@@ -98,7 +116,7 @@ export default function DrawMap({ value, onDraw, onPlace }: {
     (map.getSource("given") as maplibregl.GeoJSONSource).setData(value
       ? { type: "Feature", properties: {}, geometry: value } : empty);
     if (value) map.fitBounds(bounds(value), { padding: 60, maxZoom: 15, duration: 0 });
-    else use("rectangle");
+    use(value ? "static" : "rectangle");
   }, [map, value]);
 
   const start = (next: Tool) => {
@@ -137,8 +155,7 @@ export default function DrawMap({ value, onDraw, onPlace }: {
       }} />
       <div className="stage">
         <div ref={box} className="map tall" role="region" aria-label="Map to draw the area on" />
-        {map && <p className="hint">{value && tool === "select" ? HINT.select
-          : value ? "The area to watch." : HINT[tool === "select" ? "rectangle" : tool]}</p>}
+        {map && <p className="hint">{HINT[tool]}</p>}
       </div>
       <div className="row wrap">
         <button type="button" className="btn" aria-pressed={tool === "rectangle"} disabled={!map}

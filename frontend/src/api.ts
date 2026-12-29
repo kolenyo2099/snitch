@@ -7,14 +7,17 @@ import type {
 const BASE = "/api/v1";
 
 export class ApiError extends Error {
-  /** 0 means that nobody answered. */
-  constructor(message: string, readonly status: number) { super(message); }
+  /** A status of 0 means that Snitch did not answer. ``told`` is set when the page for signing
+   *  in says it already. */
+  constructor(message: string, readonly status: number, readonly told = false) { super(message); }
 }
 
 /** Told when the server wants a password (401) or has none to ask for (403). */
 type Refused = (status: 401 | 403, why: string) => void;
 let refused: Refused = () => {};
 export const onRefused = (tell: Refused) => { refused = tell; };
+/** How often somebody has signed in on this page. */
+let entries = 0;
 
 /** Whether the server answers. Every request finds out something about that, and a page that
  *  has been open for hours must not go on saying that all is well. */
@@ -36,7 +39,8 @@ const PATIENCE_MS = 90_000;
 
 async function request<T>(method: string, path: string, body?: unknown,
                           signal?: AbortSignal): Promise<T> {
-  let r: Response;
+  let r: Response, answer;
+  const before = entries;
   const limit = new AbortController(), stop = () => limit.abort();
   const timer = window.setTimeout(stop, PATIENCE_MS);
   signal?.addEventListener("abort", stop);
@@ -46,6 +50,9 @@ async function request<T>(method: string, path: string, body?: unknown,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    // Snitch speaks JSON, even about its own faults. Anything else comes from something in front of
+    // it that answers in its place: a proxy, a page about maintenance, another program.
+    if (r.status !== 204) answer = await r.json();
   } catch (e) {
     if (signal?.aborted) throw e;
     throw gone();
@@ -53,18 +60,14 @@ async function request<T>(method: string, path: string, body?: unknown,
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
-  if (!r.ok) {
-    const said = message((await r.json().catch(() => null))?.detail);
-    // A proxy in front of Snitch answers for it when it does not.
-    if (!said && [502, 503, 504].includes(r.status)) throw gone();
-    heard(true);
-    const why = said || r.statusText || `The server answered with ${r.status}.`;
-    if ((r.status === 401 || r.status === 403) && !path.startsWith("/auth/"))
-      refused(r.status, why);
-    throw new ApiError(why, r.status);
-  }
+  const why = r.ok ? "" : message(answer?.detail);
+  if (!r.ok && !why) throw gone();
   heard(true);
-  return r.status === 204 ? (undefined as T) : r.json();
+  if (r.ok) return answer;
+  const shut = (r.status === 401 || r.status === 403) && !path.startsWith("/auth/");
+  // Not if this request was sent before somebody signed in.
+  if (shut && before === entries) refused(r.status as 401 | 403, why);
+  throw new ApiError(why, r.status, shut);
 }
 
 /** FastAPI reports a malformed request as a list of places and complaints. */
@@ -109,13 +112,16 @@ const method = (uuid: string, id: number) => `${site(uuid)}/methodologies/${id}`
 export const api = {
   session: () => get<{ in: boolean; password_set: boolean; local: boolean; why: string | null }>(
     "/auth/status"),
-  login: (password: string) => post<void>("/auth/login", { password }),
+  login: async (password: string) => {
+    await post<void>("/auth/login", { password });
+    entries++;
+  },
   logout: () => post<void>("/auth/logout"),
 
   overview: () => get<Overview>("/overview"),
   events: (f: EventFilter) => get<Page<SiteEvent> & { total: number }>(`/events${query(f)}`),
   decide: (alerts: string[], user_status: Verdict) =>
-    post<{ updated: number }>("/alerts/triage", { uuids: alerts, user_status }),
+    post<{ updated: number; outdated: string[] }>("/alerts/triage", { uuids: alerts, user_status }),
   alert: (uuid: string) => get<AlertDetail>(`/alerts/${uuid}`),
   annotate: (uuid: string, body: { user_status?: Verdict; user_note?: string }) =>
     patch<AlertDetail>(`/alerts/${uuid}`, body),

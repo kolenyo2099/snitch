@@ -7,13 +7,19 @@ import { ApiError, server } from "./api";
 export const Waiting = createContext<{ count: number | undefined; recount: () => void }>(
   { count: undefined, recount: () => {} });
 
+/** Counts how often somebody has signed in since the page was opened. */
+export const SignedIn = createContext(0);
+
 /** Loads, reloads and keeps up to date.
  *
- *  - What is on screen stays there while new data comes in, and when it fails to come in.
+ *  - What is on screen stays there while new data comes in, and when it fails to come in. The page
+ *    has to show ``error`` then: old good news is no news.
+ *  - But the answer to one question (``deps``) never stands in for the answer to another.
  *  - ``every`` asks again after so many seconds, but only while somebody is looking. A tab
  *    that comes back to the front asks at once.
  *  - An answer that is the same as before changes nothing, so maps and forms keep still.
- *  - What failed because nobody answered is asked for again as soon as somebody does.
+ *  - What failed because nobody answered is asked for again as soon as somebody does, and what was
+ *    refused as soon as somebody has signed in.
  *  - Answers that arrive out of order, or after the page is gone, are dropped. */
 export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: number) {
   const [data, setData] = useState<T>();
@@ -22,9 +28,11 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: 
   const latest = useRef(load); latest.current = load;
   const turn = useRef(0);
   const text = useRef("");
+  const question = useRef(0), answered = useRef(0);
 
   const put = useCallback((value: T) => {
     turn.current++;                       // whatever is still on its way is older than this
+    answered.current = question.current;
     text.current = JSON.stringify(value);
     setData(value);
     setError(undefined);
@@ -37,17 +45,20 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: 
       const value = await latest.current();
       if (mine !== turn.current) return;
       const now = JSON.stringify(value);
+      answered.current = question.current;
       if (now !== text.current) { text.current = now; setData(value); }
       setError(undefined);
     } catch (e) {
-      if (mine === turn.current)
-        setError(e instanceof ApiError ? e : new ApiError(String((e as Error).message), -1));
+      if (mine !== turn.current) return;
+      if (answered.current !== question.current) { text.current = ""; setData(undefined); }
+      setError(e instanceof ApiError ? e : new ApiError(String((e as Error).message), -1));
     } finally {
       if (mine === turn.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    question.current++;
     setLoading(true);
     void reload();
     return () => { turn.current++; };
@@ -55,18 +66,18 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: 
 
   useEffect(() => {
     if (!every) return;
-    let timer = 0;
-    const tick = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(async () => { await reload(); tick(); }, every * 1000);
+    let timer = 0, over = false;
+    const wait = () => {
+      window.clearTimeout(timer);         // there is never more than one
+      if (!over && document.visibilityState === "visible")
+        timer = window.setTimeout(ask, every * 1000);
     };
-    const look = () => {
-      window.clearTimeout(timer);
-      if (document.visibilityState === "visible") { void reload(); tick(); }
-    };
-    if (document.visibilityState === "visible") tick();
+    const ask = () => { void reload().then(wait); };
+    const look = () => { if (document.visibilityState === "visible") ask(); else wait(); };
+    wait();
     document.addEventListener("visibilitychange", look);
     return () => {
+      over = true;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", look);
     };
@@ -74,6 +85,12 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[] = [], every?: 
 
   const there = useServer(), missed = error?.status === 0;
   useEffect(() => { if (there && missed) void reload(); }, [there, missed, reload]);
+  const signedIn = useContext(SignedIn);
+  useEffect(() => {
+    if (!signedIn || !error?.told) return;
+    setError(undefined);
+    void reload();
+  }, [signedIn]);
 
   return { data, error, loading, reload, put };
 }
@@ -90,8 +107,10 @@ export function useAction() {
   const run = useCallback(async (what: string, action: () => Promise<unknown>) => {
     setBusy(what); setError(undefined);
     try { await action(); return true; }
-    catch (e) { if (there.current) setError((e as Error).message); return false; }
-    finally { if (there.current) setBusy(undefined); }
+    catch (e) {
+      if (there.current && !(e instanceof ApiError && e.told)) setError((e as Error).message);
+      return false;
+    } finally { if (there.current) setBusy(undefined); }
   }, []);
   return { busy, error, run, clear: () => setError(undefined) };
 }

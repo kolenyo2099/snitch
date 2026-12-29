@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, Navigate, useParams } from "react-router";
-import { api, download, file } from "../api";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
+import { api, ApiError, download, file } from "../api";
 import { eventName, place, Tags, Verdicts } from "../components/Events";
 import { ChipPicture, chipLabel, colours, Compare } from "../components/Pictures";
 import { About } from "../components/Recipes";
@@ -20,6 +20,11 @@ export default function EventPage() {
   const { uuid = "" } = useParams();
   const [soon, setSoon] = useState(false);
   const { data: a, error, reload, put } = useApi(() => api.alert(uuid), [uuid], soon ? 4 : 120);
+  // Why a verdict did not count. That there is news often means another address, and it goes along,
+  // once: it is not to come back when the page is loaded again.
+  const passed: string | undefined = useLocation().state?.late, go = useNavigate();
+  const [late, setLate] = useState(passed);
+  useEffect(() => { if (passed) go(".", { replace: true, state: null }); }, [passed]);
   const looking = !!a?.event?.photographs?.looking;
   useEffect(() => setSoon(looking), [looking]);
   useTitle(a && `${a.event ? eventName(a.event) : "Event"}, ${a.site.name}`);
@@ -27,18 +32,35 @@ export default function EventPage() {
     return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
   // An event has one page. A link in an older message leads to where it stands today.
   const latest = a.event && a.event.alert !== uuid ? a.event.alert : a.replaced_by?.alert;
-  if (latest) return <Navigate to={`/alerts/${latest}`} replace />;
+  if (latest) return <Navigate to={`/alerts/${latest}`} replace state={{ late }} />;
   if (!a.event) return <Alone a={a} />;
-  return <Inside key={uuid} a={a} e={a.event} onChange={put} />;
+  return (
+    <>
+      {error && <ErrorBox error={error} retry={reload} />}
+      <Inside key={uuid} a={a} e={a.event} late={late}
+              onChange={(now) => { setLate(undefined); put(now); }}
+              onLate={(why) => { setLate(why); void reload(); }} />
+    </>
+  );
 }
 
 type Event = NonNullable<AlertDetail["event"]>;
 
-function Inside({ a, e, onChange }: { a: AlertDetail; e: Event; onChange: (a: AlertDetail) => void }) {
+function Inside({ a, e, late, onChange, onLate }: {
+  a: AlertDetail; e: Event; late?: string; onChange: (a: AlertDetail) => void;
+  onLate: (why: string) => void;
+}) {
   const { busy, error, run } = useAction();
   const { recount } = useContext(Waiting);
-  const save = (what: string, body: Parameters<typeof api.annotate>[1]) =>
-    run(what, async () => { onChange(await api.annotate(a.uuid, body)); recount(); });
+  const save = (what: string, body: Parameters<typeof api.annotate>[1]) => run(what, async () => {
+    try {
+      onChange(await api.annotate(a.uuid, body));
+      recount();
+    } catch (x) {
+      if (!(x instanceof ApiError && x.status === 409)) throw x;
+      onLate(x.message);
+    }
+  });
   const [writing, setWriting] = useState(false);
   // The explanation usually says them already.
   const caveats = e.caveats.filter((c) => !a.explanation_text.includes(c.text));
@@ -74,7 +96,7 @@ function Inside({ a, e, onChange }: { a: AlertDetail; e: Event; onChange: (a: Al
             <p className="note"><Icon name="note" size={16} />
               <span className="grow">{e.user_note}</span>
               <button type="button" className="btn quiet small" onClick={() => setWriting(true)}>Edit</button></p>)}
-        {error && <ErrorBox error={error} />}
+        {(error || late) && <ErrorBox error={(error || late)!} />}
       </section>
       <div className="split">
         <div>

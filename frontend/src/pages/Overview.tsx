@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Link } from "react-router";
 import { api, file } from "../api";
 import { Spark } from "../components/Chart";
-import { EventItem, EventList, keepPlaces, useVerdicts } from "../components/Events";
+import { EventItem, EventList, keepPlaces, NotSaved, useVerdicts } from "../components/Events";
 import { Problems } from "../components/Problems";
 import { ErrorBox, Icon, Loading, Notice, Segmented, State } from "../components/ui";
 import { daysAgo, plural, relative } from "../format";
@@ -15,12 +15,15 @@ export default function Overview() {
   useTitle("Overview");
   const { data, error, reload } = useApi(api.overview, [], 30);
   if (!data) return error ? <ErrorBox error={error} retry={reload} /> : <Loading />;
-  if (!data.sites.length) return <><SystemProblems data={data} reload={reload} /><First /></>;
-  return <Inside data={data} reload={reload} />;
+  const failed = error && <ErrorBox error={error} retry={reload} />;
+  if (!data.sites.length)
+    return <>{failed}<SystemProblems data={data} reload={reload} /><First /></>;
+  return <>{failed}<Inside data={data} known={!error} reload={reload} /></>;
 }
 
-function Inside({ data, reload }: { data: Data; reload: () => void }) {
-  const { decide, verdict, error } = useVerdicts();
+/** ``known`` is false when the page could not be brought up to date. */
+function Inside({ data, known, reload }: { data: Data; known: boolean; reload: () => void }) {
+  const { decide, verdict, error, clear } = useVerdicts(reload);
   const shown = useRef<SiteEvent[]>([]);
   const review = keepPlaces(data.review, shown.current, (e) => verdict(e) !== "new");
   shown.current = review;
@@ -34,12 +37,15 @@ function Inside({ data, reload }: { data: Data; reload: () => void }) {
   return (
     <>
       <header className="hello">
-        <h1>{left > 0 ? `${plural(left, "change")} to review` : "Nothing to review"}</h1>
-        <Watched sites={data.sites} />
+        <h1>{left > 0 ? `${plural(left, "change")} to review`
+          : known ? "Nothing to review" : "Overview"}</h1>
+        {known ? <Watched sites={data.sites} />
+          : <p className="watched bad"><Icon name="warning" size={18} />
+              Whether your {data.sites.length === 1 ? "site is" : "sites are"} being watched is not
+              known right now.</p>}
       </header>
       <SystemProblems data={data} reload={reload} />
       <Nudge channels={data.channels} />
-      {error && <ErrorBox error={error} />}
       <div className={`columns${groups.length ? "" : " single"}`}>
         {groups.length > 0 && (
           <section aria-label="To review">
@@ -67,6 +73,7 @@ function Inside({ data, reload }: { data: Data; reload: () => void }) {
             {data.to_review > data.review.length && (
               <Link className="more" to="/events">See all {data.to_review} events
                 <Icon name="right" size={16} /></Link>)}
+            <NotSaved error={error} onClose={clear} />
           </section>)}
         <Sites data={data} />
       </div>

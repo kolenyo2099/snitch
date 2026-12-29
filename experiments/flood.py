@@ -66,7 +66,7 @@ def under_water(image, usual, part) -> np.ndarray:
                    & (now - before < -method.SPREADS * np.maximum(spread, method.LEAST)))
 
 
-place = places.Place.load(args.name)
+place = places.Place.load(args.name, faults=True)
 learned_until = min(place.at) + timedelta(days=330)
 high, wide = place.stored["VV"].shape[1:]
 # Every square overlaps the next one by half.

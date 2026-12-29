@@ -1332,7 +1332,8 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
         if built is None:
             grid = look.data["_crs"], look.data["_transform"], look.data["VV"].shape
             try:
-                built, mapped = landcover.built_up(*grid, war.year - 1)
+                # The year as it was given: in the east, January begins in December UTC.
+                built, mapped = landcover.built_up(*grid, int(params["war_start"][:4]) - 1)
             except LookupError as e:
                 return no(str(e), _NOT_BUILT_UP)
         look.data["_built"], look.data["_unknown"] = built, np.zeros_like(built)

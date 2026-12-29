@@ -84,7 +84,7 @@ from snitch import adapters, artifacts, db, geo, landcover, photographs, worker 
 from snitch.detectors import REGISTRY as DETECTORS  # noqa: E402
 from snitch.recipes import REGISTRY as RECIPES  # noqa: E402
 
-place = places.Place.load(args.name)
+place = places.Place.load(args.name, faults=True)      # to leave them out is up to Snitch
 HEIGHT, WIDTH = place.stored["VV"].shape[1:]
 recipe = RECIPES[args.recipe]
 method = DETECTORS[recipe["detector"]].spec

@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from affine import Affine
@@ -37,10 +38,14 @@ class Place:
     change: datetime
 
     @classmethod
-    def load(cls, name: str) -> "Place":
+    def load(cls, name: str, faults: bool = False) -> "Place":
+        """Without the images that Snitch leaves out, unless their ``faults`` are what it is
+        about."""
         z = np.load(DATA / f"{name}.npz")
-        return cls(name, [moment(a) for a in z["at"]], z["orbit"].astype(int),
-                   [str(i) for i in z["ids"]], {b: z[b] for b in BANDS},
+        at, ids = [moment(a) for a in z["at"]], [str(i) for i in z["ids"]]
+        use = [i for i in range(len(at)) if faults or not fault(ids[i], at[i])]
+        return cls(name, [at[i] for i in use], z["orbit"].astype(int)[use],
+                   [ids[i] for i in use], {b: z[b][use] for b in BANDS},
                    Affine(*z["T"]), str(z["crs"]), json.loads(str(z["aoi"])),
                    moment(str(z["war"])[:10]))
 
@@ -53,6 +58,12 @@ class Place:
 
     def satellite(self, i: int) -> str:
         return self.ids[i][:3]
+
+
+def fault(scene_id: str, at: datetime) -> bool:
+    """Whether the clock of that satellite is known to have been wrong just then."""
+    from snitch import constellation    # not before replay.py has settled which copy of Snitch
+    return constellation.fault(SimpleNamespace(scene_id=scene_id, at=at)) is not None
 
 
 def moment(text) -> datetime:

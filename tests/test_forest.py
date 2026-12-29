@@ -302,7 +302,8 @@ FIELD = slice(25, 65), slice(25, 65)            #: 16 hectares in the middle of 
 def test_a_clearing_is_told_on_the_first_image_and_confirmed_by_the_next(woods, monkeypatch):
     con, radar = woods
     m = _watch(con, _site(con))
-    assert not m["baseline_error"] and radar.mapped == [radar.today.year - 1]
+    learned_until = radar.today - pipeline.LOOK_BACK
+    assert not m["baseline_error"] and radar.mapped == [learned_until.year - 1]
     assert not _alerts(con)
     radar.felled = [(radar.newest() + 1, FIELD)]
     _next(con, radar, m, monkeypatch, images=4)

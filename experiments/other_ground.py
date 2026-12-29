@@ -5,7 +5,7 @@
 
 From 29 May to 1 June 2026 the images of Sentinel-1D show ground 1.2 km away from the place that
 they are filed under. NAME is a place from data/, or a square of forest from data/forest/. Of each
-orbit up to 40 images from after the learning are tried, with ``displaced`` as it stands in
+orbit up to 40 images from after the change are tried, and at least the last 18, with ``displaced`` in
 ``snitch/registration.py``: as they are, with the ground in the window that lies 1.2 km further
 along the flight, and as if everything on the ground had become new since the last image, for which
 they are held against another place. Only the second may be refused. The rule was chosen by the
@@ -16,15 +16,13 @@ import json
 import sys
 import warnings
 from collections import defaultdict
-from datetime import timedelta
 from functools import lru_cache
-from types import SimpleNamespace
 
 import numpy as np
 
 import forest
-from places import BANDS, DATA, NOTHING, RESULTS, Place, write_result
-from snitch import constellation, registration
+from places import BANDS, DATA, NOTHING, RESULTS, Place, fault, write_result
+from snitch import registration
 
 warnings.filterwarnings("ignore")
 IMAGES = 40
@@ -54,7 +52,7 @@ class View:
         self.usual = frame.usual
 
     def fault(self, i: int) -> bool:
-        return bool(constellation.fault(SimpleNamespace(scene_id=self.names[i], at=self.at[i])))
+        return fault(self.names[i], self.at[i])
 
     def before(self, i: int) -> list[np.ndarray]:
         return [self.picture(j) for j in [k for k in self.right if k < i][-registration.BEFORE:]]
@@ -63,19 +61,18 @@ class View:
 def views(name: str):
     if (forest.FOLDER / f"{name}.npz").exists():
         z = np.load(forest.FOLDER / f"{name}.npz")
-        stored, at = {b: z[b] for b in BANDS}, [
-            forest.DAY0 + timedelta(days=float(t)) for t in z["at"]]
+        stored, at = {b: z[b] for b in BANDS}, [forest.date_of(t) for t in z["at"]]
         lon = json.loads((RESULTS / "forest-squares.json").read_text())[name]["centre"][0]
         yield View(name, 0, lambda i: _linear(stored, i), [str(s) for s in z["by"]], at,
                    int((z["at"] < forest.START - 30).sum()), lon)
         return
-    place = Place.load(name)
+    place = Place.load(name, faults=True)
     lon = place.area["coordinates"][0][0][0]
     for orbit in np.unique(place.orbit):
         mine = sorted(np.nonzero(place.orbit == orbit)[0], key=lambda i: place.at[i])
         at = [place.at[i] for i in mine]
-        learned = sum(t < place.change for t in at)
-        if learned >= 8 and len(at) - learned >= 6:
+        learned = min(sum(t < place.change for t in at), len(at) - 18)
+        if learned >= 8:
             yield View(name, int(orbit), lambda i, mine=mine: {
                 b: place.power(b, mine[i]) for b in BANDS}, [place.ids[i] for i in mine], at,
                 learned, lon)
@@ -126,7 +123,7 @@ def attempt(name: str, strangers: list[View]) -> dict:
                 if room:
                     down, right = view.way
                     far = refused(cut(picture, -down, -right), view.usual, before)
-                    right_place = far is not None and abs(far - np.hypot(down, right)) < 8
+                    right_place = far is not None and bool(abs(far - np.hypot(down, right)) < 8)
                     counts[f"{kind}: moved"][0] += right_place
                     counts[f"{kind}: moved"][1] += 1
                 if stranger.usual.shape[0] >= top + size and stranger.usual.shape[1] >= left + size:

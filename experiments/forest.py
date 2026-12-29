@@ -26,14 +26,13 @@ import warnings
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-from places import DATA, NOTHING, RESULTS, moment, write_result
-from snitch import adapters, baseline, constellation, detectors, geo, landcover, registration
+from places import DATA, NOTHING, RESULTS, fault, moment, write_result
+from snitch import adapters, baseline, detectors, geo, landcover, registration
 
 warnings.filterwarnings("ignore")
 FOLDER = DATA / "forest"
@@ -88,10 +87,8 @@ def days(stamps) -> np.ndarray:
     return np.array([(moment(s) - DAY0).total_seconds() / 86400 for s in stamps])
 
 
-def fault(satellite: str, day: float) -> bool:
-    """Snitch does not use what a satellite took while its clock was wrong."""
-    return bool(constellation.fault(SimpleNamespace(
-        scene_id=satellite, at=DAY0 + timedelta(days=float(day)))))
+def date_of(day: float) -> datetime:
+    return DAY0 + timedelta(days=float(day))
 
 
 # -- fetching a square, and dating its clearings ---------------------------------------------------
@@ -278,7 +275,7 @@ def falls(at, red, nir, swir, scl):
 class Square:
     def __init__(self, name: str):
         z = np.load(FOLDER / f"{name}.npz")
-        right = [not fault(*of) for of in zip(z["by"], z["at"])]
+        right = [not fault(str(by), date_of(day)) for by, day in zip(z["by"], z["at"])]
         self.name, self.at, self.known = name, z["at"][right], {}
         self.stored = {p: z[p][right] for p in POLS}
         self.learn, self.watch = np.where(self.at < START - 30)[0], np.where(self.at >= START)[0]

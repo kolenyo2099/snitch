@@ -819,6 +819,16 @@ def test_looking_back_dates_destruction_by_the_side_that_sees_it(town, client, m
     assert photographed_before() == after and asked, "so another photograph is needed"
 
 
+def test_the_map_is_of_the_year_before_the_fighting(town):
+    """In the east 1 January begins while it is still December in Greenwich, and what counted was
+    the map of another year before."""
+    con, radar = town
+    scheduler.check_now(con, _site(con, radar, war_start=f"{radar.now.year}-01-01")["project_id"])
+    while not radar.mapped:
+        assert worker.run_one(con)
+    assert set(radar.mapped) == {radar.now.year - 1}
+
+
 def _shelled(radar, began, strength=2.8, where=np.s_[25:65, 25:65]):
     """A part of the town is hit house by house: the echo goes up here and down there, by about
     as much as one image differs from the next anyway."""

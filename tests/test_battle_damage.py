@@ -206,7 +206,7 @@ class Radar:
         #: orbit: (days since it came by last, how far back it goes)
         self.orbits = {64: (2, 900), 137: (7, 900), 100: (4, 900), 8: (5, 80)}
         self.destroyed = self.now - timedelta(days=HIT)
-        self.broken, self.read = False, []
+        self.broken, self.read, self.hidden = False, [], set()
 
     def health(self):
         return {"adapter": self.name, "ok": True}
@@ -248,6 +248,8 @@ class Radar:
             out[b] = texture * rng.gamma(4.4, 1 / 4.4, (height, width))
             if scene.at >= self.destroyed:
                 out[b][40:56, 40:56] *= 4
+            if scene.scene_id in self.hidden:       # half of it was never sent to the ground
+                out[b][:, : width // 2] = np.nan
         return {**{b: v.astype("float32") for b, v in out.items()}, "_crs": target_crs,
                 "_transform": transform, "_resolution_m": resolution}
 
@@ -402,6 +404,8 @@ def test_a_site_that_is_mostly_fields_says_what_is_watched(town):
     assert "only watched on 1" in said["AREA_EXCLUDED", "info"]
     alert = con.execute("SELECT * FROM alert WHERE confidence='confirmed'").fetchone()
     assert alert, "the destroyed streets lie in the part that is"
+    assert alert["severity"] == "high", "a fifth of the ground that counts"
+    assert "of the ground that is watched" in alert["severity_basis"]
     summary = json.loads(con.execute("SELECT summary_json FROM run ORDER BY id DESC").fetchone()
                          ["summary_json"])
     assert summary["valid_fraction"] == 1.0, "fields are no clouds"
@@ -485,6 +489,30 @@ def test_looking_back_goes_to_the_start_of_the_fighting_and_opens_nothing(town, 
     assert min(r["sensed_at"] for r in looked) > (radar.now - timedelta(days=201)).isoformat()
     assert len(radar.read) - read < 2 * len(looked), "the time before is known already"
     assert con.execute("SELECT COUNT(*) n FROM incident").fetchone()["n"] == events
+
+
+def test_an_orbit_whose_images_turn_out_useless_is_left_out(town):
+    """The catalogue does not say that half of an image is empty. What counts is how many
+    showed the town."""
+    con, radar = town
+    war = radar.now - timedelta(days=WAR)
+    scenes = [s for s in radar.search(AOI, war - timedelta(days=365), war)
+              if s.relative_orbit == 64]
+    radar.hidden = {s.scene_id for s in scenes[::2]}
+    m = _watch(con, _site(con, radar))
+    planes = json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?",
+                                    (m["baseline_artifact_id"],)).fetchone()["meta_json"])
+    assert len(scenes) > 24 and pwtt.orbits(planes["bands"]) == {64, 137}
+    con.execute("DELETE FROM job")
+    radar.hidden = {s.scene_id for s in scenes[5:]}
+    from snitch import pipeline
+    out = pipeline.fit_baseline(con, None, {"project_id": m["project_id"],
+                                            "methodology_id": m["id"]})
+    assert out["fitted"]
+    m = db.methodology(con, m["project_id"], m["id"])
+    planes = json.loads(con.execute("SELECT meta_json FROM artifact WHERE id=?",
+                                    (m["baseline_artifact_id"],)).fetchone()["meta_json"])
+    assert pwtt.orbits(planes["bands"]) == {137}
 
 
 def test_an_archive_that_hangs_up_is_no_lack_of_images(town):

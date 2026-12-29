@@ -1137,31 +1137,11 @@ def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
     picture."""
     from snitch import status
     from test_photographs import Archive
-    from snitch.recipes import REGISTRY
     con, sky, _ = site
-    margins, plain = [], sky.load
-
-    def load(scene, aoi, bands, resolution=None, target_crs=None, buffer_px=0):
-        margins.append(buffer_px)
-        data = plain(scene, aoi, bands)
-        if sky.changed and scene.datetime[:10] >= sky.changed:
-            for b in ("VV", "VH"):
-                data[b][CLEAR, CLEAR] /= 10             # open water: 10 dB darker
-        return _with_surroundings(data, buffer_px)
-    sky.load, sky.orbits = load, (110,)
     archive = Archive()
-    monkeypatch.setattr(adapters, "first_healthy",
-                        lambda prefs, sensor=None: archive if sensor == "S2" else sky)
-    p = _project(con)
-    _drawn_to_fit(con, sky)
-    recipe = REGISTRY["flood_radar"]
-    for dem_layer in ("slope_deg", "hand_m"):
-        monkeypatch.setattr(dem, dem_layer, lambda crs, transform, shape, *more: np.zeros(shape))
-    con.execute("UPDATE project SET recipe_id=?, s1_relative_orbit=110,"
-                " s1_pass_direction='DESCENDING', params_json=?",
-                (recipe["id"], json.dumps(recipe["defaults"])))
+    margins, p = _by_a_river(con, sky, monkeypatch, archive, np.s_[CLEAR, CLEAR], 10.0)
     changed = sky.changed = str(ago(12).date())
-    night(con, con.execute("SELECT * FROM project WHERE id=?", (p["id"],)).fetchone())
+    night(con, p)
     e = status.events(con)["items"][0]
     assert len(set(margins)) == 1, "every image of a site is read the same way"
     assert 2 * margins[0] + min(SHAPE) >= registration.WIDE_PX, "and with enough ground"
@@ -1169,6 +1149,46 @@ def test_a_flood_is_shown_next_to_the_dry_ground_too(site, monkeypatch):
     assert e["photographs"]["before"]["taken"] < changed <= e["photographs"]["after"]["taken"]
     assert len({str(shown[side]["size"]) for shown in (e["pictures"], e["photographs"])
                 for side in ("before", "after")}) == 1, "the same piece of ground"
+
+
+def test_a_flood_that_fills_the_site_is_reported(site, monkeypatch):
+    """Where everything that can be under water is, all that the method watches darkens at once,
+    as it does in a frost. The land around it, which stayed dry, says that this was no frost."""
+    from snitch import status
+    con, sky, _ = site
+    _, p = _by_a_river(con, sky, monkeypatch, sky, np.s_[:, :], 3.5)
+    sky.changed = str(ago(12).date())
+    night(con, p)
+    event, = status.events(con)["items"]
+    # All of it but the edge, which is averaged with the dry ground outside.
+    assert event["area_m2"] > 0.95 * 340 * 340
+    assert "DETECTOR_ASSUMPTION" not in {c["code"] for c in event["caveats"]}, "no frost"
+
+
+def _by_a_river(con, sky, monkeypatch, photographs, flooded, times):
+    """A small site that is watched for floods. When one comes, the echo of ``flooded`` ground is
+    so many times weaker. Returns how much was read around the site, and the site."""
+    from snitch.recipes import REGISTRY
+    margins, plain, recipe = [], sky.load, REGISTRY["flood_radar"]
+
+    def load(scene, aoi, bands, resolution=None, target_crs=None, buffer_px=0):
+        margins.append(buffer_px)
+        data = _with_surroundings(plain(scene, aoi, bands), buffer_px)
+        if sky.changed and scene.datetime[:10] >= sky.changed:
+            for b in ("VV", "VH"):
+                data[b][buffer_px:, buffer_px:][:SHAPE[0], :SHAPE[1]][flooded] /= times
+        return data
+    sky.load, sky.orbits = load, (110,)
+    monkeypatch.setattr(adapters, "first_healthy",
+                        lambda prefs, sensor=None: photographs if sensor == "S2" else sky)
+    p = _project(con)
+    _drawn_to_fit(con, sky)
+    for layer in ("slope_deg", "hand_m"):
+        monkeypatch.setattr(dem, layer, lambda crs, transform, shape, *more: np.zeros(shape))
+    con.execute("UPDATE project SET recipe_id=?, s1_relative_orbit=110,"
+                " s1_pass_direction='DESCENDING', params_json=?",
+                (recipe["id"], json.dumps(recipe["defaults"])))
+    return margins, con.execute("SELECT * FROM project WHERE id=?", (p["id"],)).fetchone()
 
 
 def test_a_crash_after_storing_the_result_does_not_store_it_twice(site):

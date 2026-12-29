@@ -36,9 +36,9 @@ RETIRED = {"cdse": "Copernicus Data Space", "gee": "Google Earth Engine"}
 #: not wrong, as long as the computer has the memory for it.
 MAX_GRID_PIXELS = 50_000_000
 
-#: The memory that the worker needs, most of it while it learns what is normal. Measured from 50 to
-#: 400 km² with photographs. Battle damage takes about three.
-GB_PER_1000_KM2 = 5.0
+#: The memory that the worker needs for what it reads, most of it while it learns what is normal.
+#: Measured from 50 to 400 km².
+GB_PER_1000_KM2 = {"S2": 5.0, "S1": 3.3}
 
 
 #: A search that reaches this many items is cut off, and says so. Three years over the
@@ -362,9 +362,9 @@ def frame(aoi: dict, res: float = 10.0, crs: str | None = None) -> tuple[int, in
             max(1, int(np.ceil(east / res)) - left))
 
 
-def frame_km2(aoi: dict) -> float:
+def frame_km2(aoi: dict, around_px: int = 0) -> float:
     *_, height, width = frame(aoi)
-    return height * width / 1e4
+    return (height + 2 * around_px) * (width + 2 * around_px) / 1e4
 
 
 def too_large(km2: float, res: float = 10.0) -> str | None:

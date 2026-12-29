@@ -48,4 +48,5 @@ limitations:
   - "Ground that is always busy, such as a car park, needs a larger change to stand out."
   - "What changes on the whole site at once is taken for weather. Draw the area larger than the facility."
   - "Steep slopes are left out, because radar distorts them."
+  - "The archive places its radar images only roughly. Snitch puts them on top of each other, but the outline of a change can still lie some tens of metres beside it."
   - "It sees the site every six to twelve days, because only images taken from the same angle can be compared."

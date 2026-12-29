@@ -348,8 +348,11 @@ def aoi_preview(body: AoiIn):
     """The area as Snitch reads it, and whether it is one it can watch."""
     aoi = _area(body.aoi_geojson)
     ground = adapters.frame_km2(aoi)
+    # Radar takes less, but some radar methods read the land around the site as well.
+    around = adapters.frame_km2(aoi, max(d.spec.surroundings_px for d in DETECTORS.values()))
+    gb = adapters.GB_PER_1000_KM2
     return {"aoi": aoi, "area_km2": geo.area_km2(aoi), "slow": ground > SLOW_KM2,
-            "memory_gb": round(ground / 1000 * adapters.GB_PER_1000_KM2, 1),
+            "memory_gb": round(max(ground * gb["S2"], around * gb["S1"]) / 1000, 1),
             "too_large": adapters.too_large(ground), "analysis_crs": geo.utm_crs(aoi)}
 
 

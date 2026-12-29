@@ -86,8 +86,11 @@ from snitch.recipes import REGISTRY as RECIPES  # noqa: E402
 
 place = places.Place.load(args.name)
 HEIGHT, WIDTH = place.stored["VV"].shape[1:]
-#: What the file has around the site: enough for battle damage, which reads 100 m beyond it.
-MARGIN = 10
+recipe = RECIPES[args.recipe]
+method = DETECTORS[recipe["detector"]].spec
+#: What has to be left around the site: 100 m for battle damage, and two kilometres for forests
+#: and floods, which take a file of 8 km.
+MARGIN = max(method.kernel_radius_px, method.surroundings_px) + 8
 to_degrees = Transformer.from_crs(place.crs, 4326, always_xy=True).transform
 corner = place.transform * (MARGIN, MARGIN)
 wide, high = WIDTH - 2 * MARGIN, HEIGHT - 2 * MARGIN
@@ -144,9 +147,8 @@ once, ask = {}, landcover.built_up
 landcover.built_up = lambda *a: once.get(str(a)) or once.setdefault(str(a), ask(*a))
 
 worker._load_handlers()
-recipe = RECIPES[args.recipe]
 fighting = f"{place.change:%Y-%m-%d}"
-orbit = None if DETECTORS[recipe["detector"]].spec.every_orbit else (
+orbit = None if method.every_orbit else (
     args.orbit or int(np.bincount(place.orbit).argmax()))
 settings = {**recipe["defaults"], **json.loads(args.settings)}
 if "war_start" in settings:
@@ -174,12 +176,12 @@ while day <= last:
             pass
     day += timedelta(days=args.every)
 
-method = con.execute("SELECT * FROM project_methodology").fetchone()
-if not method["baseline_artifact_id"]:
-    sys.exit(f"{args.name}: could not learn: {method['baseline_error']}")
+watched = con.execute("SELECT * FROM project_methodology").fetchone()
+if not watched["baseline_artifact_id"]:
+    sys.exit(f"{args.name}: could not learn: {watched['baseline_error']}")
 learned = con.execute("SELECT meta_json FROM artifact WHERE id=?",
-                      (method["baseline_artifact_id"],)).fetchone()
-with rasterio.open(artifacts.local_path(con, method["baseline_artifact_id"])) as f:
+                      (watched["baseline_artifact_id"],)).fetchone()
+with rasterio.open(artifacts.local_path(con, watched["baseline_artifact_id"])) as f:
     bands, grid = json.loads(learned["meta_json"])["bands"], f.transform
     judged = geo.rasterise(site, place.crs, grid, f.shape)
     if "BUILT:coef0" in bands:
@@ -201,7 +203,7 @@ for r in runs:
 events = len({a["incident_id"] for a in alerts})
 sure = len({a["incident_id"] for a in confirmed})
 result = {
-    "version": DETECTORS[recipe["detector"]].spec.version,
+    "version": method.version,
     "method": recipe["id"], **({"orbit": orbit} if orbit else {}),
     "watched": f"{args.start} for {args.days} days", "change": fighting,
     "judged_km2": round(hectares / 100, 1), "scored": len(runs), "events": events,

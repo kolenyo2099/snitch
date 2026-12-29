@@ -171,6 +171,51 @@ def test_frozen_fields_are_not_a_flood():
     assert (r.score >= 1.25)[25:45, 25:45].mean() > 0.95
 
 
+def test_rain_on_the_fields_makes_no_flood_of_the_rest():
+    """Wet soil returns more. What only stays as it was, or loses a little, is not under water
+    because everything around it got brighter."""
+    det = S1RatioFlood()
+    base = _fitted(det, _stack(12, shape=(80, 80)))
+    _, target = _stack(1, shape=(80, 80))[0]
+    target["VH"][:] *= _db(3)
+    target["VH"][20:50, 20:50] *= _db(-5.5)
+    r = det.score(0.0, target, base, {"threshold": 1.25})
+    assert not (r.score >= 1.25).any()
+
+
+@pytest.mark.parametrize("share, swing, found, said", [
+    (0.2, 1.3, 0.90, False), (0.4, 1.3, 0.90, False), (0.45, 1.8, 0.85, False),
+    (0.7, 1.3, 0.40, True), (1.0, 1.3, 0.40, True)])
+def test_a_large_flood_does_not_hide_itself(share, swing, found, said):
+    """Oleshky below the Kakhovka dam, 9 June 2023: a quarter of the site was under water. That
+    pulled the site's median down, a part of it was taken for weather, and a third of the flood
+    was not marked. Where more than half of a site was flooded, nothing was."""
+    det, rng = S1RatioFlood(), np.random.default_rng(3)
+
+    def scene():
+        """No field returns the same on two dates, whatever the weather."""
+        mood = _smooth(rng.normal(0, 1, (160, 160)))
+        return {pol: _speckle(level, (160, 160)) * _db(swing * mood)
+                for pol, level in (("VV", 0.10), ("VH", 0.025))}
+    base = _fitted(det, [(i * 12.0, scene()) for i in range(20)])
+    now, wet = scene(), np.zeros((160, 160), bool)
+    wet[:, :round(160 * share)] = True
+    now["VH"][wet] *= _db(-6.5)
+    r = det.score(400.0, now, base, {"threshold": 1.25})
+    marked = r.score >= 1.25
+    assert marked[wet].mean() > found
+    assert not wet.all() or r.aux["scene_shift_db"] < -4 + 0.01
+    assert share == 1.0 or marked[:, round(160 * share) + 6:].mean() < 0.02
+    assert bool(r.notes) == said
+
+
+def _smooth(noise, reach=8):
+    """The same noise at the size of fields, varying by 1."""
+    from scipy.ndimage import gaussian_filter
+    field = gaussian_filter(noise, reach)
+    return field / field.std()
+
+
 def test_a_field_whose_return_always_swings_is_not_a_flood():
     """The same drop is news on steady ground and ordinary on ground that keeps being
     ploughed, sown and mown."""

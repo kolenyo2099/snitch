@@ -696,12 +696,19 @@ class S1RatioFlood:
                                     "maximum": 3.0},
                       "max_slope_deg": {"type": "number", "default": 5.0}},
         kernel_radius_px=5,             # 50 m, as published
+        # Two kilometres. A flood can fill the whole site. The hills and the land around it, which
+        # it does not fill, tell what the weather did.
+        surroundings_px=200,
     )
     POLS = ("VV", "VH")
     #: Below normal by this many times the ground's own spread, or it is not news.
     SPREADS, LEAST = 2.0, 0.5
     #: Water is darker than this in any wind, in decibels.
     DARK = {"VH": -17.0, "VV": -12.0}
+    #: So much, in decibels, is taken for frost or drought when all the ground is darker than
+    #: usual. Frozen ground falls further, but hardly ever by as much more as water does. And
+    #: with more left out, a flood that covered most of the ground was not seen at all.
+    WEATHER = 2.5
 
     def levels(self, sample, params) -> dict:
         return _shifts(sample, self.POLS)
@@ -723,23 +730,33 @@ class S1RatioFlood:
               params: dict) -> DetectorResult:
         pol = _pols(params, "VH")[0]
         usual = baseline["coef"][pol][0]
-        now = _db(_average(target[pol], self.spec.kernel_radius_px))
-        # Frost and drought darken everything. A flood darkens some of it.
-        weather = min(_shift(now, usual), 0.0)
-        drop = now - weather - usual
-        with np.errstate(invalid="ignore", divide="ignore"):
-            ratio = (now - weather) / np.minimum(usual, -1.0)
-            unusual = drop < -self.SPREADS * np.maximum(baseline["sigma"][pol], self.LEAST)
-            ratio = np.where(unusual & (now < self.DARK[pol]), ratio, np.minimum(ratio, 1.0))
+        now = _db(_average(params.get("_recorded", target)[pol], self.spec.kernel_radius_px))
+        spread = self.SPREADS * np.maximum(baseline["sigma"][pol], self.LEAST)
         valid = np.isfinite(now) & np.isfinite(usual)
+
+        def against(weather: float) -> tuple[np.ndarray, np.ndarray]:
+            drop = now - weather - usual
+            with np.errstate(invalid="ignore", divide="ignore"):
+                ratio = (now - weather) / np.minimum(usual, -1.0)
+                news = (drop < -spread) & (now < self.DARK[pol])
+                return drop, np.where(news, ratio, np.minimum(ratio, 1.0))
+        # Frost and drought darken everything, and a flood darkens some of it. What is under
+        # water says nothing about the weather, or the larger a flood, the smaller it looks.
+        shift = min(_shift(now, usual), 0.0)
+        weather, better = max(shift, -self.WEATHER), 1.0
+        while better > 0.01:
+            drop, ratio = against(weather)
+            dry = valid & (ratio < self.spec.default_threshold)
+            better = min(_shift(now[dry], usual[dry]), 0.0) - weather
+            weather += better if better > 0.01 else 0.0
         notes = _too_short(baseline, self.spec)
         if weather < -1.5:
             notes.append(
-                f"The whole site returned {-weather:.1f} dB less than usual, which is what "
-                "frozen or very dry ground does. That much was left out, so a flood that "
-                "covers most of the site would look smaller than it is.")
+                f"This site and the land around it returned {-shift:.1f} dB less than usual, "
+                f"which is what frozen or very dry ground does. {-weather:.1f} dB were left out "
+                "for that, so a flood that covers most of it would look smaller than it is.")
         aux: dict = {"polarisation": pol, "baseline_n_obs": baseline["n_obs"],
-                     "scene_shift_db": weather,
+                     "scene_shift_db": shift,
                      "threshold_mode": params.get("threshold_mode", "fixed"),
                      "_residuals": {f"{pol.lower()}_db": drop}}
         if params.get("threshold_mode") == "otsu":

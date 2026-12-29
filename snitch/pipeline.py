@@ -1601,9 +1601,10 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
         extra = {"_orbit": scene.relative_orbit, "_recorded": look.shown,
                  "_echoes": {o: (_echo(path) for _, path in held)
                              for o, held in together.items()}}
-    elif det.spec.id == "radd_probabilistic":
-        extra = {"_recorded": look.shown, **_so_far(con, det, m["id"], scene.datetime,
-                                                    transform, ~look.invalid)}
+    elif det.spec.surroundings_px:
+        extra = {"_recorded": look.shown}
+        if det.spec.id == "radd_probabilistic":
+            extra |= _so_far(con, det, m["id"], scene.datetime, transform, ~look.invalid)
     result = det.score(_days(scene.datetime), data, base, {**params, **extra})
     score = np.where(result.valid & ~look.invalid, result.score, np.nan).astype("float32")
 

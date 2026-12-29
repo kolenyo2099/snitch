@@ -125,6 +125,11 @@ def test_a_large_area_says_how_much_memory_it_takes(client):
         box(10, 0, 10.285, 0.285))}).json()
     assert seen["area_km2"] == pytest.approx(1000, rel=0.02)
     assert seen["slow"] and not seen["too_large"] and seen["memory_gb"] == 5.0
+    # With the two kilometres around it, a strip of 2 by 266 km is three times as much.
+    strip = client.post(f"{V1}/aoi/preview", json={"aoi_geojson": aoi_of(
+        box(10, 0, 10.018, 2.4))}).json()
+    assert strip["area_km2"] == pytest.approx(530, rel=0.02)
+    assert strip["memory_gb"] == pytest.approx(3.3 * 6 * 270 / 1000, abs=0.1)
 
 
 @pytest.mark.parametrize("corner", [(0.02, 0.02), (0.05, 0.001)])

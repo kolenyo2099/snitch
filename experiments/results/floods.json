@@ -1,0 +1,318 @@
+{
+ "2.0 bakhmut": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1494,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.0 chernivtsi": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1629,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.0 marinka": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 819,
+   "something_marked": 20,
+   "more_than_1_percent": 6,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-04-21: 4 %",
+    "2023-01-10: 2 %",
+    "2023-01-18: 1 %"
+   ]
+  }
+ },
+ "2.0 oleshky8": {
+  "version": "2.0",
+  "learned_until": "2023-04-25",
+  "dry": {
+   "judged": 539,
+   "something_marked": 14,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-07-08: 1 %",
+    "2023-07-08: 1 %",
+    "2023-06-26: 0 %"
+   ]
+  },
+  "2 to 20 percent under water": {
+   "judged": 43,
+   "of_that_marked_percent": 66
+  },
+  "20 to 35 percent under water": {
+   "judged": 35,
+   "of_that_marked_percent": 31
+  },
+  "35 to 50 percent under water": {
+   "judged": 18,
+   "of_that_marked_percent": 13
+  },
+  "50 to 100 percent under water": {
+   "judged": 15,
+   "of_that_marked_percent": 1
+  }
+ },
+ "2.0 platte": {
+  "version": "2.0",
+  "learned_until": "2018-10-24",
+  "dry": {
+   "judged": 245,
+   "something_marked": 7,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %"
+   ]
+  },
+  "2 to 20 percent under water": {
+   "judged": 127,
+   "of_that_marked_percent": 74
+  },
+  "20 to 35 percent under water": {
+   "judged": 30,
+   "of_that_marked_percent": 31
+  }
+ },
+ "2.0 popasna": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.0 rubizhne": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 19,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-02-06: 2 %",
+    "2023-02-23: 1 %",
+    "2022-12-05: 1 %"
+   ]
+  }
+ },
+ "2.0 suceava": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1629,
+   "something_marked": 139,
+   "more_than_1_percent": 52,
+   "more_than_5_percent": 1,
+   "worst": [
+    "2022-03-18: 6 %",
+    "2022-03-17: 5 %",
+    "2022-03-30: 5 %"
+   ]
+  }
+ },
+ "2.0 ternopil": {
+  "version": "2.0",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1206,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.0 uzhhorod": {
+  "version": "2.0",
+  "learned_until": "2022-01-13",
+  "dry": {
+   "judged": 1647,
+   "something_marked": 9,
+   "more_than_1_percent": 1,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-03-15: 2 %",
+    "2022-03-27: 0 %",
+    "2022-04-20: 0 %"
+   ]
+  }
+ },
+ "2.1 bakhmut": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1494,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.1 chernivtsi": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1629,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.1 marinka": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 819,
+   "something_marked": 17,
+   "more_than_1_percent": 7,
+   "more_than_5_percent": 1,
+   "worst": [
+    "2022-04-21: 11 %",
+    "2022-04-21: 4 %",
+    "2022-05-03: 2 %"
+   ]
+  }
+ },
+ "2.1 oleshky8": {
+  "version": "2.1",
+  "learned_until": "2023-04-25",
+  "dry": {
+   "judged": 539,
+   "something_marked": 14,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-07-08: 1 %",
+    "2023-07-08: 1 %",
+    "2023-06-26: 0 %"
+   ]
+  },
+  "2 to 20 percent under water": {
+   "judged": 43,
+   "of_that_marked_percent": 82
+  },
+  "20 to 35 percent under water": {
+   "judged": 35,
+   "of_that_marked_percent": 70
+  },
+  "35 to 50 percent under water": {
+   "judged": 18,
+   "of_that_marked_percent": 63
+  },
+  "50 to 100 percent under water": {
+   "judged": 15,
+   "of_that_marked_percent": 27
+  }
+ },
+ "2.1 platte": {
+  "version": "2.1",
+  "learned_until": "2018-10-24",
+  "dry": {
+   "judged": 245,
+   "something_marked": 14,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2019-01-22: 1 %",
+    "2019-01-22: 1 %",
+    "2018-12-17: 1 %"
+   ]
+  },
+  "2 to 20 percent under water": {
+   "judged": 127,
+   "of_that_marked_percent": 81
+  },
+  "20 to 35 percent under water": {
+   "judged": 30,
+   "of_that_marked_percent": 77
+  }
+ },
+ "2.1 popasna": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.1 rubizhne": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 13,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-02-06: 2 %",
+    "2023-02-23: 1 %",
+    "2022-12-05: 1 %"
+   ]
+  }
+ },
+ "2.1 suceava": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1629,
+   "something_marked": 131,
+   "more_than_1_percent": 52,
+   "more_than_5_percent": 1,
+   "worst": [
+    "2022-03-18: 6 %",
+    "2022-03-29: 5 %",
+    "2022-03-30: 4 %"
+   ]
+  }
+ },
+ "2.1 ternopil": {
+  "version": "2.1",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1206,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": []
+  }
+ },
+ "2.1 uzhhorod": {
+  "version": "2.1",
+  "learned_until": "2022-01-13",
+  "dry": {
+   "judged": 1647,
+   "something_marked": 8,
+   "more_than_1_percent": 1,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-03-15: 3 %",
+    "2022-04-20: 0 %",
+    "2022-03-27: 0 %"
+   ]
+  }
+ }
+}

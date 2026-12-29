@@ -42,7 +42,7 @@ nothing that finds a change needs an account, and there is a way of hearing abou
 | What was wrong | Now |
 |---|---|
 | Battle damage was calculated by Google Earth Engine, which takes a Cloud project, a registration, a service account and a key file | Snitch calculates it itself, on open radar images |
-| It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every image is tested by itself, and another one confirms. Large areas were seen after two to four days and confirmed after ten to fourteen. In the same city somebody is told something on 17 of 44 dates |
+| It averaged the images of two months. Destruction showed after 30 to 60 days, and in a city where nothing had happened there was news on 43 of 44 dates | Every new image is judged when it comes, and another one confirms. Large areas were seen after two to four days and confirmed after ten to fourteen. In the same city somebody is told something on 20 of 44 dates |
 | Photographs came from one open archive. The other one wanted keys, and could never work: it asked an undocumented address for them, and they have to be made by hand | A second open archive stands in, and Snitch knows that it is the same overpass, although the two name and date it differently |
 | A phone could be reached only through an account for email, Slack or Matrix | Through the free app ntfy, with before and after. The Settings page makes up a topic that cannot be guessed |
 | The vision model wanted a key for somebody's service. If that did not answer, nobody was told | It talks to one that runs on your own computer, and the page says when it does not answer |
@@ -72,7 +72,10 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 
 At first the two catalogues could not be reached from where this was made. Once they could, three
 sites were watched live: a forest in Bolivia, once with photographs and once by radar, and the town of
-Bakhmut. They have about 1,000 images since 2022. Every fault below had passed all tests.
+Bakhmut. They have about 1,000 images since 2022. What that turned up led to 4,400 radar images of
+twelve places: towns that were shelled, quiet ones, and two floods. What was tried on them, with the
+numbers and what did not work, is in [experiments/](experiments/README.md). Every fault below had passed
+all tests.
 
 | What was wrong | Now |
 |---|---|
@@ -84,6 +87,11 @@ Bakhmut. They have about 1,000 images since 2022. Every fault below had passed a
 | ESA takes the haze off every photograph. On a day of dense smoke it took off more blue than there was, on two thirds of the site, and what was left counted as ground | Ground without any blue in the light of day was not seen. The same rule stands behind the note about the 1,000: should another wrong one slip through, the forest is "not visible" and not gone |
 | A change that radar had found was "under cloud" when the satellite had only looked elsewhere, and one that radar had confirmed still asked for three clear photographs | The sentences are made from the rule that applies |
 | Houses in Bakhmut that had been ruins since 2023 were said to have been destroyed "between 27 and 29 November 2026". The image of the 27th was taken from the other side, from where radar never saw it. For the same reason the photograph "from before" was one of last month and showed the same ruins | Only images from the same side can say that something was not there yet. Looking back dates a change, and the photographs follow |
+
+| A shelled town goes down house by house, and no single image shows that. Of Bakhmut and Gaza City, which lie in ruins, 5% and 3% were ever reported | The average of the last images counts as well: 66% and 95%. The price is 9 instead of 6 places a year on 10 km² of a town where nothing happened (BUILD.md §8, R9) |
+| The archive puts its radar images up to 50 m beside each other. They stay there for months, and then every wall and every river bank looks changed | Each is moved to where the others lie before it is compared. A small site is read with two kilometres around it, or there is too little to go by |
+| A large flood was taken for bad weather, the more so the larger it was. Three days after the Kakhovka dam broke, a site that was half under water had an eighth of that marked, and one that was mostly under water nothing | The hills and the land around tell what the weather did, and what is under water does not count for that. Up to half of a site under water, about three quarters of it are marked now |
+| One damaged radar file among 3,100 gave Gaza City an echo weaker than radar can measure. In an average that would have been a city destroyed overnight | What is weaker than radar can measure is no data |
 
 ## Who gets in
 
@@ -114,15 +122,16 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- More than 800 tests, without network, which give the same answer on every day of the year. The rules
+- More than 900 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
 - The version without accounts was reviewed twice more, once for the settings and messages and once for
   the calculation and what the worker does. Each of the 24 findings was reproduced before it was fixed,
   and has a test.
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
-- Battle damage was replayed on real radar images: two towns that burnt down, and four cities in a year
-  in which nothing happened. BUILD.md §8 has what it found, and what it marked for nothing.
+- Battle damage was replayed on real radar images: two towns that burnt down, five that were shelled, and
+  nine towns and cities in which nothing happened. BUILD.md §8 has what it found, and what it marked for
+  nothing.
 - Alerts were sent to a real ntfy server, with pictures and without, and looked at in its web app.
 - Three installations that the first version had run itself were taken over: verdicts and notes are
   still there, old problems are closed, and the work it had queued up a dozen times over is done once.

@@ -357,8 +357,10 @@ default. Repeated exceedance on consecutive dates is the criterion of CCDC (Zhu 
 **R2. Forest disturbance** (`radd_probabilistic`). After Reiche et al. 2021
 ([doi](https://doi.org/10.1088/1748-9326/abd0a8)): each pixel is compared with its own past in both
 polarisations, every image gives a probability that the trees are gone, and images add up by Bayes'
-rule. Reported from 0.75, confirmed from 0.975. The rest is Snitch's own, and was chosen on clearings
-of known date (below):
+rule. In the paper a pixel is flagged from 0.75, shown as unconfirmed from 0.85 and as confirmed from
+0.975. Snitch confirms from 0.975 too, but reports from 0.75, or nothing could be reported on the first
+image (see "one image proves little"). The rest is Snitch's own, and was chosen on clearings of known
+date (below):
 
 - *Averaged over 150 m.* The echo of a clearing falls by some 1.7 dB in the middle. Standing forest
   scatters by 0.9 dB over 50 m and by 0.4 over 130 m.
@@ -400,9 +402,23 @@ of its near-infrared. The seven severity classes can be edited.
 **R4. Flooding** (`s1_ratio_flood`). Backscatter after and before, both in decibels and averaged
 over 50 m; 1.25 as recommended by UN-SPIDER. The ground must also lie two of its own normal
 spreads below its history (DeVries et al. 2020,
-[doi](https://doi.org/10.1016/j.rse.2020.111664)). What darkens the whole scene by up to 4 dB is
-taken for frost or drought. Ground steeper than 5° or more than 15 m above the nearest stream is
-left out. `otsu` derives the threshold from each image instead (Otsu 1979).
+[doi](https://doi.org/10.1016/j.rse.2020.111664)). Ground steeper than 5° or more than 15 m above the
+nearest stream is left out. `otsu` derives the threshold from each image instead (Otsu 1979).
+
+Frost and drought darken all ground, and a flood over a good part of a site moves its median as well.
+Told apart badly, the larger a flood is, the smaller it looks. So the weather is the median change of
+the site and two kilometres around it, with the hills that no flood reaches and without what is under
+water, and at most 2.5 dB are taken off for it. Tried on squares of 2 km below the Kakhovka dam that
+broke in June 2023, and on the Platte River in Nebraska in spring 2019
+([experiments/](experiments/README.md#7-how-much-of-a-large-flood-is-marked)). The share of the water
+that is marked, in version 2.0 and now:
+
+| Of the square under water | Kakhovka, 2.0 | now | Platte, 2.0 | now |
+|---|---|---|---|---|
+| 2 to 20 % | 66 % | 82 % | 74 % | 81 % |
+| 20 to 35 % | 31 % | 70 % | 31 % | 77 % |
+| 35 to 50 % | 13 % | 63 % | | |
+| over 50 % | 1 % | 27 % | | |
 
 **R5. Water extent** (`mndwi_extent`). Water is where MNDWI is positive (Xu 2006,
 [doi](https://doi.org/10.1080/01431160600589179)). The score is water gained minus water lost, as a
@@ -433,11 +449,18 @@ the twelve months before the fighting, measured by how much it varied then, and 
 surroundings of 50, 100 and 150 m, on ground that was built up. The steps are those of the published
 program, which only runs in Google Earth Engine; `snitch/pwtt.py` lists them. Three things differ:
 
-- **Every new image is tested by itself.** The program averages the images of two months, to map all
-  damage up to a day. As a monitor that is slow and restless: destruction showed after 30 to 60
-  days, and because the average goes on wandering, there was news on 43 of 44 dates in a city where
-  nothing had happened (Denver). Now a patch has to cover 2,000 m² at a threshold of 3.3, and other
-  images have to show the same ground.
+- **There are two tests, and the larger result counts.** The program averages the images of two
+  months, to map all damage up to a day. As a monitor that is slow and restless: destruction showed
+  after 30 to 60 days, and because the average goes on wandering, there was news on 43 of 44 dates in
+  a city where nothing had happened (Denver).
+  - *The newest image by itself* goes through the published steps. A street that burnt down
+    yesterday stands out at once.
+  - *What lasts* is the mean of the last 3, 5 and 8 images from every orbit, and then of all orbits.
+    Shelling moves the echo of a neighbourhood by no more than the weather does, but it stays there,
+    and the weather does not. What the town as a whole has in common is taken off, up to one usual
+    spread, one image counts for three spreads at most, and images older than 100 days do not count.
+    This part is Snitch's own. The numbers in it were tried on the towns below
+    ([experiments/](experiments/README.md#3-which-average-and-which-limit)).
 - **Every orbit is compared with its own past, and one confirms the other.** The program does the
   first too, but then takes the largest value of all. Two orbits can pass within hours, with the same
   rain on both images, so only images at least three days apart count. And one side may not show what
@@ -454,33 +477,62 @@ knows, says which one is missing, and tries again every week. The day on which t
 day at the place, by the sun: in the far east it begins when it is still the afternoon before in
 Greenwich, and an image of the first ruins must not end up among those from before.
 
-What it finds was tried on real images, night by night through the whole of §6. In Santa Rosa (October
-2017) and Talent (September 2020) wildfires burnt down parts of a town. What was destroyed is known
-from photographs of before and after:
+What it finds was tried on real images, night by night through the whole of §6. Five towns that were
+shelled, each a square of some 4 km, and how much of the built-up ground was ever part of a confirmed
+alert:
+
+| | Fought over | The newest image alone (version 2.0) | Both tests (3.0) |
+|---|---|---|---|
+| Gaza City | since October 2023 | 3% | 95% |
+| Bakhmut | until May 2023 | 5% | 66% |
+| Marinka | since March 2022 | 11% | 64% |
+| Rubizhne | until May 2022 | 3% | 38% |
+| Popasna | until May 2022 | 3% | 37% |
+
+The averages need some weeks: half of what is marked in Rubizhne in the end was marked a month after the
+fighting was over there, and in Popasna two to three months after.
+
+Which house was hit when is not known there, only that these towns lie in ruins. In Santa Rosa
+(October 2017) and Talent (September 2020) wildfires burnt down parts of a town, and photographs of
+before and after show which:
 
 | Destroyed area | How many | Seen on the first image, 2 to 4 days later | Confirmed in the end | After |
 |---|---|---|---|---|
 | over 10 ha | 7 | 6 | 6 | 10 to 14 days |
 | 2 to 10 ha | 8 | 5 | 7 | 10 to 38 days |
-| 0.5 to 2 ha | 22 | 4 | 3 | 10 to 28 days |
+| 0.5 to 2 ha | 22 | 3 | 9 | 10 to 52 days |
 
-And what it marks where nothing was destroyed, in 330 days:
+Of all the ground that burnt, 64% was part of a confirmed alert in the end in Santa Rosa and 81% in
+Talent (version 2.0: 18% and 28%). Of the ground that was marked, 70% and 42% had burnt. The rest
+lies around it, because the averages are taken over circles of 150 m.
+
+And what it marks where nothing was destroyed:
 
 | | Built up | Confirmed places a year, per 10 km² | Dates on which somebody is told something |
 |---|---|---|---|
-| Louisville | 15 km² | 6 | 14 of 25 |
-| Denver | 16 km² | 8 | 17 of 44 |
-| Phoenix | 16 km² | 13 | 17 of 27 |
-| Minneapolis | 16 km² | 12 | 17 of 27 |
+| Amman 2024 | 15 km² | 4 | 26 of 95 |
+| Chernivtsi 2022–23 | 14 km² | 4 | 39 of 177 |
+| Ternopil 2022–23 | 12 km² | 7 | 41 of 131 |
+| Uzhhorod 2022–23 | 13 km² | 8 | 60 of 179 |
+| Suceava 2022–23 | 10 km² | 9 | 54 of 177 |
+| Uzhhorod 2020–21 | 21 km² | 10 | 113 of 359 |
+| Uzhhorod 2026 | 21 km² | 14 | 65 of 233 |
+| Louisville 2019 | 15 km² | 8 | 19 of 25 |
+| Denver 2019 | 16 km² | 10 | 20 of 44 |
+| Minneapolis 2019 | 16 km² | 10 | 17 of 27 |
+| Phoenix 2020 | 16 km² | 15 | 23 of 27 |
 
-Building sites are among them: the test sees that something changed, and not what. So this is a method
-for a town where there is fighting, not for one that might see some.
+The newest image alone comes to 3 to 10 places, 6 on average. Both tests together come to 9.
 
-Heavy rain, frost and wet snow move the echo of a whole town. Taking such a shift out, as R4 and R7
-do, would be a mistake here, because mass destruction is one as well: where the fire had razed three
-quarters of a neighbourhood, the share of it that is marked fell from 91% to 29%, and what still stood
-was marked instead. So a result only says when the town as a whole returned 1.5 dB more or less than
-before the fighting, and an image from some days later tells which it was.
+Building sites are among them: the test sees that something changed, and not what. And what changes in
+a town adds up over the years. So this is a method for a town where there is fighting, not for one
+that might see some.
+
+Heavy rain, frost and wet snow move the echo of a whole town. In the test of the newest image, taking
+such a shift out, as R4 and R7 do, would be a mistake, because mass destruction is one as well: where
+the fire had razed three quarters of a neighbourhood, the share of it that is marked fell from 91% to
+29%, and what still stood was marked instead. So a result only says when the town as a whole returned
+1.5 dB more or less than before the fighting, and an image from some days later tells which it was.
 
 ### 8.1 Masks
 
@@ -981,15 +1033,19 @@ from the image or when the data folder cannot be written to.
 ## 20. Open
 
 - **No real scenes in the repository.** The methods were tried on real images of places with a
-  known history: clearings in Bolivia and Paraguay, the 2019 flood on the Platte River, the 2020
-  fires in Napa Valley, and the building of a factory in Texas. These are too large to ship, so the
-  tests use synthetic scenes. The terrain rules were tried on the elevation of 13 places, from the
-  Dutch lowland to the Matterhorn.
+  known history: clearings in Bolivia, Paraguay and Brazil, the floods on the Platte River in 2019 and
+  below the Kakhovka dam in 2023, the 2020 fires in Napa Valley, the building of a factory in Texas,
+  and seven towns that burnt or were shelled. These are too large to ship, so the tests use synthetic
+  scenes, and [experiments/](experiments/README.md) says how to fetch some of them again. The terrain
+  rules were tried on the elevation of 13 places, from the Dutch lowland to the Matterhorn.
 - **Radar depends on one archive.** If the Planetary Computer closed, or asked for an account after
   all, R2, R4, R7 and R9 would have no images, and R6 no second opinion. Every site would say so, but
   nothing could stand in.
-- **R9 was tried on wildfires, not on a war,** and with images from another archive, Sentinel-1 RTC by
-  Indigo on AWS, which only covers the United States.
+- **Nobody has compared R9 with a list of damaged houses in a war.** In the five shelled towns it is
+  known that they lie in ruins, not which house does. House by house it was only tried on wildfires,
+  with images from another archive, Sentinel-1 RTC by Indigo on AWS, which only covers the United
+  States.
+- **Where the radar images really belong** nobody knows. They are moved to where the first one lies (§4.3).
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.
 - **R2 was tried in South America only,** at nine places. In the dry forest it finds little that

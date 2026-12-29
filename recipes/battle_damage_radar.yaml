@@ -41,12 +41,14 @@ default_provenance:
 reference:
   citation: "Ballinger, O. (2025). Open access battle damage detection via Pixel-Wise T-Test on Sentinel-1 imagery. Remote Sensing of Environment, 331, 115025."
   url: "https://doi.org/10.1016/j.rse.2025.115025"
-  note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far; here every image is tested by itself, and another one has to confirm. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are close to those of the author's own application, but not the same."
+  note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far. Here every new image is tested by itself, and so is the average of the last 3, 5 and 8 images from every angle, without what the whole town has in common; the larger result counts, and another image has to confirm it. The part with the averages is Snitch's own and was tried on five shelled and seven quiet towns. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are not those of the author's own application."
 limitations:
-  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it confirmed 6 of 7 destroyed areas above 10 hectares, 7 of 8 of 2 to 10 hectares, and 3 of 22 smaller ones. A single destroyed house does not show."
-  - "It also reports what is no damage: in four American cities where nothing had happened, 6 to 13 confirmed places a year for every 10 km² of town. Building sites are among them."
+  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it confirmed 6 of 7 destroyed areas above 10 hectares, 7 of 8 of 2 to 10 hectares, and 9 of 22 smaller ones. A single destroyed house does not show, and the outline takes in some ground around the damage."
+  - "Shelling takes weeks to show, and not everywhere. Of the built-up ground, 95% was marked in the end in Gaza City, 66% in Bakhmut, 64% in Marinka, and 37 to 38% in Popasna and Rubizhne. In the last two, half of that came one to three months after the fighting was over there. So ground that is not marked is not proof that nothing was hit."
+  - "It also reports what is no damage: in nine towns and cities where nothing had happened, 4 to 15 confirmed places a year for every 10 km² of town, and some news on every fourth image or more. Building sites are among them, and what changes in a town adds up over the years."
   - "It sees that something changed, not why. Rubble, clearing up and new buildings look alike."
   - "Radar looks at a town from the side. What shows from one side only is confirmed by the third image from there, up to a month later."
   - "Rain, frost or wet snow can mark a large part of a town for a day or two. So only images at least three days apart confirm each other."
   - "Only ground that was built up in the year before is judged. Farms and hamlets can be missing from the map of it."
-  - "The first image shows all the damage since the start of the fighting, and at most eight places of it as events of their own."
+  - "The first image that Snitch looks at shows the damage since the start of the fighting, and at most eight places of it as events of their own."
+  - "The archive places its radar images only roughly. Snitch puts them on top of each other, but the outline of a change can still lie some tens of metres beside it."

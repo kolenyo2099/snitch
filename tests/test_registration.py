@@ -1,6 +1,7 @@
 """Radar images that do not lie where the others do, and what they must not look like: a change of
 the ground."""
 import json
+import warnings
 from dataclasses import replace
 from datetime import timedelta
 
@@ -136,11 +137,11 @@ def test_how_much_is_read_around_a_site():
         return margin(REGISTRY[recipe], {"analysis_crs": "EPSG:32631", "aoi_geojson": json.dumps({
             "type": "Polygon", "coordinates": [[[3, 0], [3 + side, 0], [3 + side, side], [3, side],
                                                 [3, 0]]]})})
-    assert around("flood_radar", 5) == REACH_PX + 5
-    assert around("forest_disturbance_radar", 5) == REACH_PX + 200
+    assert around("battle_damage_radar", 5) == REACH_PX + 2
+    assert around("flood_radar", 5) == around("forest_disturbance_radar", 5) == REACH_PX + 200
     assert around("construction_optical", 5) == REACH_PX, "it asks radar too"
     assert around("vegetation_loss_optical", 5) == around("vegetation_loss_optical", 0.4) == 0
-    for recipe in ("flood_radar", "battle_damage_radar", "construction_optical"):
+    for recipe in ("site_activity_radar", "battle_damage_radar", "construction_optical"):
         assert 200 <= 40 + 2 * around(recipe, 0.4) <= 202
 
 
@@ -195,8 +196,8 @@ def test_the_usual_picture_is_the_average_of_what_was_seen():
     for d in images:
         d["VV"][5, 5] = np.nan
         frame.add(d)
-    with np.testing.suppress_warnings() as quiet:
-        quiet.filter(RuntimeWarning)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
         np.testing.assert_allclose(frame.usual, np.nanmean([*map(brightness, images)], axis=0),
                                    rtol=1e-4)
 

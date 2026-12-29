@@ -23,10 +23,11 @@ images come from archives that are open to everybody, and alerts reach your phon
 | General change | Has anything at all changed here? |
 
 **What it cannot do.** One pixel is 10 metres wide: a new road or a large building shows, a car or a
-fence does not, and of battle damage it finds destroyed streets, not single houses. There is a new
-photograph every two to five days, clouds permitting, and a new radar image every six to twelve days,
-each published some hours to a day later. So this is for things that last, not for watching live. An
-alert means "somebody should look at this", and every one of them comes with the pictures to do that.
+fence does not. Of battle damage it finds destroyed streets within days, shelled neighbourhoods after
+some weeks, and single houses not at all. There is a new photograph every two to five days, clouds
+permitting, and a new radar image every six to twelve days, each published some hours to a day later.
+So this is for things that last, not for watching live. An alert means "somebody should look at this",
+and every one of them comes with the pictures to do that.
 
 ## Start
 
@@ -141,9 +142,10 @@ tried on real images, with numbers, results and the scripts to repeat it.
 |---|---|
 | `snitch/pipeline.py` | From a new image to a result, and the jobs around it |
 | `snitch/adapters.py`, `fetch.py` | Where images come from, and asking again when they do not |
+| `snitch/registration.py` | Putting radar images on top of each other |
 | `snitch/masks.py`, `clearsky.py`, `dem.py`, `landcover.py` | What could not be seen, and ground that cannot be judged |
 | `snitch/detectors.py`, `seasons.py`, `baseline.py`, `pwtt.py`, `recipes/*.yaml` | The methods and what they know as normal |
-| `snitch/alerting.py` | When a change is news |
+| `snitch/alerting.py`, `dating.py` | When a change is news, and when it happened |
 | `snitch/notify.py`, `watchdog.py`, `scheduler.py` | Telling people, watching the monitor itself, the clock |
 | `snitch/chips.py`, `photographs.py`, `explain.py`, `export.py` | Pictures, sentences, evidence |
 | `snitch/api.py`, `status.py`, `auth.py` | What the page asks for, and who may ask |

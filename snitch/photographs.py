@@ -42,7 +42,7 @@ CLOSE, WHOLE = 0.9, 0.7
 CLOSE_PX = 10
 #: Trees still stand if half of the ground has a burn ratio of at least ``GREEN``, and of at most
 #: ``AS_GREEN`` less than the greenest tenth of what surrounds it. On clearings of known date that
-#: was right in 97 of 100 cases (experiments/README.md, 4).
+#: was right in 99 of 100 cases (experiments/README.md, 4).
 GREEN, AS_GREEN = 0.3, 0.05
 
 

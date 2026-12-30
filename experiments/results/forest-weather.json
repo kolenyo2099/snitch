@@ -107,7 +107,7 @@
  "P1": {
   "images": 54,
   "1.0 dB less": {
-   "images": 2,
+   "images": 3,
    "in a row": 2
   },
   "1.5 dB less": {
@@ -122,7 +122,7 @@
  "P2": {
   "images": 75,
   "1.0 dB less": {
-   "images": 10,
+   "images": 11,
    "in a row": 3
   },
   "1.5 dB less": {
@@ -171,8 +171,8 @@
    "in a row": 6
   },
   "1.5 dB less": {
-   "images": 1,
-   "in a row": 1
+   "images": 4,
+   "in a row": 2
   },
   "2.0 dB less": {
    "images": 0,

@@ -10,9 +10,9 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | | Question | Answer | What followed |
 |---|---|---|---|
 | [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 3 to 6 places a year for nothing instead of 11 to 21 | R2. What was just felled, and a shower over a part of a large site, no longer pass for the weather (version 2.1) |
-| [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % |
+| [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % in the towns on which they were chosen. For others see [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) |
 | [3](#3-which-average-and-which-limit) | Which average, and which limit? | The last 3, 5 and 8 images of each orbit, over 150 m | In 3.0 |
-| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: a third of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
+| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: 31 % of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about two thirds to four fifths |
@@ -20,6 +20,7 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
 | [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 dB |
 | [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
+| [12](#12-does-vegetation-loss-tell-a-felling-from-the-seasons) | Does "Vegetation loss" tell a felling from the seasons? | Hardly: on places where nothing is known to have gone it marked 15 % of the ground on the average photograph. Rewritten, it marks 1.0 %, on places that had no part in it. There it finds 80 of 100 clearings instead of all of them | R1, version 2.0. Where it still fails is in its description |
 | [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real |
 
 They were made in the last days of December 2026. What is not settled says so.
@@ -364,7 +365,8 @@ Bakhmut showed only a few small patches in a town that lies in ruins.
 **Method.** `python experiments/replay.py NAME 2022-03-01 550` lets Snitch itself watch the past: its own
 worker and database, real images, a check every second night, only the clock is moved. For Gaza and
 Amman it was 445 days from 2023-10-10, for `uzh6` 555 days from 2020-06-05. Every number below is what
-somebody would have seen ([results/replays.json](results/replays.json)).
+somebody would have seen ([results/replays.json](results/replays.json)). But version 3.0 was chosen on these
+very towns (section 3), so they flatter it. Section 14 has others.
 
 **Result.** Version 2.0 judges every image by itself. Version 3.0 also judges the average of the last
 images (experiment 3), and moves them into place first (experiment 5). Ground that was ever part of a
@@ -434,7 +436,8 @@ soonest, so the largest of 3, 5 and 8 is used.
   false marks, not fewer.
 
 **Decision.** Averages of 3, 5 and 8 images, all orbits seen in the last 30 days, 150 m, a limit of 1.9,
-scaled so that it equals the 3.3 of the test on single images. The arithmetic is in `snitch/pwtt.py`.
+scaled so that it equals the 3.3 of the test on single images. The arithmetic is in `snitch/pwtt.py`. All of it
+was chosen and measured on the same 14 towns.
 
 ## 4. On which day did it happen?
 
@@ -461,7 +464,7 @@ day. "Too early" is partly earlier building work on the same ground.
 months. All the same the page said "between A, when a clear image did not show it, and B", beside a photograph
 from "before" on which the ground was already bare.
 
-**Method.** All 425 clearings that Snitch reports on the squares of section 1 and that photographs can date, as
+**Method.** All 365 clearings that Snitch reports on the squares of section 1 and that photographs can date, as
 the page dated them. The photographs show when each spot was last seen with trees and when it was first
 seen bare. (`forest.py when`, [results/forest-dates.json](results/forest-dates.json))
 
@@ -469,22 +472,22 @@ seen bare. (`forest.py when`, [results/forest-dates.json](results/forest-dates.j
 
 | | Clearings | The last radar image without it is named, but half of it was bare before that | A photograph from before shows the trees | They really stood on it | Half of it was bare on it | Days from there to the radar image (median) |
 |---|---|---|---|---|---|---|
-| Pará, Brazil (P1 to P6) | 174 | 22 | 93 | 94 | 4 | 81 |
-| Felled elsewhere (L1, M1, C1, K1) | 55 | 9 | 98 | 98 | 0 | 64 |
-| Burnt, Peru (U1, U2) | 120 | 72 | 94 | 98 | 0 | 127 |
+| Pará, Brazil (P1 to P6) | 123 | 12 | 92 | 98 | 1 | 81 |
+| Felled elsewhere (L1, M1, C1, K1) | 48 | 8 | 98 | 100 | 0 | 64 |
+| Burnt, Peru (U1, U2) | 118 | 68 | 94 | 99 | 0 | 127 |
 | Dry forest, Bolivia (G1, D2, V0 to V2) | 56 | 25 | 91 | 98 | 2 | 66 |
 | Rubber, Cambodia (K2) | 4 | 0 | 100 | 100 | 0 | 62 |
 | Plantation, Sumatra (R1) | 16 | 0 | 100 | 100 | 0 | 78 |
-| All | 425 | 34 | 94 | 97 | 2 | 86 |
+| All | 365 | 31 | 94 | 99 | 1 | 87 |
 
 **Decision.** For forest radar the date no longer starts at a radar image but at the last photograph on which
 the trees still stand: "between A, when a photograph still showed the trees, and B, when radar first showed them
 gone". They stand if the middle of the outline has a burn ratio of at least 0.3, and at most 0.05 less than the
 greenest tenth of what surrounds it. That photograph is shown as "before". Where the year before has none
 (6 of 100), the page says "before B" and no more. It then shows the oldest clear photograph and says that the
-trees may have been gone: on those they stood in 56 of 100 cases.
+trees may have been gone: on those they stood in 74 of 100 cases.
 
-**What did not work.**
+**What did not work.** (Tried with the former dates of the clearings, see the correction in section 1.)
 
 - *Less strict:* up to 0.1 behind the greenest tenth. That finds a photograph for 97 of 100 instead of 94, but the
   trees really stood on 88 of 100 instead of 96. Held against the middle of the trees around instead of the
@@ -1253,7 +1256,16 @@ below it. The message says "199 hectares".
 .venv/bin/python experiments/forest.py fetch A15 -65.3450 -9.1080 --km 15              # 1 GB, 5 GB of memory
 .venv/bin/python experiments/forest.py when L1                         # section 4: since when is it bare?
 .venv/bin/python experiments/forest.py weather L1                      # what standing forest does as a whole
+.venv/bin/python experiments/forest.py chance L1                       # how often a random place would be excused
 .venv/bin/python experiments/forest.py table
+.venv/bin/python experiments/vegetation.py fetch kruger 31.55 -24.4 2024-07-01 2026-12-29
+.venv/bin/python experiments/vegetation.py try kruger L1               # L1 needs forest.py fetch L1 as well
+.venv/bin/python experiments/vegetation.py table --each
+.venv/bin/python experiments/vegetation.py outlines
+.venv/bin/python experiments/drawn.py fetch T01 && .venv/bin/python experiments/drawn.py try T01
+.venv/bin/python experiments/drawn.py sheets                           # needs all 30 squares
+.venv/bin/python experiments/drawn.py result
+.venv/bin/python experiments/towns.py run mariupol && .venv/bin/python experiments/towns.py table
 ```
 
 `--code PATH` lets `replay.py` and `flood.py` run another copy of Snitch, for example an older version
@@ -1261,5 +1273,6 @@ from `git worktree`. `replay.py` takes any of the methods (`--recipe`), and for 
 radar orbit also `--orbit`.
 
 The trials of experiment 3 were quick scripts that are not kept. So were those of experiment 4, except for
-the forests, the "other questions" of experiment 1, the slices in experiment 5 and the dark ground in
-experiment 11. What they settled is in the methods themselves, and `replay.py` and `forest.py` test those.
+the forests, the "other questions" of experiment 1, the slices in experiment 5, the dark ground in
+experiment 11 and the 33 variants of experiment 13 ([their numbers](results/seasonal_trial.json)). What they
+settled is in the methods themselves, and `replay.py`, `forest.py` and `vegetation.py` test those.

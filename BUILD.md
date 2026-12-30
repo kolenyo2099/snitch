@@ -806,17 +806,20 @@ went unwatched. A result from that time still says where it was worked out.
 
 Put together from the numbers, without a model. It says what is new, how much changed and in how
 many patches, what that looks like and by which numbers, what was compared with what, how unusual
-it is for this site, how much could be seen, and what makes it less sure. For example:
+it is for this site, how much could be seen, and what makes it less sure. For example, from a real
+clearing in Velasco, Bolivia:
 
-> Seen on 2 clear dates in a row, so this change is now confirmed. 182 hectares (45.7% of the site)
-> changed, in a single patch. It looks like vegetation that was cleared or burnt: NDVI fell by 0.51,
-> NBR fell by 0.66. Compared: the image of 22 Dec 2026 with what was normal here from 30 Oct 2024 to
-> 14 Nov 2026. This is the strongest change on 59 dates at this site. 100% of the site could be seen
-> that day.
+> Seen on 2 clear images in a row, so this change is now confirmed. 199 hectares (22.2% of the site)
+> changed, in 24 patches, the largest 185 hectares. Another 99.7 hectares right next to them lost nearly
+> as much, so all of it may be larger than the outline. It looks like vegetation that was cut down, burnt
+> or dried up: 60% of its usual green is gone, NDVI fell by 0.41, NBR fell by 0.52. Compared: the image of
+> 22 Dec 2026 with what was normal here from 27 Dec 2024 to 22 Nov 2026. This is the strongest change on 3
+> dates at this site. 98% of the site could be seen that day. There was cloud or cloud shadow within 200 m
+> of this change on that date. A thin edge the cloud mask missed can look like a change.
 
-"Vegetation loss" can leave out a part of a clearing, because the threshold cuts through it (§8, R1). Where
-ground connected with the outline stays below the threshold but above the level at which an event ends, and is
-at least a quarter as large, the sentence says so: "Another 110 hectares right next to it lost nearly as much."
+The third sentence is there because "Vegetation loss" can leave out a part of a clearing: the threshold cuts
+through it (§8, R1). It names ground that is connected with the outline and stays below the threshold, but above
+the level at which an event ends, if there is at least a quarter as much of it.
 
 ### 12.2 A vision model, optional
 
@@ -859,7 +862,7 @@ clearly lacks it and the first that clearly has it, and the more the images scat
 to be clear.
 
 Forest radar needs a third. Felled trees that lie there can return as much as standing ones for months,
-so an image without a clearing proves nothing: of 425 clearings a third had been bare on photographs
+so an image without a clearing proves nothing: of 365 clearings 31 % had been bare on photographs
 before the last such image. So a photograph has to say until when the trees stood (§13.3).
 If there is none, the page only says before which radar image it happened.
 
@@ -902,7 +905,7 @@ have been, how many confirmed, and on which dates somebody would have been told.
   shows what kind of place it is.
 - For **felled forest** (R2) "before" is the last clear photograph on which the trees still stand: the
   middle of the outline has a burn ratio of at least 0.3, and at most 0.05 less than the greenest tenth of
-  what surrounds it. That was right for 97 of 100 clearings
+  what surrounds it. That was right for 99 of 100 clearings
   ([experiments/README.md](experiments/README.md#4-on-which-day-did-it-happen)). If none of the year
   before passes, the oldest clear one is shown, and the page says that the trees may have been gone.
   Nothing else is measured on these photographs.
@@ -1164,7 +1167,7 @@ from the image or when the data folder cannot be written to.
   steeper than 5°, and floods are not looked for there.
 - **R2 can miss a clearing for weeks.** Stems that are left lying, and soil soaked by rain, can return as
   much as the forest did (Reiche et al. 2021). Of 410 hectares that were cleared in Velasco, Bolivia, in
-  November and December 2026 it had reported 14 by the end of the year, and the photographs all. Nor does
+  November and December 2026 it had reported 8 by the end of the year, and the photographs all. Nor does
   it watch a plantation that the land cover map takes for fields.
 - **A radar image that is listed after a newer one** is judged by what was known on its date, but R2 does not
   add it to the evidence of the newer ones any more.

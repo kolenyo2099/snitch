@@ -6,6 +6,7 @@
     python experiments/forest.py table [--rule RULE...]
     python experiments/forest.py when [NAME...]
     python experiments/forest.py weather NAME...
+    python experiments/forest.py chance NAME...
 
 ``fetch`` stores a square of 5 km: every radar image of one orbit since June 2022, moved into place
 as Snitch does it, the trees on the land cover map of 2022, and when each spot stopped being forest,
@@ -15,6 +16,7 @@ from the images until April 2023 and follows a rule through those since June. ``
 is in results/forest.json. ``when`` holds the date that Snitch gives for every clearing it finds
 against the photographs, and without a name adds up what is in results/forest-dates.json.
 ``weather`` counts the images on which the forest that still stands returned far less than usual.
+``chance`` says how often a place put down at random would pass for one that changed after all.
 
 RULE is ``snitch``, or ``paper`` for the method as published, or one of them with steps replaced,
 such as ``snitch,polar=max`` or ``paper,radius=7``. The steps are listed at SNITCH and PAPER below.
@@ -295,10 +297,23 @@ def clears(at, red, nir, swir, scl):
     green = np.where(ok, (nir - red) / np.maximum(nir + red, 0.01), np.nan)[at < 365]
     usual, low = np.nanpercentile(burn[at < 365], (40, 10), axis=0)
     forest = (usual > 0.5) & (low > 0.35) & (np.nanpercentile(green, 25, axis=0) > 0.7)
+    return burn, forest, *bare_since(at, burn, forest)
+
+
+def bare_since(at, burn, forest) -> tuple[np.ndarray, np.ndarray]:
+    """When rain forest went. In smoke or drought all of it shows less green, and would pass for
+    bare ground. So what the greenest tenth of the forest lost on a photograph, against the first
+    year, is given back to all of it first."""
+    usual = np.nanpercentile(burn[at < 365], 40, axis=0)
+    best, burn = np.nanpercentile(usual[forest], 90), burn.copy()
+    for i, b in enumerate(burn):
+        some = b[forest & np.isfinite(b)]
+        if len(some) > 500:
+            burn[i] = b - min(0, np.percentile(some, 90) - best)
     last, gone = dated(at, burn < np.minimum(0.25, usual - 0.3),
                        burn >= np.minimum(0.4, usual - 0.15), 3, 0)
     kept = patches(np.isfinite(gone))
-    return burn, forest, np.where(kept, last, np.nan), np.where(kept, gone, np.nan)
+    return np.where(kept, last, np.nan), np.where(kept, gone, np.nan)
 
 
 def falls(at, red, nir, swir, scl):
@@ -701,6 +716,21 @@ def weather(square: Square) -> dict:
     return out
 
 
+def chance(square: Square, times: int = 400) -> float:
+    """Of so many places put down at random in standing forest, discs of half a hectare to two on
+    the day of any image, the share that ``changed`` would excuse."""
+    rng, stands, hits, n = np.random.default_rng(7), square.stands, 0, 0
+    y, x = np.mgrid[:stands.shape[0], :stands.shape[1]]
+    middles = np.argwhere(stands)
+    while n < times:
+        (down, along), reach = middles[rng.integers(len(middles))], rng.uniform(4, 8)
+        place = (y - down) ** 2 + (x - along) ** 2 <= reach ** 2
+        if 2 * (stands & place).sum() > place.sum():
+            n += 1
+            hits += square.changed(place, square.at[rng.choice(square.watch)])
+    return hits / times
+
+
 # -- when was it felled? ---------------------------------------------------------------------------
 
 def when(square: Square) -> list[list]:
@@ -810,7 +840,7 @@ def table(rules: list[str] | None) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("what", choices=("fetch", "look", "try", "table", "when", "weather"))
+    ap.add_argument("what", choices=("fetch", "look", "try", "table", "when", "weather", "chance"))
     ap.add_argument("names", nargs="*")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--km", type=float, default=5.0)
@@ -833,6 +863,11 @@ if __name__ == "__main__":
             result = weather(Square(name))
             write_result("forest-weather.json", name, result)
             print(name, json.dumps(result), flush=True)
+    elif args.what == "chance":
+        for name in args.names:
+            result = chance(Square(name))
+            write_result("forest-chance.json", name, result)
+            print(name, f"{result:.1%}", flush=True)
     else:
         for name in args.names:
             square = Square(name)

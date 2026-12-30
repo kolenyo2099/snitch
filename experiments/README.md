@@ -12,14 +12,14 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 3 to 6 places a year for nothing instead of 11 to 21 | R2. What was just felled, and a shower over a part of a large site, no longer pass for the weather (version 2.1) |
 | [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % in the towns on which they were chosen, 4 to 94 % in others ([14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns)) |
 | [3](#3-which-average-and-which-limit) | Which average, and which limit? | The last 3, 5 and 8 images of each orbit, over 150 m | In 3.0 |
-| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: 31 % of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
-| [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
+| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves name an interval of some six weeks. For changes put in by calculation it comes too late for 4 to 12 %, too early for up to 19 %, and for up to 22 % there is none. Not for forest: photographs had shown bare ground before the last radar image that clearly did not show a clearing, for 68 % of the burnt ones and 13 % of all others | In 3.0. For forest radar, photographs say until when the trees stood |
+| [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 60 m apart. Mostly they stay so for months and then jump. In 2026 they changed from image to image on one orbit | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less. Of what the method's own limits take for water, a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): two thirds to four fifths of that, as long as less than half of the site is under water. But those limits do not see all water: on photographs it is less ([16](#16-how-much-of-a-flood-is-marked-elsewhere-and-what-if-it-covers-everything)) |
 | [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Roughly, at half of the places something had really changed, such as a new hall or a cleared yard. For site activity it was nearly all of them in one year, and a quarter in another. At the others photographs show nothing | Nothing was changed. The methods say so |
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
 | [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where more than half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB in VV and by 0.1 to 1.3 dB in VH. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 and 0.3 dB |
-| [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
+| [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 cases on 52 sites 38 stay unjudged instead of 556, most of them in Shanghai |
 | [12](#12-does-vegetation-loss-tell-a-felling-from-the-seasons) | Does "Vegetation loss" tell a felling from the seasons? | Hardly: on places where nothing is known to have gone it marked 15 % of the ground on the average photograph. Rewritten, it marks 1.0 %, on places that had no part in it. The price: in two plantations there it finds 80 of 100 clearings instead of all of them. In the squares of forest on which the rule was chosen it is 99 | R1, version 2.0. Where it still fails is in its description |
 | [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real, as two AI agents saw it |
 | [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) | Does battle damage do elsewhere what it did in its own towns? | No. Of seven other destroyed towns it marks 4 to 94 % of the ground, 24 % in the middle. Of nine towns without a war, drawn at random, it marks 1 to 25 %. In the two with the most some of that was real, such as a village pulled down | The app and the documents say so. The averages stay: without them it is 2 % in the middle |
@@ -31,8 +31,8 @@ They were made in the last days of December 2026. What is not settled says so.
 ## How to read these numbers
 
 A rule always does well on the places on which it was chosen. What it is worth shows on places that had no part
-in that. Not every experiment had such places, and before the last three nothing about them was fixed beforehand.
-So this says for each what its numbers are worth:
+in that. Not every experiment had such places, and only for the last four (13 to 16) was anything about them fixed
+beforehand. So this says for each what its numbers are worth:
 
 | | The rule was chosen on | Tried | Checked on places without a part in it |
 |---|---|---|---|
@@ -43,7 +43,7 @@ So this says for each what its numbers are worth:
 | 6 A damaged image | that one image | | 1,280 images of seven places by the water |
 | 7 Floods | the Dnipro and the Platte River | limits from 1.5 to 4 dB, three ways to tell what is dry | *none here.* Valencia came later (section 10), and four other floods (section 16) |
 | 8 Quiet towns | nothing was chosen | | |
-| 9 Displaced images | windows in the middle of 27 places | four rules | windows in the corners, so other ground, but the same images |
+| 9 Displaced images | windows in the middle of 27 places | four rules | windows in the corners of the same images, which share up to 44 % of their ground with the middle, 22 % on average |
 | 10 Open water | eight places | seven rules | Luleå and IJmuiden |
 | 11 White ground | all six places | seven rules | *none* |
 | 12 Vegetation loss | 36 places | a dozen variants | 15 places |
@@ -56,7 +56,8 @@ So this says for each what its numbers are worth:
   there, or because they are of a kind that gives trouble. "Of 100 clearings" means of those in these squares.
 - *How sure a number is* depends on how many places there are, and not on how many pixels or clearings. What
   happens in one square, such as a single shower, may fill half a column.
-- *"For nothing"* means that nobody knows of anything there. Some of it is real, see section 8.
+- *"For nothing"* means that nobody knows of anything there. Some of it is real, in a few places most of it,
+  see sections 1, 8, 12 and 14.
 - *Who did this.* An AI agent planned the experiments, ran them and wrote them up, and where "looked at" stands
   below, it looked at the photographs. Nobody trained in reading satellite images has checked it.
 
@@ -406,9 +407,11 @@ each part. Its description tells apart which steps come from the papers and whic
 
 - *Plantations* that the map takes for fields. The radar images themselves show where trees stand all year.
   Whether that can stand in for the map has not been tried.
-- *Felled trees that are left lying.* In a live site in Velasco 410 ha were cleared in November and December
-  2026. Radar had reported 8 ha of that by 28 December, photographs all. The papers name stems left on the
-  ground, and soil soaked by rain, as reasons for such a delay.
+- *Felled trees that are left lying.* In a live site of 9 km² in Velasco 376 ha were bare on the photograph of 29
+  December 2026. Radar had reported 8 ha the day before. "Vegetation loss" had outlined between a quarter and
+  two thirds of what was bare on each of four photographs of that month (section 15). (This section used to say
+  410 ha, "photographs all". That number came from an outline by the old version of "Vegetation loss".) The
+  paper of 2021 names stems left after logging, and soil soaked by rain, as reasons for such a delay.
 - *How right the photographs are.* A place in standing forest counts as false unless a quarter of it lost
   its green within weeks. For places put down at random that happens in 0 to 8 % of cases, in `C1` in 12 and
   in `R1` in 14 % ([results/forest-chance.json](results/forest-chance.json)). So few false ones are excused
@@ -451,7 +454,9 @@ confirmed alert:
 What is found has its price in the quiet towns. The confirmed places there went from 2.7–8.2 to
 3.8–14.9 a year on 10 km², and the dates with a message from 14–25 % to 22–34 % of all.
 
-The share that is marked follows the fighting, some weeks behind:
+The share that is marked follows the fighting, some weeks behind. (This is what is marked on the middle image
+of a month. It is another measure than the ground ever confirmed, above. In Bakhmut it reached 70 % in August
+2023, when 65.6 % had been confirmed.)
 
 | | |
 |---|---|
@@ -477,24 +482,29 @@ images of its orbit, over all orbits, and over a circle. Nine quiet towns, five 
 counts when 2,000 m² are marked on two images in a row
 ([results/windows_trial.json](results/windows_trial.json)).
 
-| Average of the last | Quiet: places a year on 10 km² | ground ever marked | Destroyed: marked on the median image |
-|---|---|---|---|
-| 1 image | 1.5 | 6.5 % | 1 to 9 % |
-| 2 images | 2.6 | 6.6 % | 2 to 30 % |
-| 3 images | 2.9 | 7.6 % | 7 to 53 % |
-| 5 images | 2.8 | 8.4 % | 17 to 77 % |
-| 8 images | 2.9 | 8.5 % | 22 to 86 % |
+| Average of the last | Quiet: places a year on 10 km² | ground ever marked | the same without Amman | Destroyed: marked on the median image |
+|---|---|---|---|---|
+| 1 image | 1.5 | 6.5 % | 2.2 % | 1 to 9 % |
+| 2 images | 2.6 | 6.6 % | 2.1 % | 2 to 30 % |
+| 3 images | 2.9 | 7.6 % | 3.2 % | 7 to 53 % |
+| 5 images | 2.8 | 8.4 % | 4.6 % | 17 to 77 % |
+| 8 images | 2.9 | 8.5 % | 5.0 % | 22 to 86 % |
 
-(One limit of 2.2 for all of them, a circle of 150 m.) Eight images show the most, three show it
-soonest, so the largest of 3, 5 and 8 is used.
+(One limit of 2.2 for all of them, a circle of 150 m. In Amman 37 to 43 % of the ground was marked at some
+time in every row, which hides that longer averages mark twice as much elsewhere.) Eight images show the most
+in destroyed towns. Fewer can show it sooner, but how much sooner was not kept. So the largest of 3, 5 and 8 is
+used.
 
 **What else was tried:**
 
 - *A circle of 100 m* instead of 150 m: 4.4 instead of 2.7 false places, and no more found.
 - *Taking out what the whole town has in common.* Without it, 19 % of the ground of the quiet towns was
-  marked at some time, in Amman 35 %, with it 5 %. But mass destruction is something in common too. So
-  at most one usual spread is taken out, and that costs nothing: the five destroyed towns show the
-  same.
+  marked at some time, in Minneapolis 52 %, in Amman 35 and in Louisville 33 %. With it, it is 5 %. That has a
+  price, which this log had left out. In four of the five destroyed towns less is marked: 75 instead of 84 % in
+  Bakhmut, 51 instead of 60 in Marinka, 30 instead of 34 in Popasna and 27 instead of 30 in Rubizhne. And in
+  the quiet ones there are more places for nothing, 3.7 instead of 2.5 a year. Because mass destruction is
+  something in common too, at most one usual spread is taken out. Compared with taking out all of it, that
+  changed nothing here.
 - *Capping a single image at three usual spreads.* One odd image can then never do it alone.
 - *One orbit instead of all.* In Amman one of three orbits marked half of the town at some time, at a
   limit at which the other two marked next to nothing.
@@ -514,11 +524,11 @@ photographs are shown as "before" and "after".
 two and a half usual spreads strong, sudden or over 60 days. The method had to find them, then say when
 they happened.
 
-**Result.** Going by the map on which the change first showed, the date was too late in 91 to 100 % of
-the cases. Asking each earlier image how much of the later change it shows is much better. With later
-images at hand, for five towns: too late in 4 to 12 %, too early in 0 to 19 %, no answer in 0 to 22 %.
-The interval is 35 to 48 days long (median). "Too late" is mostly the slow changes, which have no single
-day. "Too early" is partly earlier building work on the same ground.
+**Result.** (None of these numbers was stored.) Going by the map on which the change first showed, the date
+was too late in 91 to 100 % of the cases. Asking each earlier image how much of the later change it shows is
+much better. With later images at hand, for five towns: too late in 4 to 12 %, too early in 0 to 19 %, no
+answer in 0 to 22 %. The interval is 35 to 48 days long (median). "Too late" is mostly the slow changes, which
+have no single day. "Too early" is partly earlier building work on the same ground.
 
 **Decision.** `snitch/dating.py`. The page says "most likely between A and B" where images disagree.
 
@@ -527,7 +537,8 @@ day. "Too early" is partly earlier building work on the same ground.
 ### Felled forest
 
 **Why.** Trees that were felled and still lie there can return as much radar as standing ones, for weeks or
-months. All the same the page said "between A, when a clear image did not show it, and B", beside a photograph
+months. (The paper of 2021 names stems left after logging, and soil soaked by rain, as reasons for a delay.) All
+the same the page said "between A, when a clear image did not show it, and B", beside a photograph
 from "before" on which the ground was already bare.
 
 **Method.** All 365 clearings that Snitch reports on the squares of section 1 and that photographs can date, as
@@ -546,12 +557,15 @@ seen bare. (`forest.py when`, [results/forest-dates.json](results/forest-dates.j
 | Plantation, Sumatra (R1) | 16 | 0 | 100 | 100 | 0 | 78 |
 | All | 365 | 31 | 94 | 99 | 1 | 87 |
 
+So the 31 of 100 are mostly burnt forest in Peru, 80 of 118. Everywhere else it is 33 of 247, or 13 %. Why it
+is so many where it burnt was not looked into.
+
 **Decision.** For forest radar the date no longer starts at a radar image but at the last photograph on which
 the trees still stand: "between A, when a photograph still showed the trees, and B, when radar first showed them
 gone". They stand if the middle of the outline has a burn ratio of at least 0.3, and at most 0.05 less than the
 greenest tenth of what surrounds it. That photograph is shown as "before". Where the year before has none
 (6 of 100), the page says "before B" and no more. It then shows the oldest clear photograph and says that the
-trees may have been gone: on those they stood in 74 of 100 cases.
+trees may have been gone: on those they stood in 17 of 23 cases.
 
 **What did not work.** (Tried with the former dates of the clearings, see the correction in section 1.)
 
@@ -586,10 +600,13 @@ from the same satellite and orbit. In Uzhhorod, for example, orbit 80:
 | June to December 2021 | 11 m | 24 to 35 m |
 
 - Within the first three periods all images agree to 1 or 2 m. Then they jump.
+- They do not always stay for months. On orbit 102 images of Sentinel-1C and 1D took turns from June to
+  December 2026, each satellite always in its own place, and 54 to 61 m from the other's.
 - The jumps fall on the days on which the archive's strips are cut at other places. Two images that are
   cut alike agree to 1 m over 250 km. Two that are cut differently drift apart steadily along the track,
   from +40 m to −40 m over some 70 km ([results/misplaced-whole.json](results/misplaced-whole.json)).
-  So the error depends on where a place lies within its strip.
+  So the error depends on where a place lies within its strip. (One pair of each kind was compared, and only
+  the second is stored.)
 - Within a town of 5 km the shift differs by up to 30 m from north to south.
 - It is not over: in 2025 and 2026 the usual spread of two of Uzhhorod's four orbits is 1.6 dB, and
   1.3 dB once the images are moved into place.
@@ -601,15 +618,22 @@ marked in the trial, as the images are and moved into place
 
 | | as they are | whole pixels | average of neighbours | spline |
 |---|---|---|---|---|
-| `uzh6`, Sentinel-1B only | 31.5 % | | 3.6 % | |
+| `uzh6`, Sentinel-1B only (not stored) | 31.5 % | | 3.6 % | |
 | `uzh6`, Sentinel-1A only | 14.5 % | 4.1 % | 4.3 % | 3.6 % |
+| `uzh6`, both | 10.5 % | | 5.9 % | |
 | Uzhhorod 2022–23 | 2.2 % | 2.4 % | 3.1 % | 2.7 % |
 | Ternopil | 1.4 % | 1.3 % | 1.7 % | 1.4 % |
+| Chernivtsi | 1.5 % | | 3.0 % | |
+| Suceava | 3.3 % | | 4.7 % | |
+| Amman | 2.2 % | | 2.3 % | |
 | Marinka (destroyed) | 68.3 % | 66.7 % | 73.7 % | 69.8 % |
 | Bakhmut (destroyed) | 81.5 % | 73.0 % | 80.2 % | 76.8 % |
+| Popasna (destroyed) | 41.9 % | | 46.3 % | |
+| Rubizhne (destroyed) | 40.2 % | | 45.3 % | |
+| Gaza City (destroyed) | 99.3 % | | 99.1 % | |
 
-Averaging neighbours smooths the image as well, which raises every mark, false ones too. A spline hardly
-smooths it.
+Averaging neighbours smooths the image as well. Held against whole pixels, which smooth nothing, that raises
+every mark, false ones too. A spline hardly smooths it.
 
 **Decision.** Every radar image is moved into place before Snitch learns from it or judges it, in all five
 radar methods (`snitch/registration.py`). What that took to get right:
@@ -633,6 +657,9 @@ radar methods (`snitch/registration.py`). What that took to get right:
   | 800 m | 99 % | 60 % | 36 % | 82 % |
   | 1.3 km | 100 % | 96 % | 100 % | 94 % |
   | 2 km | 100 % | 100 % | 100 % | 93 % |
+
+  Most others stay where they are. But on 400 m 12 to 18 % were moved to a wrong place, and in Suceava it is 7 %
+  even on 2 km.
 
 - *Gaps in an image.* Leaving out a rim around them cost everything where there were many small ones: with
   every twelfth row missing, nothing could be moved. Only the gaps themselves are left out now.
@@ -675,10 +702,10 @@ banks. This is the usual difference from the average there, for each orbit (`in_
 
   It takes away what the jumps had put there: more than half of the wrong ground in Uzhhorod 2020–21, and
   in Bakhmut in January 2023, before most of the fighting in the town, 11.0 % became 1.7 %. Otherwise it
-  does not make quiet towns quieter: in five of the seven a little more ground is marked, or a few more
-  places.
+  does not make quiet towns quieter. In five of the seven more ground is marked, up to half as much again, and
+  Suceava has twice as many places.
 
-- *Why a few more?* The first suspicion was that moving itself passes for a change. An image that is moved
+- *Why more?* The first suspicion was that moving itself passes for a change. An image that is moved
   by half a pixel is smoothed a little, one that stays is not. If that mattered, images that were
   smoothed less than those of the year before would seem to have changed more. They do not: in twelve
   orbits of three quiet towns the two have nothing to do with each other (correlations from −0.21 to
@@ -713,7 +740,7 @@ banks. This is the usual difference from the average there, for each orbit (`in_
 
 **Not settled.** Which of the positions is right. An outline on the map can lie some tens of metres beside
 the place. Indigo's archive on AWS does not seem to have the fault: in six American towns between 2017
-and 2020 no image had to be moved by more than 10 m.
+and 2020 no image had to be moved by more than 10 m (not stored).
 
 ## 6. A damaged image
 
@@ -879,19 +906,19 @@ described the fault (technical note ESA-EOPG-EOPGMQ-TN-2026-91, of which only ex
 here): from 29 May, 16:03 UTC, the clock of the satellite was wrong. After a fifth of a second it is
 1.2 km further on.
 
-**How many are there?** Experiment 5 had looked for images that lie up to 80 m off. `other_ground.py
-search` looks up to 1.5 km around. Of 6,919 images of 33 places, only the seven with this fault lie more
-than 70 m off ([results/far_search.json](results/far_search.json)). (One of the Platte, frozen in January
-2018, fits as well 130 m away as in its place. That is chance.) When the fault ended was looked up in 46
-cities all over the world: the last image with it was taken at 16:19 UTC on 1 June, and the first one that is
-right again at 21:45. The ground lies 1.21 to 1.23 km too
-far south on the way south, as far north on the way north, and 170 to 350 m too far east. Nothing in the
-file says so. In mountains the image can look as if it were in place, because the archive has worked the
-slopes of the right place into it.
+**How many are there?** Experiment 5 had looked for images that lie up to 80 m off. `other_ground.py search`
+looks up to 1.5 km around. Of 6,919 images of 33 places, only the seven with this fault lie more than 70 m off
+([results/far_search.json](results/far_search.json)). (One of the Platte, frozen in January 2018, fits as well
+130 m away as in its place. That is chance.) When the fault ended was looked up in 46 cities all over the
+world (not stored): the last image with it was taken at 16:19 UTC on 1 June, and the first one that is right
+again at 21:45. In the seven images the ground lies 1.20 to 1.23 km too far along the flight: too far south on
+the way south, too far north on the way north, and both times 230 to 300 m too far west. (Until 30 December
+2026 this section said east.) Nothing in the file says so. In mountains the image can look as if it were in
+place, because the archive has worked the slopes of the right place into it.
 
 **What it does.** Quiet Uzhhorod for 40 days around 1 June, with that image and without it (`replay.py
 uzhnow 2026-05-22 40`, `clock-fault-used-…` and `clock-fault-left-out-…` in
-[results/replays.json](results/replays.json)). On that day:
+[results/replays.json](results/replays.json), `on_2026-06-01`). On that day:
 
 | | with it | without it |
 |---|---|---|
@@ -899,7 +926,8 @@ uzhnow 2026-05-22 40`, `clock-fault-used-…` and `clock-fault-left-out-…` in
 | Site activity | 2 alerts, 609 ha | nothing |
 | Flooding | nothing | nothing |
 
-None of it was confirmed, because the next image showed the town again.
+All ten are places that were known before and now had "grown". None of the new ground was confirmed, because
+the next image showed the town again.
 
 **A rule for the next time.** A list of known faults only helps after the fact. So Snitch compares
 pictures, as somebody would who lays two photographs on top of each other: what stands out from the 200 m
@@ -923,10 +951,10 @@ be refused. The rule was chosen by windows in the middle. What it is worth shows
 
 - *Comparing with what was learned* instead of the last images. After some years much has been felled or
   built, and 1 to 2 % of the good images of 2 km fit better elsewhere. So that only raises the suspicion.
-- *Better elsewhere than in place, and nothing else.* Right for all 4,372 real windows. But where everything
-  on the ground is new, an image fits nowhere, and by chance a little better in some places than in others.
-  Up to 62 in 100 such images of 2 km were refused. After a flood or a battle that would be the one image
-  that matters. Asking for one place that stands out ended it.
+- *Better elsewhere than in place, and nothing else.* Right for all real windows of that trial, 4,372 (not
+  stored). But where everything on the ground is new, an image fits nowhere, and by chance a little better in
+  some places than in others. Up to 62 in 100 such images of 2 km were refused. After a flood or a battle that
+  would be the one image that matters. Asking for one place that stands out ended it.
 - *Searching only along the flight.* No safer, and near the poles the satellites do not fly north to south.
 
 **Decision.** The known fault is in `snitch/constellation_events.json`, the rule is `displaced` in
@@ -1110,8 +1138,9 @@ Three things were counted ([results/white_ground.json](results/white_ground.json
 
 - *Cloud shown as ground:* what was white and was shown, but looked as always on the clear days before and
   after. In all sites of 16 ha, over all images.
-- *Never judged again:* white ground is laid over 70 or 100 % of 572 sites, under the real clouds of
-  200 days. On which day is it seen?
+- *Never judged again:* white ground is laid over a site, under the real clouds of the next 200 days. On which
+  day is it seen? There are 52 sites in four of the squares. Each has two or three first days, 70 or 100 % of it
+  turns white, and the archive takes that for bare ground or for cloud. That makes 572 cases.
 - *Blind:* sites that were not judged on five clear days in a row, without any white ground added.
 
 | An earlier image is asked if | Cloud shown as ground | Never judged again, of 572 | Seen on day, median (Grünheide, Manaus, Shanghai, Libreville) | Blind, of 294 sites of 16 ha and 51 of 1 km² |
@@ -1127,6 +1156,8 @@ Three things were counted ([results/white_ground.json](results/white_ground.json
 
 **What it shows.**
 
+- The 38 cases that remain are 24 in Shanghai, 10 in Manaus and 4 in Libreville. If a site counts once for each
+  first day, that is about eleven.
 - With a limit of up to 40 % no more cloud gets through than before. If every earlier image were asked, it
   would be twice as much.
 - Where it is always cloudy, fair days are rare: only 12 % of the images of Libreville come from a tile with
@@ -1158,8 +1189,8 @@ that showed less although less than 40 % of their tile were under cloud (`snitch
 `pipeline._looks_before`). Ground that turned white while Snitch was still learning is judged as well: of 36
 clear images 35 are, all but the first.
 
-**Not settled.** 38 sites are still never judged within 200 days, most of them in Shanghai. There haze
-often covers the site on days for which the archive notes 1 to 5 % of cloud.
+**Not settled.** Some sites are still not judged within 200 days, most of them in Shanghai. There haze often
+covers the site on days for which the archive notes 1 to 5 % of cloud.
 
 ## 12. Does "Vegetation loss" tell a felling from the seasons?
 
@@ -1685,6 +1716,12 @@ other three it is 17 of 78. Asked flood by flood, one of four would have passed.
 Snitch notices most large floods. It shows that the message helps where nearly all the land in sight is under
 water, and that it costs next to nothing.
 
+**Once more with the method as it is built in** ("own"). In the trial one lesson was learned for the whole 8 km,
+and the rule stood beside the method. A site learns for itself, and version 2.2 says by itself when it is too
+dark. So every square of 2 km was watched like a site of its own. On all six floods and at all 22 places without
+one the message comes on the same squares as before. Of the new water on the photographs 61, 43, 21 and 18 % is
+marked (61, 43, 22 and 18 in the trial).
+
 **What follows.** The app says how little of a flood may be marked, that no mark is no proof of dry ground, and
 when it cannot tell.
 
@@ -1706,6 +1743,7 @@ when it cannot tell.
     --seen 2024-11-10 2024-11-30 2024-12-15 2024-12-20                 # against photographs
 .venv/bin/python experiments/fetch.py palamas 22.083 39.467 2023-09-06 2023-10-01 --km 8
 .venv/bin/python experiments/flood.py palamas --wet 2023-09-06 2023-09-30 --photographs --edges --tag elsewhere
+.venv/bin/python experiments/flood.py palamas --wet 2023-09-06 2023-09-30 --photographs --edges --own --tag own
 .venv/bin/python experiments/flood.py --table                          # section 16
 .venv/bin/python experiments/water.py try lulea ijmuiden
 .venv/bin/python experiments/water.py table
@@ -1743,3 +1781,8 @@ The trials of experiment 3 were quick scripts that are not kept. So were those o
 the forests, the "other questions" of experiment 1, the slices in experiment 5, the dark ground in
 experiment 11 and the 33 variants of experiment 13 ([their numbers](results/seasonal_trial.json)). What they
 settled is in the methods themselves, and `replay.py`, `forest.py` and `vegetation.py` test those.
+
+These numbers cannot be looked up in `results/`, because nobody stored them: all of the first half of section 4;
+in section 5 the row with Sentinel-1B alone and the American towns; the darkest water of section 6; what was
+tried for floods in section 7; in section 9 the 46 cities and the 4,372 windows; in section 10 what the
+published limits would mark around Valencia; and in section 12 which of the 21 places had been mown or ploughed.

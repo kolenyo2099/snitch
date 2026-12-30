@@ -2347,5 +2347,1077 @@
    "only_as_dark_as_that": 0,
    "only_as_dark_as_that_begins_a_year_per_site": 0.0
   }
+ },
+ "own conselice": {
+  "version": "2.2",
+  "learned_until": "2023-04-10",
+  "dry": {
+   "judged": 98,
+   "something_marked": 35,
+   "more_than_1_percent": 28,
+   "more_than_5_percent": 4,
+   "worst": [
+    "2023-05-11: 6 %",
+    "2023-05-11: 6 %",
+    "2023-05-11: 6 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 72,
+   "of_that_marked_percent": 96,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 12,
+   "of_that_marked_percent": 97,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "35 to 50 percent under water": {
+   "judged": 5,
+   "of_that_marked_percent": 99,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "50 to 100 percent under water": {
+   "judged": 7,
+   "of_that_marked_percent": 98,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 11795,
+   "of_that_marked_percent": 42.9,
+   "dry_ha": 61031,
+   "of_that_marked_as_well_percent": 1.36
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 112,
+   "of_the_new_water_marked_percent": 4,
+   "of_the_dry_ground_marked_percent": 1.4,
+   "half_of_the_water_marked": 1,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 1
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 30,
+   "of_the_new_water_marked_percent": 14,
+   "of_the_dry_ground_marked_percent": 1.0,
+   "half_of_the_water_marked": 1,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 1
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 24,
+   "of_the_new_water_marked_percent": 34,
+   "of_the_dry_ground_marked_percent": 1.5,
+   "half_of_the_water_marked": 2,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 2
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 30,
+   "of_the_new_water_marked_percent": 50,
+   "of_the_dry_ground_marked_percent": 1.5,
+   "half_of_the_water_marked": 16,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 16
+  },
+  "photograph of 2023-05-23, radar image of 2023-05-22": {
+   "of_the_new_water_marked_percent": 49.7,
+   "of_what_is_marked_dry_percent": 7.5,
+   "new_water_in_percent_of_what_can_be_seen": 27.2
+  },
+  "photograph of 2023-05-23, radar image of 2023-05-23": {
+   "of_the_new_water_marked_percent": 40.4,
+   "of_what_is_marked_dry_percent": 9.2,
+   "new_water_in_percent_of_what_can_be_seen": 27.2
+  },
+  "photograph of 2023-06-02, radar image of 2023-06-03": {
+   "of_the_new_water_marked_percent": 31.8,
+   "of_what_is_marked_dry_percent": 57.6,
+   "new_water_in_percent_of_what_can_be_seen": 4.2
+  },
+  "photograph of 2023-06-02, radar image of 2023-06-04": {
+   "of_the_new_water_marked_percent": 23.5,
+   "of_what_is_marked_dry_percent": 34.8,
+   "new_water_in_percent_of_what_can_be_seen": 4.2
+  },
+  "radar_images_held_against_photographs": [
+   "2023-05-22",
+   "2023-05-23",
+   "2023-06-03",
+   "2023-06-04"
+  ]
+ },
+ "own duqm": {
+  "version": "2.2",
+  "learned_until": "2024-05-07",
+  "dry": {
+   "judged": 416,
+   "something_marked": 90,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2025-06-01: 1 %",
+    "2025-06-01: 1 %",
+    "2024-12-15: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own gaza": {
+  "version": "2.2",
+  "learned_until": "2023-08-31",
+  "dry": {
+   "judged": 954,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own ijmuiden": {
+  "version": "2.2",
+  "learned_until": "2023-04-21",
+  "dry": {
+   "judged": 1888,
+   "something_marked": 143,
+   "more_than_1_percent": 1,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2024-01-21: 1 %",
+    "2024-01-09: 1 %",
+    "2023-09-06: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own izium": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 819,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own khanyunis": {
+  "version": "2.2",
+  "learned_until": "2023-08-31",
+  "dry": {
+   "judged": 954,
+   "something_marked": 321,
+   "more_than_1_percent": 118,
+   "more_than_5_percent": 8,
+   "worst": [
+    "2024-01-21: 7 %",
+    "2024-01-21: 7 %",
+    "2024-01-09: 6 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own knshah": {
+  "version": "2.2",
+  "learned_until": "2022-07-16",
+  "dry": {
+   "judged": 98,
+   "something_marked": 93,
+   "more_than_1_percent": 83,
+   "more_than_5_percent": 36,
+   "worst": [
+    "2022-08-15: 21 %",
+    "2022-08-15: 17 %",
+    "2022-08-18: 15 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 5,
+   "of_that_marked_percent": 74,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "20 to 35 percent under water": {
+   "judged": 29,
+   "of_that_marked_percent": 60,
+   "too_dark_to_tell": 29,
+   "only_as_dark_as_that": 29
+  },
+  "35 to 50 percent under water": {
+   "judged": 65,
+   "of_that_marked_percent": 68,
+   "too_dark_to_tell": 64,
+   "only_as_dark_as_that": 64
+  },
+  "50 to 100 percent under water": {
+   "judged": 489,
+   "of_that_marked_percent": 76,
+   "too_dark_to_tell": 489,
+   "only_as_dark_as_that": 489
+  },
+  "too_dark_to_tell_on": {
+   "2022-08-27": "46 of 49",
+   "2022-08-30": "49 of 49",
+   "2022-09-08": "49 of 49",
+   "2022-09-11": "49 of 49",
+   "2022-09-20": "49 of 49",
+   "2022-09-23": "49 of 49",
+   "2022-10-02": "49 of 49",
+   "2022-10-05": "49 of 49",
+   "2022-10-14": "49 of 49",
+   "2022-10-17": "49 of 49",
+   "2022-10-26": "49 of 49",
+   "2022-10-29": "49 of 49"
+  },
+  "photographs, 20 to 40 percent water around": {
+   "new_water_ha": 222425,
+   "of_that_marked_percent": 60.6,
+   "dry_ha": 50951,
+   "of_that_marked_as_well_percent": 9.04
+  },
+  "photographs, 40 to 60 percent water around": {
+   "new_water_ha": 19473,
+   "of_that_marked_percent": 59.4,
+   "dry_ha": 1809,
+   "of_that_marked_as_well_percent": 10.86
+  },
+  "photographs, 60 to 80 percent water around": {
+   "new_water_ha": 910,
+   "of_that_marked_percent": 79.7,
+   "dry_ha": 84,
+   "of_that_marked_as_well_percent": 28.44
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 10,
+   "of_the_new_water_marked_percent": 46,
+   "of_the_dry_ground_marked_percent": 41.8,
+   "half_of_the_water_marked": 4,
+   "too_dark_to_tell": 9,
+   "only_as_dark_as_that": 9,
+   "one_or_the_other": 9
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 10,
+   "of_the_new_water_marked_percent": 56,
+   "of_the_dry_ground_marked_percent": 40.1,
+   "half_of_the_water_marked": 6,
+   "too_dark_to_tell": 10,
+   "only_as_dark_as_that": 10,
+   "one_or_the_other": 10
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 54,
+   "of_the_new_water_marked_percent": 41,
+   "of_the_dry_ground_marked_percent": 14.3,
+   "half_of_the_water_marked": 16,
+   "too_dark_to_tell": 53,
+   "only_as_dark_as_that": 53,
+   "one_or_the_other": 54
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 821,
+   "of_the_new_water_marked_percent": 61,
+   "of_the_dry_ground_marked_percent": 2.4,
+   "half_of_the_water_marked": 608,
+   "too_dark_to_tell": 821,
+   "only_as_dark_as_that": 821,
+   "one_or_the_other": 821
+  },
+  "photograph of 2022-08-29, radar image of 2022-08-27": {
+   "of_the_new_water_marked_percent": 55.8,
+   "of_what_is_marked_dry_percent": 39.5,
+   "new_water_in_percent_of_what_can_be_seen": 39.6
+  },
+  "photograph of 2022-08-29, radar image of 2022-08-30": {
+   "of_the_new_water_marked_percent": 41.4,
+   "of_what_is_marked_dry_percent": 54.8,
+   "new_water_in_percent_of_what_can_be_seen": 39.6
+  },
+  "photograph of 2022-08-31, radar image of 2022-08-30": {
+   "of_the_new_water_marked_percent": 42.8,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 85.3
+  },
+  "photograph of 2022-09-08, radar image of 2022-09-08": {
+   "of_the_new_water_marked_percent": 70.7,
+   "of_what_is_marked_dry_percent": 0.4,
+   "new_water_in_percent_of_what_can_be_seen": 85.4
+  },
+  "photograph of 2022-09-10, radar image of 2022-09-08": {
+   "of_the_new_water_marked_percent": 67.7,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 89.5
+  },
+  "photograph of 2022-09-10, radar image of 2022-09-11": {
+   "of_the_new_water_marked_percent": 60.5,
+   "of_what_is_marked_dry_percent": 0.0,
+   "new_water_in_percent_of_what_can_be_seen": 89.5
+  },
+  "photograph of 2022-09-13, radar image of 2022-09-11": {
+   "of_the_new_water_marked_percent": 59.7,
+   "of_what_is_marked_dry_percent": 0.0,
+   "new_water_in_percent_of_what_can_be_seen": 90.7
+  },
+  "photograph of 2022-09-18, radar image of 2022-09-20": {
+   "of_the_new_water_marked_percent": 70.2,
+   "of_what_is_marked_dry_percent": 3.0,
+   "new_water_in_percent_of_what_can_be_seen": 82.6
+  },
+  "photograph of 2022-09-20, radar image of 2022-09-20": {
+   "of_the_new_water_marked_percent": 70.2,
+   "of_what_is_marked_dry_percent": 0.4,
+   "new_water_in_percent_of_what_can_be_seen": 85.0
+  },
+  "photograph of 2022-09-23, radar image of 2022-09-23": {
+   "of_the_new_water_marked_percent": 58.5,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 87.7
+  },
+  "photograph of 2022-09-25, radar image of 2022-09-23": {
+   "of_the_new_water_marked_percent": 59.6,
+   "of_what_is_marked_dry_percent": 0.7,
+   "new_water_in_percent_of_what_can_be_seen": 85.6
+  },
+  "photograph of 2022-09-30, radar image of 2022-10-02": {
+   "of_the_new_water_marked_percent": 66.0,
+   "of_what_is_marked_dry_percent": 0.0,
+   "new_water_in_percent_of_what_can_be_seen": 87.1
+  },
+  "photograph of 2022-10-03, radar image of 2022-10-02": {
+   "of_the_new_water_marked_percent": 65.6,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 87.7
+  },
+  "photograph of 2022-10-03, radar image of 2022-10-05": {
+   "of_the_new_water_marked_percent": 52.9,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 87.7
+  },
+  "photograph of 2022-10-05, radar image of 2022-10-05": {
+   "of_the_new_water_marked_percent": 53.2,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 87.3
+  },
+  "photograph of 2022-10-13, radar image of 2022-10-14": {
+   "of_the_new_water_marked_percent": 65.4,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 87.0
+  },
+  "photograph of 2022-10-15, radar image of 2022-10-14": {
+   "of_the_new_water_marked_percent": 66.0,
+   "of_what_is_marked_dry_percent": 0.2,
+   "new_water_in_percent_of_what_can_be_seen": 86.1
+  },
+  "photograph of 2022-10-15, radar image of 2022-10-17": {
+   "of_the_new_water_marked_percent": 55.6,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 86.1
+  },
+  "photograph of 2022-10-18, radar image of 2022-10-17": {
+   "of_the_new_water_marked_percent": 55.6,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 86.2
+  },
+  "photograph of 2022-10-25, radar image of 2022-10-26": {
+   "of_the_new_water_marked_percent": 63.8,
+   "of_what_is_marked_dry_percent": 0.3,
+   "new_water_in_percent_of_what_can_be_seen": 83.8
+  },
+  "photograph of 2022-10-28, radar image of 2022-10-26": {
+   "of_the_new_water_marked_percent": 64.5,
+   "of_what_is_marked_dry_percent": 0.3,
+   "new_water_in_percent_of_what_can_be_seen": 83.0
+  },
+  "photograph of 2022-10-28, radar image of 2022-10-29": {
+   "of_the_new_water_marked_percent": 57.0,
+   "of_what_is_marked_dry_percent": 0.1,
+   "new_water_in_percent_of_what_can_be_seen": 83.0
+  },
+  "photograph of 2022-10-30, radar image of 2022-10-29": {
+   "of_the_new_water_marked_percent": 57.5,
+   "of_what_is_marked_dry_percent": 0.3,
+   "new_water_in_percent_of_what_can_be_seen": 82.2
+  },
+  "radar_images_held_against_photographs": [
+   "2022-08-27",
+   "2022-08-30",
+   "2022-09-08",
+   "2022-09-11",
+   "2022-09-20",
+   "2022-09-23",
+   "2022-10-02",
+   "2022-10-05",
+   "2022-10-14",
+   "2022-10-17",
+   "2022-10-26",
+   "2022-10-29"
+  ]
+ },
+ "own lewin": {
+  "version": "2.2",
+  "learned_until": "2024-08-07",
+  "dry": {
+   "judged": 136,
+   "something_marked": 57,
+   "more_than_1_percent": 37,
+   "more_than_5_percent": 11,
+   "worst": [
+    "2024-09-08: 12 %",
+    "2024-09-08: 9 %",
+    "2024-09-08: 8 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 79,
+   "of_that_marked_percent": 96,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 4,
+   "of_that_marked_percent": 97,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 14904,
+   "of_that_marked_percent": 17.9,
+   "dry_ha": 53008,
+   "of_that_marked_as_well_percent": 1.52
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 54,
+   "of_the_new_water_marked_percent": 1,
+   "of_the_dry_ground_marked_percent": 2.3,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 44,
+   "of_the_new_water_marked_percent": 10,
+   "of_the_dry_ground_marked_percent": 1.2,
+   "half_of_the_water_marked": 1,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 1
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 52,
+   "of_the_new_water_marked_percent": 17,
+   "of_the_dry_ground_marked_percent": 0.9,
+   "half_of_the_water_marked": 1,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 1
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 24,
+   "of_the_new_water_marked_percent": 20,
+   "of_the_dry_ground_marked_percent": 0.3,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "photograph of 2024-09-18, radar image of 2024-09-18": {
+   "of_the_new_water_marked_percent": 21.1,
+   "of_what_is_marked_dry_percent": 7.0,
+   "new_water_in_percent_of_what_can_be_seen": 33.1
+  },
+  "photograph of 2024-09-18, radar image of 2024-09-20": {
+   "of_the_new_water_marked_percent": 14.7,
+   "of_what_is_marked_dry_percent": 21.6,
+   "new_water_in_percent_of_what_can_be_seen": 25.9
+  },
+  "photograph of 2024-09-21, radar image of 2024-09-20": {
+   "of_the_new_water_marked_percent": 29.1,
+   "of_what_is_marked_dry_percent": 27.5,
+   "new_water_in_percent_of_what_can_be_seen": 12.1
+  },
+  "photograph of 2024-09-21, radar image of 2024-09-23": {
+   "of_the_new_water_marked_percent": 8.3,
+   "of_what_is_marked_dry_percent": 59.0,
+   "new_water_in_percent_of_what_can_be_seen": 15.3
+  },
+  "radar_images_held_against_photographs": [
+   "2024-09-18",
+   "2024-09-20",
+   "2024-09-23"
+  ]
+ },
+ "own lulea": {
+  "version": "2.2",
+  "learned_until": "2024-04-20",
+  "dry": {
+   "judged": 2160,
+   "something_marked": 383,
+   "more_than_1_percent": 108,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2025-01-18: 3 %",
+    "2025-01-18: 3 %",
+    "2025-01-18: 2 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own lysychansk": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 7,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-02-23: 0 %",
+    "2023-02-11: 0 %",
+    "2023-08-22: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own mariupol": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 819,
+   "something_marked": 1,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-02-11: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own odesa": {
+  "version": "2.2",
+  "learned_until": "2023-04-25",
+  "dry": {
+   "judged": 1872,
+   "something_marked": 249,
+   "more_than_1_percent": 4,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2024-05-19: 1 %",
+    "2024-05-19: 1 %",
+    "2024-06-01: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own oleshky8": {
+  "version": "2.2",
+  "learned_until": "2023-04-25",
+  "dry": {
+   "judged": 539,
+   "something_marked": 15,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-07-08: 1 %",
+    "2023-07-08: 1 %",
+    "2023-06-21: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 42,
+   "of_that_marked_percent": 83,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 36,
+   "of_that_marked_percent": 69,
+   "too_dark_to_tell": 2,
+   "only_as_dark_as_that": 2
+  },
+  "35 to 50 percent under water": {
+   "judged": 18,
+   "of_that_marked_percent": 65,
+   "too_dark_to_tell": 7,
+   "only_as_dark_as_that": 7
+  },
+  "50 to 100 percent under water": {
+   "judged": 15,
+   "of_that_marked_percent": 28,
+   "too_dark_to_tell": 15,
+   "only_as_dark_as_that": 15
+  },
+  "too_dark_to_tell_on": {
+   "2023-06-06": "0 of 49",
+   "2023-06-09": "24 of 49",
+   "2023-06-13": "0 of 49",
+   "2023-06-14": "0 of 49",
+   "2023-06-18": "0 of 49"
+  }
+ },
+ "own palamas": {
+  "version": "2.2",
+  "learned_until": "2023-07-26",
+  "dry": {
+   "judged": 147,
+   "something_marked": 47,
+   "more_than_1_percent": 10,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-08-26: 2 %",
+    "2023-08-26: 1 %",
+    "2023-08-25: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 44,
+   "of_that_marked_percent": 94,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 1
+  },
+  "20 to 35 percent under water": {
+   "judged": 14,
+   "of_that_marked_percent": 80,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "35 to 50 percent under water": {
+   "judged": 14,
+   "of_that_marked_percent": 80,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "50 to 100 percent under water": {
+   "judged": 31,
+   "of_that_marked_percent": 19,
+   "too_dark_to_tell": 29,
+   "only_as_dark_as_that": 29
+  },
+  "too_dark_to_tell_on": {
+   "2023-09-06": "0 of 49",
+   "2023-09-07": "38 of 49",
+   "2023-09-12": "0 of 49",
+   "2023-09-13": "0 of 49",
+   "2023-09-18": "0 of 49",
+   "2023-09-19": "0 of 49",
+   "2023-09-24": "0 of 49",
+   "2023-09-25": "0 of 49",
+   "2023-09-30": "0 of 49"
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 10181,
+   "of_that_marked_percent": 21.5,
+   "dry_ha": 28722,
+   "of_that_marked_as_well_percent": 0.88
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 50,
+   "of_the_new_water_marked_percent": 7,
+   "of_the_dry_ground_marked_percent": 0.4,
+   "half_of_the_water_marked": 4,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 4
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 12,
+   "of_the_new_water_marked_percent": 29,
+   "of_the_dry_ground_marked_percent": 2.7,
+   "half_of_the_water_marked": 3,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 3
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 12,
+   "of_the_new_water_marked_percent": 25,
+   "of_the_dry_ground_marked_percent": 2.2,
+   "half_of_the_water_marked": 4,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 4
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 24,
+   "of_the_new_water_marked_percent": 18,
+   "of_the_dry_ground_marked_percent": 0.0,
+   "half_of_the_water_marked": 1,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 1
+  },
+  "photograph of 2023-09-10, radar image of 2023-09-12": {
+   "of_the_new_water_marked_percent": 16.8,
+   "of_what_is_marked_dry_percent": 0.2,
+   "new_water_in_percent_of_what_can_be_seen": 46.8
+  },
+  "photograph of 2023-09-15, radar image of 2023-09-13": {
+   "of_the_new_water_marked_percent": 63.0,
+   "of_what_is_marked_dry_percent": 27.6,
+   "new_water_in_percent_of_what_can_be_seen": 5.4
+  },
+  "radar_images_held_against_photographs": [
+   "2023-09-12",
+   "2023-09-13"
+  ]
+ },
+ "own platte": {
+  "version": "2.2",
+  "learned_until": "2018-10-24",
+  "dry": {
+   "judged": 276,
+   "something_marked": 9,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 108,
+   "only_as_dark_as_that_begins_a_year_per_site": 7.71
+  },
+  "2 to 20 percent under water": {
+   "judged": 133,
+   "of_that_marked_percent": 75,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 44,
+   "of_that_marked_percent": 73,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 1
+  },
+  "35 to 50 percent under water": {
+   "judged": 2,
+   "of_that_marked_percent": 40,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 1
+  },
+  "50 to 100 percent under water": {
+   "judged": 3,
+   "of_that_marked_percent": 3,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "too_dark_to_tell_on": {
+   "2019-03-18": "4 of 4",
+   "2019-03-30": "0 of 4",
+   "2019-04-11": "0 of 3",
+   "2019-04-16": "0 of 49",
+   "2019-04-23": "0 of 4",
+   "2019-05-05": "0 of 3",
+   "2019-05-10": "0 of 49",
+   "2019-05-17": "0 of 3",
+   "2019-05-22": "0 of 49",
+   "2019-05-29": "0 of 4",
+   "2019-06-10": "0 of 3",
+   "2019-06-15": "0 of 49",
+   "2019-06-22": "0 of 3",
+   "2019-06-27": "0 of 49"
+  }
+ },
+ "own quiet-a1": {
+  "version": "2.2",
+  "learned_until": "2022-01-16",
+  "dry": {
+   "judged": 432,
+   "something_marked": 16,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-08-17: 1 %",
+    "2023-08-17: 1 %",
+    "2023-08-29: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-a2": {
+  "version": "2.2",
+  "learned_until": "2022-01-17",
+  "dry": {
+   "judged": 342,
+   "something_marked": 35,
+   "more_than_1_percent": 1,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-10-02: 2 %",
+    "2023-05-06: 1 %",
+    "2023-03-31: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-a3": {
+  "version": "2.2",
+  "learned_until": "2022-01-17",
+  "dry": {
+   "judged": 792,
+   "something_marked": 5,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-08-28: 0 %",
+    "2023-08-16: 0 %",
+    "2022-08-03: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-a4": {
+  "version": "2.2",
+  "learned_until": "2022-01-14",
+  "dry": {
+   "judged": 774,
+   "something_marked": 200,
+   "more_than_1_percent": 41,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-09-09: 2 %",
+    "2022-09-17: 2 %",
+    "2022-09-09: 2 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-b1": {
+  "version": "2.2",
+  "learned_until": "2025-05-24",
+  "dry": {
+   "judged": 747,
+   "something_marked": 164,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2026-01-02: 1 %",
+    "2026-05-20: 1 %",
+    "2026-12-10: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-b2": {
+  "version": "2.2",
+  "learned_until": "2025-05-28",
+  "dry": {
+   "judged": 801,
+   "something_marked": 8,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2026-01-29: 1 %",
+    "2026-03-01: 1 %",
+    "2026-11-08: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-b3": {
+  "version": "2.2",
+  "learned_until": "2025-05-19",
+  "dry": {
+   "judged": 3276,
+   "something_marked": 312,
+   "more_than_1_percent": 20,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2026-05-02: 2 %",
+    "2026-10-21: 2 %",
+    "2026-10-19: 2 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-b4": {
+  "version": "2.2",
+  "learned_until": "2025-05-20",
+  "dry": {
+   "judged": 945,
+   "something_marked": 6,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2026-01-27: 0 %",
+    "2026-02-08: 0 %",
+    "2026-01-24: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own quiet-b5": {
+  "version": "2.2",
+  "learned_until": "2025-05-19",
+  "dry": {
+   "judged": 405,
+   "something_marked": 0,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own ream": {
+  "version": "2.2",
+  "learned_until": "2022-04-27",
+  "dry": {
+   "judged": 1712,
+   "something_marked": 662,
+   "more_than_1_percent": 320,
+   "more_than_5_percent": 26,
+   "worst": [
+    "2024-03-04: 10 %",
+    "2024-02-21: 10 %",
+    "2024-03-17: 10 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own siverskodonetsk": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1638,
+   "something_marked": 90,
+   "more_than_1_percent": 47,
+   "more_than_5_percent": 12,
+   "worst": [
+    "2023-02-23: 20 %",
+    "2022-12-05: 17 %",
+    "2023-02-10: 14 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
+ },
+ "own soledar": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 1233,
+   "something_marked": 11,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-08-10: 1 %",
+    "2022-08-10: 1 %",
+    "2022-07-05: 1 %"
+   ],
+   "too_dark_to_tell": 18,
+   "too_dark_to_tell_begins_a_year_per_site": 0.44,
+   "only_as_dark_as_that": 18,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.44
+  }
+ },
+ "own volnovakha": {
+  "version": "2.2",
+  "learned_until": "2022-01-15",
+  "dry": {
+   "judged": 819,
+   "something_marked": 14,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2022-04-17: 1 %",
+    "2022-04-05: 1 %",
+    "2023-01-22: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  }
  }
 }

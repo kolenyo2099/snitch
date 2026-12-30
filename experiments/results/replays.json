@@ -1836,7 +1836,11 @@
    "2026-05": 0.2,
    "2026-06": 0.3
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 0,
+   "hectares": 0.0
+  }
  },
  "clock-fault-left-out-flood_radar uzhnow 29": {
   "version": "2.1",
@@ -1856,7 +1860,11 @@
    "2026-05": 0.0,
    "2026-06": 0.0
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 0,
+   "hectares": 0.0
+  }
  },
  "clock-fault-left-out-site_activity_radar uzhnow 29": {
   "version": "2.1",
@@ -1876,7 +1884,11 @@
    "2026-05": 0.0,
    "2026-06": 0.0
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 0,
+   "hectares": 0.0
+  }
  },
  "clock-fault-used-battle_damage_radar uzhnow": {
   "version": "3.0",
@@ -1898,7 +1910,11 @@
    "2026-05": 0.2,
    "2026-06": 0.3
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 8,
+   "hectares": 1369.0
+  }
  },
  "clock-fault-used-flood_radar uzhnow 29": {
   "version": "2.1",
@@ -1918,7 +1934,11 @@
    "2026-05": 0.0,
    "2026-06": 0.0
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 0,
+   "hectares": 0.0
+  }
  },
  "clock-fault-used-site_activity_radar uzhnow 29": {
   "version": "2.1",
@@ -1938,7 +1958,11 @@
    "2026-05": 0.0,
    "2026-06": 0.1
   },
-  "failed_jobs": 0
+  "failed_jobs": 0,
+  "on_2026-06-01": {
+   "alerts": 2,
+   "hectares": 608.8
+  }
  },
  "coast-before duqm 57": {
   "version": "2.1",

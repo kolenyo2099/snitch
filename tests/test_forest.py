@@ -507,6 +507,27 @@ def test_a_flood_over_everything_is_told_though_nothing_is_marked(woods, monkeyp
     assert dark not in _problems(con)
 
 
+def test_how_dark_it_gets_is_learned_when_a_flood_site_is_updated(woods, monkeypatch):
+    """What version 2.1 had learned says nothing about it, so the message would never come."""
+    con, radar = woods
+    monkeypatch.setattr(dem, "hand_m", lambda crs, transform, shape, *a, **k: np.zeros(shape))
+    was = radar.newest()
+    radar.weather = lambda n: {was + 1: -4.2}.get(n, 0.0)
+    flood = type(REGISTRY["s1_ratio_flood"])
+    learn = flood.fit_baseline
+    with monkeypatch.context() as before:
+        before.setattr(flood, "spec", replace(flood.spec, version="2.1"))
+        before.setattr(flood, "fit_baseline", lambda *a: {
+            k: v for k, v in learn(*a).items() if k != "darkest"})
+        m = _watch(con, _site(con, recipe="flood_radar"))
+    old = baseline.meta(con, m["baseline_artifact_id"])
+    assert old["detector_version"] == "2.1" and old["darkest"] is None
+    m = _next(con, radar, m, monkeypatch)
+    now = baseline.meta(con, m["baseline_artifact_id"])
+    assert now["detector_version"] == flood.spec.version and now["darkest"] > -2.5
+    assert ("TOO_DARK_TO_TELL", "error") in _problems(con)
+
+
 def test_a_site_without_forest_is_told_so(woods):
     con, radar = woods
     radar.trees = lambda shape: np.zeros(shape, bool)

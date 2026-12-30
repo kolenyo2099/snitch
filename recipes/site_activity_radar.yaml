@@ -30,7 +30,7 @@ upgrade:
     note: "The test now allows for how much this ground normally varies, and ignores patches as small as one radar resolution cell. On quiet sites that removes nearly all false alarms."
     reset: [min_mapping_unit_m2]
   - to: "2.1"
-    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. At every wall that looked like activity. Now every image is moved to where the others lie before it is compared. And the wind on open water no longer passes for the weather: in a harbour, a storm could look like activity on every quay."
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 60 m beside the earlier ones. At every wall that looked like activity. Now every image is moved to where the others lie before it is compared. And the wind on open water no longer passes for the weather: in a harbour, a storm could look like activity on every quay."
 default_provenance:
   threshold: statistical
   enl: literature

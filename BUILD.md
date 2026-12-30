@@ -195,7 +195,7 @@ What the archives do, and Snitch has to undo:
 3. **Every radar image is put in its place before anything is learned from it or compared with it**
    (`snitch/registration.py`). The archive works out each image from a strip of some 170 km, with an
    error of up to 40 m that depends on where in the strip a place lies. While the strips are cut alike,
-   nobody notices. When they are cut elsewhere everything jumps by up to 50 m and stays there for
+   nobody notices. When they are cut elsewhere everything jumps by up to 60 m, mostly to stay there for
    months: at every wall and every river bank a change that lasts. So each image is compared with the
    average of those before it and moved to where they lie, by a shift that may differ within the site.
    What is new on the ground has no vote in that, nor has chance: an image stays where it is unless
@@ -937,10 +937,11 @@ images without the change and images with it. It "most likely" happened between 
 clearly lacks it and the first that clearly has it, and the more the images scatter, the more it takes
 to be clear.
 
-Forest radar needs a third. Felled trees that lie there can return as much as standing ones for months,
-so an image without a clearing proves nothing: of 365 clearings 31 % had been bare on photographs
-before the last such image. So a photograph has to say until when the trees stood (§13.3).
-If there is none, the page only says before which radar image it happened.
+Forest radar needs a third. Felled trees that lie there can return as much as standing ones, so an
+image without a clearing proves nothing. Photographs had shown bare ground before the last such
+image for 80 of 118 clearings in burnt forest, and for 33 of 247 others. So a photograph has to say
+until when the trees stood (§13.3). If there is none, the page only says before which radar image it
+happened.
 
 Every screen says within half a minute when the server does not answer. A page that was left open
 must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
@@ -1244,8 +1245,8 @@ from the image or when the data folder cannot be written to.
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.
 - **R2 can miss a clearing for weeks.** Stems that are left lying, and soil soaked by rain, can return as
-  much as the forest did (Reiche et al. 2021). Of 410 hectares that were cleared in Velasco, Bolivia, in
-  November and December 2026 it had reported 8 by the end of the year, and the photographs all. Nor does
+  much as the forest did (Reiche et al. 2021). Of 376 hectares in Velasco, Bolivia, that were bare on the
+  photograph of 29 December 2026, it had reported 8 the day before, and R1 at best two thirds. Nor does
   it watch a plantation that the land cover map takes for fields.
 - **A radar image that is listed after a newer one** is judged by what was known on its date, but R2 does not
   add it to the evidence of the newer ones any more.

@@ -30,7 +30,7 @@ upgrade:
     note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
     reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
   - to: "3.0"
-    note: "Shelling destroys a town house by house, and no single image shows that. Now the average of the last images counts as well, and Snitch says between which days a change most likely happened. The archive also does not always put its images in the same place: for months at a time they lie up to 50 m beside the earlier ones, and every wall looked damaged. Now every image is moved to where the others lie before it is compared."
+    note: "Shelling destroys a town house by house, and no single image shows that. Now the average of the last images counts as well, and Snitch says between which days a change most likely happened. The archive also does not always put its images in the same place: for months at a time they lie up to 60 m beside the earlier ones, and every wall looked damaged. Now every image is moved to where the others lie before it is compared."
 default_provenance:
   war_start: heuristic
   pre_interval: literature

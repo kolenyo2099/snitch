@@ -93,8 +93,8 @@ def table() -> None:
     known = json.loads((RESULTS / "replays.json").read_text())
     towns = json.loads((RESULTS / TOWNS).read_text())
     for kind in ("destroyed", "quiet"):
-        print(f"\n| {kind.capitalize()} | Images | Ground ever confirmed | Confirmed places a year on"
-              " 10 km² | Dates with a message |\n|---|---|---|---|---|")
+        print(f"\n| {kind.capitalize()} | Images | Ground ever confirmed | Confirmed places a year "
+              "on 10 km² | Dates with a message |\n|---|---|---|---|---|")
         for name, town in towns.items():
             r = known.get(f"unseen {name}")
             if town["kind"] == kind:

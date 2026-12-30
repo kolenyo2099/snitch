@@ -3,12 +3,14 @@
     python experiments/vegetation.py fetch NAME LON LAT DAY UNTIL [--km 5] [--metres 20]
     python experiments/vegetation.py try NAME [NAME ...]
     python experiments/vegetation.py table [--rules RULE ...] [--each]
+    python experiments/vegetation.py outlines
 
 ``fetch`` reads the photographs of a square as Snitch does. What it looks like in clear weather is
 learned from the two years before DAY, and from more if they show too little. What cloud hides is
 left out, and images that show less than 70 % are too. ``try`` goes through the images from DAY on
 as Snitch does, once for every rule in RULES: the photo methods as they are, "Vegetation loss" as it
-was, and with one thing about it changed at a time. ``table`` shows what came of it.
+was, and with one thing about it changed at a time. ``table`` shows what came of it, and
+``outlines`` what it gains and costs to draw an outline further (README.md, section 15).
 
 What was cleared of forest, and when, ``forest.py fetch`` has found out for its squares. After a
 fire or a felling of known date it is the ground that had still lost half of its green when the
@@ -157,6 +159,14 @@ class Place:
     def large(self, ground: np.ndarray, m2: float) -> np.ndarray:
         return alerting.patches(ground, self.pixels(m2))[0] > 0
 
+    @staticmethod
+    def reaching(ground: np.ndarray, there: np.ndarray) -> np.ndarray:
+        """The patches of this ground that have something of the other in them."""
+        labels, n = ndimage.label(ground)
+        has = np.zeros(n + 1, bool)
+        has[np.unique(labels[there & ground])] = True
+        return has[labels] & ground
+
     def around(self, ground: np.ndarray) -> np.ndarray:
         """With the 60 m next to it."""
         return ndimage.binary_dilation(ground, iterations=60 // self.metres)
@@ -170,7 +180,7 @@ class Place:
             return np.pad(a, [(0, max(0, n - m)) for n, m in zip(self.shape, a.shape)],
                           "edge")[:self.shape[0], :self.shape[1]]
         forest, gone = here(z["forest"]), here(z["gone"]) + day_of("2022-01-01")
-        self.trees = forest & ~self.around(np.isfinite(gone))
+        self.trees, self.cleared = forest & ~self.around(np.isfinite(gone)), np.isfinite(gone)
         left = forest & (gone >= self.at[self.watch].min())
         while left.any():
             first = np.unravel_index(np.argmin(np.where(left, gone, np.inf)), self.shape)
@@ -189,6 +199,9 @@ class Rule:
     scores: Callable
     recipe: str = "vegetation_loss_optical"
     threshold: float | None = None
+    #: The outline of a patch goes on over all ground connected with it that still reaches this
+    #: share of the threshold. That decides nothing about what is reported, only how large it is.
+    lower: float = 1.0
 
     def setting(self, name: str) -> float:
         return RECIPES[self.recipe]["defaults"][name]
@@ -281,6 +294,7 @@ def two_waves(place):
 
 RULES = {
     "version 1.1": Rule(former), "version 2.0": snitch("vegetation_loss_optical"),
+    "outline to 0.7": Rule(snitch("vegetation_loss_optical").scores, lower=0.7),
     "one index is enough": Rule(either), "any share of the green": changed(ALL=1e9),
     "a fifth of the green": changed(ALL=15), "a third of the green": changed(ALL=9),
     "two spreads": changed(2.0, ALL=8), "four spreads": changed(4.0, ALL=16),
@@ -307,7 +321,10 @@ def judge(place: Place, rule: Rule) -> dict:
     ever, sure, one, three = (np.zeros(place.shape, bool) for _ in range(4))
     streak, looks = (np.zeros(place.shape, int) for _ in range(2))
     share, places, opened, kept = [], [], 0, {}
-    hits = [[] for _ in place.clearings]
+    hits, within = ([[] for _ in place.clearings] for _ in range(2))
+    inside, beyond, shown = 0, 0, np.zeros(place.shape, bool)
+    spots = np.any([*(s for s, _ in place.clearings), np.zeros(place.shape, bool)], 0)
+    edge = ndimage.binary_dilation(place.cleared) if place.clearings else spots
 
     def fresh(marked, before):
         labels, sizes = alerting.patches(marked & ground, place.pixels(smallest))
@@ -315,6 +332,7 @@ def judge(place: Place, rule: Rule) -> dict:
     for i, score in rule.scores(place):
         seen = np.isfinite(score)
         marked = place.large(np.where(seen, score, -np.inf) >= threshold, smallest)
+        outline = place.reaching(np.where(seen, score, -np.inf) >= rule.lower * threshold, marked)
         share.append((marked & ground).sum() / max(1, (seen & ground).sum()))
         opened += len(fresh(marked, ever))
         streak = np.where(seen, np.where(marked, streak + 1, 0), streak)
@@ -326,10 +344,14 @@ def judge(place: Place, rule: Rule) -> dict:
             three |= marked & (looks <= 3)
         ever, sure = ever | marked, sure | certain
         kept[i] = np.where(seen, score, np.nan).astype("float16")
-        for (spot, when), hit in zip(place.clearings, hits):
+        for (spot, when), hit, some in zip(place.clearings, hits, within):
             if place.at[i] >= when and seen[spot].mean() > 0.5:
                 hit.append((marked & spot).sum() >= min(0.2 * spot.sum(),
                                                         place.pixels(HALF_A_HECTARE)))
+                some.append((outline & spot).sum() / (seen & spot).sum())
+        shown |= place.reaching(outline & ground, certain)
+        reaches = place.reaching(outline, spots)
+        inside, beyond = inside + (reaches & edge).sum(), beyond + (reaches & ~edge).sum()
 
     def still(i, spot) -> bool | None:
         """Whether it was still so in the same season a year later."""
@@ -343,6 +365,8 @@ def judge(place: Place, rule: Rule) -> dict:
                      for some in ([i], later))
         return then >= max(0.1, now / 2)
     fate = [still(i, spot) for i, spot in places]
+    outlined = [(spot.sum(), max(some[:3])) for (spot, _), some in zip(place.clearings, within)
+                if some]
     hits = [h for h in hits if h]
     out = {"images": len(share), "learned": int(place.learned.sum()),
            "ground_ha": float(ground.sum() * place.metres ** 2 / 1e4),
@@ -351,10 +375,18 @@ def judge(place: Place, rule: Rule) -> dict:
            "marked": float(np.mean(share)), "worst": float(np.max(share)),
            "opened": opened, "confirmed": len(places), "lasting": fate.count(True),
            "unknown": fate.count(None),
-           "ever_confirmed": float((sure & ground).sum() / max(1, ground.sum()))}
+           "ever_confirmed": float((sure & ground).sum() / max(1, ground.sum())),
+           # The same with all that lies inside the outlines of confirmed places.
+           "ever_outlined": float(shown.sum() / max(1, ground.sum()))}
     if place.clearings:
         out["clearings"] = {"all": len(hits), "first": sum(h[0] for h in hits),
-                            "three": sum(any(h[:3]) for h in hits), "ever": sum(map(any, hits))}
+                            "three": sum(any(h[:3]) for h in hits), "ever": sum(map(any, hits)),
+                            # Hectares, how much of them is outlined on the best of the first three
+                            # images, and what those patches cover beyond the edge, for each inside.
+                            "ha": sum(n for n, _ in outlined) * place.metres ** 2 / 1e4,
+                            "outlined": (sum(n * x for n, x in outlined)
+                                         / max(1, sum(n for n, _ in outlined))),
+                            "beyond": beyond / max(1, inside)}
     if place.gone is not None:
         out["gone"] = {"ha": float(place.gone.sum() * place.metres ** 2 / 1e4),
                        **{k: float(v[place.gone].mean()) for k, v in (
@@ -400,7 +432,10 @@ def summary(got: list[dict]) -> str:
     if burnt:
         return f"of {sum(x['ha'] for x in burnt):.0f} ha gone {soon(burnt, 'ha')}"
     if some := [g["clearings"] for g in got if "clearings" in g]:
-        out = [f"of {sum(x['all'] for x in some)} clearings {soon(some, 'all')}"]
+        ha = sum(x["ha"] for x in some)
+        inside, beyond = (sum(x[k] * x["ha"] for x in some) / ha for k in ("outlined", "beyond"))
+        out = [f"of {sum(x['all'] for x in some)} clearings {soon(some, 'all')}, of {ha:.0f} ha "
+               f"{inside:.0%} outlined and {beyond:.0%} beyond"]
     years = sum(g["years"] for g in got)
     new, sure, still, unknown = (sum(g[k] for g in got) / years
                                  for k in ("opened", "confirmed", "lasting", "unknown"))
@@ -408,7 +443,8 @@ def summary(got: list[dict]) -> str:
         *out, f"marked {mean(got, 'marked', 'ground_ha'):.2%}, at most "
         f"{max(g['worst'] for g in got):.0%}", f"a year on 10 km2: new {new:.1f}, confirmed "
         f"{sure:.1f} (still so a year later {still:.1f}, not known {unknown:.1f})",
-        f"ever confirmed {mean(got, 'ever_confirmed', 'ground_ha'):.1%}"])
+        f"ever confirmed {mean(got, 'ever_confirmed', 'ground_ha'):.1%}, outlined "
+        f"{mean(got, 'ever_outlined', 'ground_ha'):.1%}"])
 
 
 def table(rules: list[str] | None, each: bool) -> None:
@@ -420,6 +456,28 @@ def table(rules: list[str] | None, each: bool) -> None:
                   f"{min(known[n]['version 2.0']['learned'] for n in some)} images or more")
             for rule in rules or RULES:
                 print(f"  {rule:24s}", summary([known[n][rule] for n in some]))
+
+
+def outlines() -> None:
+    """What is outlined more if an outline goes on: of the clearings, beyond their edges, and in
+    confirmed places where nothing went. In hectares."""
+    known = json.loads((RESULTS / "vegetation.json").read_text())
+
+    def hectares(name: str, rule: str) -> np.ndarray:
+        x = known[name][rule]
+        inside = x["clearings"]["ha"] * x["clearings"]["outlined"]
+        return np.array([inside, inside * x["clearings"]["beyond"],
+                         x["ever_outlined"] * x["ground_ha"]])
+    for names in ("P1 P2 P4 P5 P6 L1 M1 C1 K1 U1 U2 G1 K2 R1", "G1_10", "C1_10"):
+        total = np.zeros(3)
+        for name in names.split():
+            old, new = (hectares(name, r) for r in ("version 2.0", "outline to 0.7"))
+            total += new - old
+            of = known[name]["version 2.0"]["clearings"]["ha"]
+            print(f"  {name:6s} {of:5.0f} ha cleared, outlined {old[0]:5.0f} -> {new[0]:5.0f}, "
+                  f"beyond the edge {old[1]:4.0f} -> {new[1]:4.0f}, for nothing {old[2]:4.0f} -> "
+                  f"{new[2]:4.0f}")
+        print(f"{names}: gained {total[0]:.0f} ha, wrong {total[1] + total[2]:.0f} ha\n")
 
 
 if __name__ == "__main__":
@@ -435,5 +493,7 @@ if __name__ == "__main__":
     one = some.add_parser("table")
     one.add_argument("--rules", nargs="+", choices=list(RULES))
     one.add_argument("--each", action="store_true")
+    some.add_parser("outlines")
     args = vars(ap.parse_args())
-    {"fetch": fetch, "try": attempt, "table": table}[args.pop("what")](**args)
+    {"fetch": fetch, "try": attempt, "table": table, "outlines": outlines}[
+        args.pop("what")](**args)

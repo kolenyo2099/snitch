@@ -23,6 +23,35 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 
 They were made in the last days of December 2026. What is not settled says so.
 
+## How to read these numbers
+
+A rule always does well on the places on which it was chosen. What it is worth shows on places that had no part
+in that. Not every experiment had such places, and before the last two nothing about them was fixed beforehand.
+So this says for each what its numbers are worth:
+
+| | The rule was chosen on | Tried | Checked on places without a part in it |
+|---|---|---|---|
+| 1 Forest radar | P1 to P6 and V0 to V2 | the published method, and some 20 variants of single steps on all squares, none of which was taken over afterwards | L1, M1, C1, K1, U1, U2, G1 and D2, and two plantations. The weather by parts: D15 and A15 |
+| 2, 3 Battle damage | five destroyed and nine quiet towns | averages of 1 to 16 images, two circles, limits from 1.9 to 2.2, with and without what the town has in common | *none until section 14.* What section 2 reports comes from the towns that the rule was chosen on |
+| 4 Dating | five towns, with changes put in by calculation; for felled forest all squares | several limits | *none* |
+| 5 Images in place | two of the towns and two forests | four ways to move an image, several to find out how far | shifts of a known size, on other pieces of the same images |
+| 6 A damaged image | that one image | | 1,280 images of seven places by the water |
+| 7 Floods | the Dnipro and the Platte River | limits from 1.5 to 4 dB, three ways to tell what is dry | *none here.* Valencia came later (section 10), and much less is marked there |
+| 8 Quiet towns | nothing was chosen | | |
+| 9 Displaced images | windows in the middle of 27 places | four rules | windows in the corners, so other ground, but the same images |
+| 10 Open water | eight places | seven rules | Luleå and IJmuiden |
+| 11 White ground | all six places | seven rules | *none* |
+| 12 Vegetation loss | 36 places | a dozen variants | 15 places |
+| 13 A spread by season | twelve of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand |
+| 14 Battle damage elsewhere | nothing was chosen | | seven destroyed towns named beforehand, ten quiet ones drawn at random |
+| 15 Outlines | D2, P3 and a live site | three ways | 14 squares, one rule, a mark set beforehand |
+
+- *The places were picked by hand,* except in sections 13 and 14: because something is known to have happened
+  there, or because they are of a kind that gives trouble. "Of 100 clearings" means of those in these squares.
+- *How sure a number is* depends on how many places there are, and not on how many pixels or clearings. What
+  happens in one square, such as a single shower, may fill half a column.
+- *"For nothing"* means that nobody knows of anything there. Some of it is real, see section 8.
+
 ## The places
 
 The forests are in section 1. All others are squares of 4 km (Uzhhorod in 2020 and 2026: 5 km, the two
@@ -1108,6 +1137,36 @@ nothing, comes from the same towns. So it may be too good.
   here, not of section 2. If the middle of the seven lies below 37 %, or that of the ten above 15 places a
   year, they have to say that it does worse elsewhere than it was thought to. These towns are not used to
   improve it.
+
+**Result.** Not known yet.
+
+## 15. How much of a clearing does "Vegetation loss" outline?
+
+**Why.** In section 12 a clearing counts as found once a fifth of it is marked. That hid something. In the
+live site in Velasco the clearing had 325 ha on 22 December 2026, and version 2.0 outlined 208 of them, full
+of holes. On the other dates it was 24 to 63 %. In dry forest the green goes up and down so much over the year
+that what a clearing takes away is just about three usual spreads. One pixel lies above the limit, the next
+below it. The message says "199 hectares".
+
+**The plan.** Written and committed before any square but D2 and P3 was looked at for this.
+
+- *The rule.* Nothing changes about what is reported and confirmed: that still takes a score of 3. But the
+  outline of a place goes on over all ground connected with it that reaches 0.7 of that. This is the level
+  down to which an event goes on in time already ([BUILD.md](../BUILD.md) §10). So no number was picked for
+  it.
+- *Tried before,* on the live site, D2 and P3. That the larger outline also counts for confirming: 17 instead
+  of 7 places a year confirmed for nothing in D2. That it goes on for two or five pixels at most: 47 to 94 %
+  of the live clearing outlined, instead of 82 to 95 %. This one: D2 81 → 93 % outlined, but also 2.9 → 6.5 %
+  of the ground where nothing went, and P3 100 % as before, with 9 instead of 4 % beyond the edge.
+- *Squares.* The 14 others with known clearings: P1, P2, P4 to P6, L1, M1, C1, K1, U1, U2, G1, K2 and R1, at
+  20 m as in section 12. And G1 and C1 at 10 m, as Snitch works. V0 to V2 lie beside the live site and do not
+  count.
+- *Measure.* In hectares, `vegetation.py outlines`. *Gained* is what is outlined more of the clearings, each
+  on the best of its first three clear images. *Wrong* is what the outlines take in more beyond the edge of a
+  clearing (20 m), and more in the outlines of confirmed places where nothing went.
+- *The mark.* The rule goes into Snitch if over the 14 squares it gains at least two hectares for each wrong
+  one, and if on both squares at 10 m it gains more than it takes in wrongly. Otherwise the outline stays as
+  it is, and the app says that it can leave out half of a clearing.
 
 **Result.** Not known yet.
 

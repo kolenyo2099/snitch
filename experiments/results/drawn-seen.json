@@ -232,5 +232,816 @@
   "113": "dark purple, burnt; brown the year before",
   "114": "bare on all three photographs, none from before",
   "115": "bare on all three photographs, none from before"
+ },
+ "second": {
+  "1": 0,
+  "2": 0,
+  "3": 1,
+  "4": 1,
+  "5": 1,
+  "6": 0,
+  "7": 0,
+  "8": 1,
+  "9": 1,
+  "10": 1,
+  "11": 1,
+  "12": 1,
+  "13": 1,
+  "14": 1,
+  "15": 1,
+  "16": 1,
+  "17": 1,
+  "18": 1,
+  "19": 1,
+  "20": 0,
+  "21": 1,
+  "22": 1,
+  "23": 1,
+  "24": 1,
+  "25": 1,
+  "26": 1,
+  "27": 1,
+  "28": 1,
+  "29": 0,
+  "30": 1,
+  "31": 0,
+  "32": 1,
+  "33": 0,
+  "34": 0,
+  "35": 1,
+  "36": 0,
+  "37": 1,
+  "38": 1,
+  "39": 0,
+  "40": 1,
+  "41": 1,
+  "42": 0,
+  "43": 0,
+  "44": 1,
+  "45": 1,
+  "46": 1,
+  "47": 1,
+  "48": 0,
+  "49": 1,
+  "50": 1,
+  "51": 1,
+  "52": 1,
+  "53": 0,
+  "54": 0,
+  "55": 1,
+  "56": 0,
+  "57": 1,
+  "58": 1,
+  "59": 0,
+  "60": 1,
+  "61": 0,
+  "62": 1,
+  "63": 1,
+  "64": 1,
+  "65": 1,
+  "66": 1,
+  "67": 0,
+  "68": 0,
+  "69": 1,
+  "70": 0,
+  "71": "?",
+  "72": 0,
+  "73": 0,
+  "74": 0,
+  "75": 1,
+  "76": 1,
+  "77": 1,
+  "78": 0,
+  "79": 1,
+  "80": 1,
+  "81": 0,
+  "82": 1,
+  "83": 1,
+  "84": 0,
+  "85": 0,
+  "86": 1,
+  "87": 1,
+  "88": 1,
+  "89": 1,
+  "90": 1,
+  "91": 1,
+  "92": 1,
+  "93": 1,
+  "94": 1,
+  "95": 1,
+  "96": 0,
+  "97": 0,
+  "98": 1,
+  "99": 1,
+  "100": 1,
+  "101": 0,
+  "102": 0,
+  "103": 0,
+  "104": 0,
+  "105": 0,
+  "106": 1,
+  "107": 0,
+  "108": 1,
+  "109": 0,
+  "110": 1,
+  "111": 1,
+  "112": 0,
+  "113": 1,
+  "114": 1,
+  "115": 1
+ },
+ "second_why": {
+  "1": "green in all five pictures",
+  "2": "same dull green woodland, only autumn light",
+  "3": "green a year before; bare white/pink patch before, that day and after",
+  "4": "green a year before; pink-brown cleared patch that day and after",
+  "5": "bare scar in green hills in all three pictures (no year-before picture, less sure)",
+  "6": "unchanged green forest",
+  "7": "whole forest dull and hazy that day, green again weeks later",
+  "8": "bright bare patch amid green (no year-before picture, less sure)",
+  "9": "dark maroon burn, olive before, still purple after",
+  "10": "grey-green a year before, bright pink bare patch that day and after",
+  "11": "dark maroon burn, brownish before",
+  "12": "green a year before, whole plot stripped to violet/pink bare ground",
+  "13": "magenta bare field that day, green weeks later",
+  "14": "dark maroon and lasting, olive a year before, surroundings unchanged",
+  "15": "green before, pink that day, dark burnt after",
+  "16": "green before, bright pink bare that day, regrowing after",
+  "17": "new bare white-pink pad beside road, lasting",
+  "18": "olive-green a year before, pink bare that day (moderate)",
+  "19": "green a year before, reddish bare patch, fading after",
+  "20": "autumn leaf-off, same in October of other years",
+  "21": "vegetated river bank turned pink-red, sand a year later",
+  "22": "small pink cleared field, green a year later",
+  "23": "dark magenta burnt patch, olive in same season of other years",
+  "24": "green a year before, red-brown dug strip, lasting",
+  "25": "dark purple burn, green before, only brown a year before",
+  "26": "green a year before, reddish bare ground on half or more, still bare after",
+  "27": "green a year before, pink-brown bare that day, recovering",
+  "28": "green a year before, dark magenta that day, brown after",
+  "29": "pale dry ground, same as weeks before and dry a year before too",
+  "30": "dark maroon and lasting, olive a year before",
+  "31": "same olive woodland as a year before",
+  "32": "fresh purple burn over most of it",
+  "33": "unchanged green forest, slight haze",
+  "34": "same as in July of other years",
+  "35": "green before, dark red stripped ground, bare after",
+  "36": "whole landscape dried by season, similar a year later",
+  "37": "green before, red bare patch that day and after",
+  "38": "dark maroon and lasting, olive a year before (label hides part)",
+  "39": "bare pink ground in all five pictures",
+  "40": "burnt purple that day, green before (moderate)",
+  "41": "burnt weeks before, still bare red; yellow-green in other years",
+  "42": "tree clump as before, only hazy; burn comes later",
+  "43": "forest greyed by haze everywhere; burn comes later",
+  "44": "green before, magenta burn with sharp edge",
+  "45": "green a year before, pink-red dried/cleared that day",
+  "46": "magenta burnt patch, olive-tan in other years (moderate)",
+  "47": "green a year before, pink clearing, regrowing",
+  "48": "unchanged green",
+  "49": "dark purple burn over most of it",
+  "50": "green a year before, red bare field",
+  "51": "olive-green a year before, distinct red-brown patch that day (low confidence)",
+  "52": "bare pink-white ground in all three (no year-before picture, less sure)",
+  "53": "small dry opening, whole area dried out by season",
+  "54": "pale every March, green in April",
+  "55": "fresh dark maroon burn over just over half (moderate)",
+  "56": "dry brown roadside strip much as in December of the year before",
+  "57": "new cleared strip, later widened",
+  "58": "green a year before, reddish cleared patch, lasting",
+  "59": "pale dry ground, same as weeks before and dry a year before too",
+  "60": "green a year before, brownish that day, red-brown after (moderate)",
+  "61": "pale dry ground, same as weeks before and dry a year before too",
+  "62": "green river bank turned to sand/mud after high water (moderate)",
+  "63": "olive before, magenta burn",
+  "64": "green a year before, whitish built/bare patch, lasting",
+  "65": "green a year before, reddish-mauve that day and after (moderate)",
+  "66": "green a year before, white bare/built patch, grows later",
+  "67": "unchanged",
+  "68": "slight seasonal drying like the surroundings",
+  "69": "green a year before, dark red-brown bare ground that day and after (moderate)",
+  "70": "still green, like the surroundings",
+  "71": "no picture of that day or the weeks after; pink patch seen only weeks before",
+  "72": "river-edge strip much as before, only water level/mud differs",
+  "73": "dry brown ground in all years",
+  "74": "same or greener than before",
+  "75": "green a year before, mauve-brown bare spot, still brown after",
+  "76": "burnt weeks before, bare pink that day; vegetated in other years",
+  "77": "brown scrub a year before, bare pink that day and after (low confidence)",
+  "78": "unchanged green",
+  "79": "magenta burn",
+  "80": "green a year before, reddish that day, pink after (label hides part)",
+  "81": "unchanged green",
+  "82": "green plot of a year before turned tan, green again after (low confidence)",
+  "83": "dark purple burn",
+  "84": "unchanged green",
+  "85": "seasonal drying, similar a year later",
+  "86": "pink clearing, green before",
+  "87": "bare dug ground that day, partly regrown a year later (no year-before picture)",
+  "88": "green before, pink-brown bare that day and after",
+  "89": "green a year before, red bare field that day, fading after",
+  "90": "turned purple/burnt, olive before and a year before",
+  "91": "green river bar turned to bare sand, lasting",
+  "92": "dark purple burn, tan before",
+  "93": "green before, pink that day, dark burnt after",
+  "94": "green part turned greyish-brown and bare, stays so after (moderate)",
+  "95": "dark purple burn, green before",
+  "96": "pale dry ground, same as weeks before and dry a year before too",
+  "97": "green that day as a year before",
+  "98": "green before, pink patch that day, fading after",
+  "99": "mostly green a year before, mauve-pink bare ground around new pond, lasting",
+  "100": "purple burn, green before, only brown a year before",
+  "101": "unchanged green",
+  "102": "unchanged green",
+  "103": "edge of a dry pink field, tan-pink much as in the same season a year before (low confidence)",
+  "104": "same olive green as in May of other years",
+  "105": "green that day; pink strip only along its edge and weeks before",
+  "106": "green before, mauve then maroon patch, green a year later",
+  "107": "edge of green patch, slightly drier that day, looks the same in other years",
+  "108": "green a year before, pink-red cleared patch, lasting",
+  "109": "autumn colouring, same in September of other years",
+  "110": "bright green a year before, dark red-brown that day and after (moderate)",
+  "111": "pink cleared field that day and after, green a year before",
+  "112": "seasonal drying, tan that day; purple a year before, burn reaches it later at most",
+  "113": "turned purple/burnt, olive before and brownish a year before",
+  "114": "bright bare patch, bare in all three pictures (no year-before picture, less sure)",
+  "115": "bare scar in green hills, upper part greening after (no year-before picture, less sure)"
+ },
+ "key": {
+  "1": {
+   "square": "T08",
+   "group": "nothing",
+   "place": -1
+  },
+  "2": {
+   "square": "N07",
+   "group": "nothing",
+   "place": -1
+  },
+  "3": {
+   "square": "T11",
+   "group": "kept",
+   "place": 48
+  },
+  "4": {
+   "square": "T06",
+   "group": "taken",
+   "place": 72
+  },
+  "5": {
+   "square": "T01",
+   "group": "kept",
+   "place": 37
+  },
+  "6": {
+   "square": "T12",
+   "group": "nothing",
+   "place": -1
+  },
+  "7": {
+   "square": "T03",
+   "group": "taken",
+   "place": 45
+  },
+  "8": {
+   "square": "T01",
+   "group": "kept",
+   "place": 60
+  },
+  "9": {
+   "square": "T07",
+   "group": "taken",
+   "place": 13
+  },
+  "10": {
+   "square": "T07",
+   "group": "taken",
+   "place": 9
+  },
+  "11": {
+   "square": "T05",
+   "group": "taken",
+   "place": 9
+  },
+  "12": {
+   "square": "T01",
+   "group": "taken",
+   "place": 71
+  },
+  "13": {
+   "square": "T06",
+   "group": "taken",
+   "place": 28
+  },
+  "14": {
+   "square": "N01",
+   "group": "kept",
+   "place": 1
+  },
+  "15": {
+   "square": "T08",
+   "group": "kept",
+   "place": 13
+  },
+  "16": {
+   "square": "T16",
+   "group": "kept",
+   "place": 0
+  },
+  "17": {
+   "square": "T05",
+   "group": "kept",
+   "place": 5
+  },
+  "18": {
+   "square": "T14",
+   "group": "taken",
+   "place": 4
+  },
+  "19": {
+   "square": "T06",
+   "group": "kept",
+   "place": 4
+  },
+  "20": {
+   "square": "N03",
+   "group": "nothing",
+   "place": -1
+  },
+  "21": {
+   "square": "T08",
+   "group": "taken",
+   "place": 12
+  },
+  "22": {
+   "square": "T06",
+   "group": "kept",
+   "place": 17
+  },
+  "23": {
+   "square": "T13",
+   "group": "taken",
+   "place": 4
+  },
+  "24": {
+   "square": "T11",
+   "group": "taken",
+   "place": 9
+  },
+  "25": {
+   "square": "T13",
+   "group": "kept",
+   "place": 16
+  },
+  "26": {
+   "square": "T01",
+   "group": "taken",
+   "place": 74
+  },
+  "27": {
+   "square": "T01",
+   "group": "taken",
+   "place": 21
+  },
+  "28": {
+   "square": "T06",
+   "group": "kept",
+   "place": 24
+  },
+  "29": {
+   "square": "T09",
+   "group": "taken",
+   "place": 5
+  },
+  "30": {
+   "square": "N01",
+   "group": "kept",
+   "place": 2
+  },
+  "31": {
+   "square": "T03",
+   "group": "nothing",
+   "place": -1
+  },
+  "32": {
+   "square": "T15",
+   "group": "taken",
+   "place": 27
+  },
+  "33": {
+   "square": "T10",
+   "group": "nothing",
+   "place": -1
+  },
+  "34": {
+   "square": "N01",
+   "group": "nothing",
+   "place": -1
+  },
+  "35": {
+   "square": "T11",
+   "group": "taken",
+   "place": 11
+  },
+  "36": {
+   "square": "T15",
+   "group": "kept",
+   "place": 41
+  },
+  "37": {
+   "square": "T02",
+   "group": "kept",
+   "place": 4
+  },
+  "38": {
+   "square": "N01",
+   "group": "kept",
+   "place": 0
+  },
+  "39": {
+   "square": "T09",
+   "group": "nothing",
+   "place": -1
+  },
+  "40": {
+   "square": "T13",
+   "group": "taken",
+   "place": 17
+  },
+  "41": {
+   "square": "T03",
+   "group": "taken",
+   "place": 53
+  },
+  "42": {
+   "square": "T03",
+   "group": "taken",
+   "place": 43
+  },
+  "43": {
+   "square": "T03",
+   "group": "kept",
+   "place": 37
+  },
+  "44": {
+   "square": "T05",
+   "group": "kept",
+   "place": 28
+  },
+  "45": {
+   "square": "T07",
+   "group": "kept",
+   "place": 12
+  },
+  "46": {
+   "square": "T13",
+   "group": "taken",
+   "place": 6
+  },
+  "47": {
+   "square": "T14",
+   "group": "kept",
+   "place": 0
+  },
+  "48": {
+   "square": "N05",
+   "group": "nothing",
+   "place": -1
+  },
+  "49": {
+   "square": "T03",
+   "group": "kept",
+   "place": 30
+  },
+  "50": {
+   "square": "T02",
+   "group": "kept",
+   "place": 7
+  },
+  "51": {
+   "square": "N08",
+   "group": "kept",
+   "place": 4
+  },
+  "52": {
+   "square": "T01",
+   "group": "kept",
+   "place": 47
+  },
+  "53": {
+   "square": "T15",
+   "group": "taken",
+   "place": 88
+  },
+  "54": {
+   "square": "T05",
+   "group": "taken",
+   "place": 2
+  },
+  "55": {
+   "square": "T05",
+   "group": "nothing",
+   "place": -1
+  },
+  "56": {
+   "square": "T05",
+   "group": "kept",
+   "place": 41
+  },
+  "57": {
+   "square": "N08",
+   "group": "kept",
+   "place": 2
+  },
+  "58": {
+   "square": "T07",
+   "group": "kept",
+   "place": 7
+  },
+  "59": {
+   "square": "T09",
+   "group": "taken",
+   "place": 0
+  },
+  "60": {
+   "square": "T07",
+   "group": "kept",
+   "place": 2
+  },
+  "61": {
+   "square": "T09",
+   "group": "taken",
+   "place": 10
+  },
+  "62": {
+   "square": "T08",
+   "group": "kept",
+   "place": 17
+  },
+  "63": {
+   "square": "T05",
+   "group": "kept",
+   "place": 15
+  },
+  "64": {
+   "square": "T11",
+   "group": "kept",
+   "place": 10
+  },
+  "65": {
+   "square": "N08",
+   "group": "kept",
+   "place": 0
+  },
+  "66": {
+   "square": "T11",
+   "group": "kept",
+   "place": 6
+  },
+  "67": {
+   "square": "N06",
+   "group": "nothing",
+   "place": -1
+  },
+  "68": {
+   "square": "T15",
+   "group": "taken",
+   "place": 90
+  },
+  "69": {
+   "square": "T08",
+   "group": "taken",
+   "place": 26
+  },
+  "70": {
+   "square": "T15",
+   "group": "nothing",
+   "place": -1
+  },
+  "71": {
+   "square": "T01",
+   "group": "nothing",
+   "place": -1
+  },
+  "72": {
+   "square": "T08",
+   "group": "taken",
+   "place": 30
+  },
+  "73": {
+   "square": "N08",
+   "group": "taken",
+   "place": 1
+  },
+  "74": {
+   "square": "N04",
+   "group": "nothing",
+   "place": -1
+  },
+  "75": {
+   "square": "T14",
+   "group": "kept",
+   "place": 9
+  },
+  "76": {
+   "square": "T15",
+   "group": "kept",
+   "place": 0
+  },
+  "77": {
+   "square": "N08",
+   "group": "taken",
+   "place": 5
+  },
+  "78": {
+   "square": "T04",
+   "group": "nothing",
+   "place": -1
+  },
+  "79": {
+   "square": "T03",
+   "group": "kept",
+   "place": 60
+  },
+  "80": {
+   "square": "T07",
+   "group": "kept",
+   "place": 10
+  },
+  "81": {
+   "square": "T16",
+   "group": "nothing",
+   "place": -1
+  },
+  "82": {
+   "square": "T14",
+   "group": "kept",
+   "place": 10
+  },
+  "83": {
+   "square": "T03",
+   "group": "taken",
+   "place": 48
+  },
+  "84": {
+   "square": "T02",
+   "group": "nothing",
+   "place": -1
+  },
+  "85": {
+   "square": "T15",
+   "group": "kept",
+   "place": 70
+  },
+  "86": {
+   "square": "T16",
+   "group": "kept",
+   "place": 1
+  },
+  "87": {
+   "square": "T11",
+   "group": "kept",
+   "place": 19
+  },
+  "88": {
+   "square": "T08",
+   "group": "taken",
+   "place": 29
+  },
+  "89": {
+   "square": "T02",
+   "group": "taken",
+   "place": 5
+  },
+  "90": {
+   "square": "T13",
+   "group": "taken",
+   "place": 20
+  },
+  "91": {
+   "square": "T08",
+   "group": "kept",
+   "place": 22
+  },
+  "92": {
+   "square": "T03",
+   "group": "kept",
+   "place": 1
+  },
+  "93": {
+   "square": "T08",
+   "group": "kept",
+   "place": 10
+  },
+  "94": {
+   "square": "T06",
+   "group": "taken",
+   "place": 0
+  },
+  "95": {
+   "square": "T13",
+   "group": "kept",
+   "place": 14
+  },
+  "96": {
+   "square": "T09",
+   "group": "taken",
+   "place": 7
+  },
+  "97": {
+   "square": "T13",
+   "group": "nothing",
+   "place": -1
+  },
+  "98": {
+   "square": "T06",
+   "group": "taken",
+   "place": 65
+  },
+  "99": {
+   "square": "T14",
+   "group": "kept",
+   "place": 5
+  },
+  "100": {
+   "square": "T13",
+   "group": "kept",
+   "place": 11
+  },
+  "101": {
+   "square": "T11",
+   "group": "nothing",
+   "place": -1
+  },
+  "102": {
+   "square": "T06",
+   "group": "nothing",
+   "place": -1
+  },
+  "103": {
+   "square": "T15",
+   "group": "kept",
+   "place": 28
+  },
+  "104": {
+   "square": "T07",
+   "group": "nothing",
+   "place": -1
+  },
+  "105": {
+   "square": "T14",
+   "group": "nothing",
+   "place": -1
+  },
+  "106": {
+   "square": "T02",
+   "group": "kept",
+   "place": 3
+  },
+  "107": {
+   "square": "N08",
+   "group": "nothing",
+   "place": -1
+  },
+  "108": {
+   "square": "T02",
+   "group": "kept",
+   "place": 12
+  },
+  "109": {
+   "square": "N02",
+   "group": "nothing",
+   "place": -1
+  },
+  "110": {
+   "square": "N08",
+   "group": "kept",
+   "place": 3
+  },
+  "111": {
+   "square": "T06",
+   "group": "kept",
+   "place": 15
+  },
+  "112": {
+   "square": "T15",
+   "group": "taken",
+   "place": 73
+  },
+  "113": {
+   "square": "T13",
+   "group": "kept",
+   "place": 18
+  },
+  "114": {
+   "square": "T01",
+   "group": "taken",
+   "place": 63
+  },
+  "115": {
+   "square": "T01",
+   "group": "kept",
+   "place": 38
+  }
  }
 }

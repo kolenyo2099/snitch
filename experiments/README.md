@@ -20,13 +20,14 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
 | [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 dB |
 | [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
+| [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real |
 
 They were made in the last days of December 2026. What is not settled says so.
 
 ## How to read these numbers
 
 A rule always does well on the places on which it was chosen. What it is worth shows on places that had no part
-in that. Not every experiment had such places, and before the last two nothing about them was fixed beforehand.
+in that. Not every experiment had such places, and before the last three nothing about them was fixed beforehand.
 So this says for each what its numbers are worth:
 
 | | The rule was chosen on | Tried | Checked on places without a part in it |
@@ -42,7 +43,7 @@ So this says for each what its numbers are worth:
 | 10 Open water | eight places | seven rules | Luleå and IJmuiden |
 | 11 White ground | all six places | seven rules | *none* |
 | 12 Vegetation loss | 36 places | a dozen variants | 15 places |
-| 13 A spread by season | twelve of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand |
+| 13 A spread by season | twelve of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand: missed |
 | 14 Battle damage elsewhere | nothing was chosen | | seven destroyed towns named beforehand, ten quiet ones drawn at random |
 | 15 Outlines | D2, P3 and a live site | three ways | 14 squares, one rule, a mark set beforehand |
 
@@ -51,6 +52,8 @@ So this says for each what its numbers are worth:
 - *How sure a number is* depends on how many places there are, and not on how many pixels or clearings. What
   happens in one square, such as a single shower, may fill half a column.
 - *"For nothing"* means that nobody knows of anything there. Some of it is real, see section 8.
+- *Who did this.* An AI agent planned the experiments, ran them and wrote them up, and where "looked at" stands
+  below, it looked at the photographs. Nobody trained in reading satellite images has checked it.
 
 ## The places
 
@@ -1114,7 +1117,52 @@ Before that, the way of looking was practised on three of the old squares (`K2`,
 new rule takes away none looked real, of 12 that it keeps 8 did and one could not be told, of 3 that were never
 marked none did. (It had 60 days there instead of 30.) All three had a part in choosing the rule.
 
-**Result.** Not known yet.
+**Result** ([results/drawn-seen.json](results/drawn-seen.json), `drawn.py result`). *The mark is missed.* The
+new rule takes away 73 % of the confirmed places that are not real, with a 90 % interval of 55 to 100 %. That
+is more than was asked for. But it also takes away 19 % of the real ones (11 to 30 %), and 5 % was allowed.
+
+| Confirmed by version 2.0 and | Places | Looked at | Real | Not | Cannot tell | The second reader: real, not, cannot tell |
+|---|---|---|---|---|---|---|
+| kept by the new rule | 396 | 53 | 42 | 4 | 7 | 48, 5, 0 |
+| taken away by it | 156 | 38 | 23 | 13 | 2 | 26, 12, 0 |
+| *never confirmed, for comparison* |  | 24 | 2 | 22 | 0 | 1, 22, 1 |
+
+The real ones that it loses lie in 12 squares and not in a single odd one: small plots, bare ground, burnt
+grass, river banks. On the old squares it had looked as if nothing real would be lost: none of the 8 places
+looked at there. So that had been luck, or too few.
+
+*How far that depends on who looks.* The second reader, who knew nothing of the rules, could tell 114 of the
+115, and of the 105 that both could tell they agree on 104. By the second one's verdicts the new rule takes
+away 67 % of what is not real (33 to 80) and 17 % of what is (9 to 27). That misses the mark as well. Without
+the 8 verdicts that the first reader was not sure of, 11 % of the real ones are lost, and 14 % without `T15`,
+dry forest and fields in Brazil, where 84 of the 156 places lie that the new rule takes away. But both readers
+are AI agents, and may be wrong in the same way. Nobody trained in reading satellite images has looked.
+
+**What else this tells about version 2.0.** It is the first look at places that nobody picked. Of what it
+confirms in ordinary forest 75 % is real (55 to 96 %; by the second reader 77 %). In 9 of the 24 squares of
+forest it confirmed nothing in two and a half years. And it marks far less than its predecessor there too
+(real losses are in these numbers):
+
+| Squares drawn at random | Rule | Ground marked on the average photograph | on the worst | Confirmed places a year on 10 km² | Ground ever confirmed |
+|---|---|---|---|---|---|
+| 16 of forest in the tropics | 1.1 | 14.09 % | 97 % | 88.5 | 44.2 % |
+|  | **2.0** | 1.24 % | 28 % | 18.8 | 6.0 % |
+|  | by season | 0.88 % | 20 % | 15.7 | 4.3 % |
+| 8 of forest elsewhere | 1.1 | 14.11 % | 95 % | 64.2 | 33.2 % |
+|  | **2.0** | 0.12 % | 6 % | 0.7 | 0.4 % |
+|  | by season | 0.10 % | 5 % | 0.7 | 0.3 % |
+| 6 of fields | 1.1 | 10.41 % | 78 % | 81.7 | 47.4 % |
+|  | **2.0** | 0.23 % | 2 % | 4.7 | 1.5 % |
+|  | by season | 0.19 % | 2 % | 3.8 | 1.3 % |
+
+The test does not tell how much version 2.0 misses. For that the sheets would have to start from the losses
+and not from what was confirmed. And in `T01` (Sumatra) the sheets show no photograph from before, so the
+first reader could judge none of the four places kept there. Of the 24 outlines laid on ground that it never
+confirmed, two looked real.
+
+**Decision.** Version 2.0 stays as it is, without the season. No other of the 33 variants gets a second try on
+these squares. What it confirms in plantations and dry forest that shed their leaves is one of its limits, and
+its description says so.
 
 ## 14. Does battle damage do elsewhere what it did in its own towns?
 

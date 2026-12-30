@@ -14,7 +14,8 @@ as Snitch does, and ``try`` follows the rules through them. The new rule can onl
 what version 2.0 confirms. So what counts is how much of that was real. ``sheets`` picks some of
 what it keeps, some of what it takes away and some ground that nobody marked, mixes them, and shows
 what the photographs show of each, without saying which is which. What was seen there is written
-into results/drawn-seen.json, and only then ``result`` puts the two together."""
+into results/drawn-seen.json, and only then ``result`` puts the two together. A second reader, who
+knew nothing of the rules, looked at the same sheets. What the first one saw decides."""
 from __future__ import annotations
 
 import argparse
@@ -339,10 +340,8 @@ def estimate(squares_: list[dict]) -> dict:
                           if total["kept", "real"] + total["kept", "not"] else math.nan)}
 
 
-def result() -> None:
-    found = json.loads((RESULTS / FOUND).read_text())
-    seen = json.loads((RESULTS / SEEN).read_text())["seen"]
-    key = json.loads((SHEETS / "key.json").read_text())
+def counted(found: dict, key: dict, seen: dict) -> None:
+    """What one reader's verdicts come to."""
     if missing := set(key) - set(seen):
         raise SystemExit(f"Not looked at yet: {len(missing)} of {len(key)}")
     per: dict[str, dict] = {}
@@ -371,6 +370,22 @@ def result() -> None:
     for k, v in estimate(some).items():
         low, high = np.nanpercentile([a[k] for a in again], (5, 95))
         print(f"  {k}: {v:.0%} (90 % interval {low:.0%} to {high:.0%})")
+
+
+def result() -> None:
+    found = json.loads((RESULTS / FOUND).read_text())
+    known = json.loads((RESULTS / SEEN).read_text())
+    key = known.get("key") or json.loads((SHEETS / "key.json").read_text())
+    for reader, who in (("seen", "The first reader, who decides:"), ("second", "\nThe second:")):
+        if reader in known:
+            print(who)
+            counted(found, key, known[reader])
+    if "second" in known:
+        both = [(known["seen"][n], known["second"][n]) for n in key]
+        told = [(a, b) for a, b in both if "?" not in (a, b)]
+        print(f"\nBoth could tell {len(told)} of {len(both)}, and agree on "
+              f"{sum(a == b for a, b in told)}. Real for the first only: {told.count((1, 0))}, "
+              f"for the second only: {told.count((0, 1))}.")
     for title in KINDS.values():
         names = [n for n in found if squares()[n]["kind"] == title[0]]
         print(f"\n{title[0]}: {len(names)} squares")

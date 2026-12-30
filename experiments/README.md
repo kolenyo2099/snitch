@@ -1367,7 +1367,26 @@ below it. The message says "199 hectares".
   one, and if on both squares at 10 m it gains more than it takes in wrongly. Otherwise the outline stays as
   it is, and the app says that it can leave out half of a clearing.
 
-**Result.** Not known yet.
+**Result** (`vegetation.py outlines`). The mark is missed by far. In the 14 squares the new outlines take in
+172 ha more of the clearings and 771 ha more that do not belong to one. Much of that lies in forest in Pará
+that burnt without being felled, and in the rubber of `K2`. Without those it is 144 ha against 157, and the
+mark is missed too. Nor does it gain more than it takes in wrongly on either of the squares at 10 m: 1 ha
+against 39 in `G1`, 23 against 29 in `C1`.
+
+| | Cleared | Outlined by 2.0 | with the new rule | Beyond the edge, 2.0 → new | Where nothing went, 2.0 → new |
+|---|---|---|---|---|---|
+| the 14 squares, 20 m | 4,950 ha | 4,526 ha, 91 % | 4,697 ha, 95 % | 307 → 478 ha | 1,329 → 1,929 ha |
+| `G1`, 10 m | 34 ha | 34 ha, 98 % | 34 ha, 100 % | 15 → 23 ha | 104 → 135 ha |
+| `C1`, 10 m | 1,380 ha | 1,336 ha, 97 % | 1,359 ha, 98 % | 147 → 166 ha | 252 → 262 ha |
+
+What the plan had not expected: at 20 m version 2.0 already outlines 91 % of what was cleared in these
+squares. It fails in some places, not everywhere: 21 % in `R1`, where it had few photographs to learn from,
+and 35 and 66 % in `V2` and `V1` beside the live site.
+
+**Decision.** The outline stays as it is. The description of the method says that it can leave out half of a
+clearing. And where ground connected with the outline reaches 0.7 of the limit and is at least a quarter as
+large, the text of the alert names it: "Another 110 hectares right next to it lost nearly as much". That is
+what was measured on the image and claims nothing about what happened there.
 
 ## Running them
 

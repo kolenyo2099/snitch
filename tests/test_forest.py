@@ -143,6 +143,60 @@ def test_what_went_since_the_image_before_does_not_pass_for_the_weather(forest):
     assert (r.score[:, 72:130] >= 0.75).mean() < 0.05
 
 
+@pytest.fixture(scope="module")
+def large():
+    """A forest of 15 by 5 kilometres, as if learned, and one like it on any day: no forest
+    returns the same everywhere."""
+    shape, rng = (1500, 500), np.random.default_rng(21)
+    base = {"n_obs": 24, "sigma": {}, "coef": {"TREES": np.ones((1, *shape), "float32")}}
+    for pol, level in FOREST.items():
+        base["coef"][pol] = np.full((1, *shape), level, "float32")
+        base["sigma"][pol] = np.full(shape, 0.4, "float32")
+    patchy = ndimage.gaussian_filter(rng.normal(0, 1, shape), 8)
+    return base, patchy * 0.35 / patchy.std()
+
+
+def _today(large, moved):
+    base, patchy = large
+    return DET.score(0.0, _echo(np.random.default_rng(22), patchy.shape, patchy + moved), base, {})
+
+
+def test_a_shower_over_one_end_of_a_large_site_is_weather_there(large, monkeypatch):
+    """Three squares near each other, watched as one site of 19 by 22 kilometres, brought 41
+    places on a single day when it had rained on some of them."""
+    moved = np.zeros((1500, 500))
+    moved[:600] = -0.8
+    moved[200:240, 200:240] += FELLED
+    r = _today(large, moved)
+    dry = np.zeros(moved.shape, bool)
+    dry[:500] = True
+    dry[180:260, 180:260] = False
+    nothing = (r.score[dry] >= 0.75).mean()
+    assert (r.score[206:234, 206:234] >= 0.75).mean() > 0.9, "the clearing lies in the dry part"
+    low, high = r.aux["weather_by_part_db"]["vv"]
+    assert (low, high) == (pytest.approx(-0.8, abs=0.15), pytest.approx(0.0, abs=0.15))
+    monkeypatch.setattr(DET, "weather_by_part", lambda off, tells, whole: whole)
+    assert nothing < 0.002 < 0.02 < (_today(large, moved).score[dry] >= 0.75).mean()
+
+
+def test_a_clearing_larger_than_a_part_does_not_pass_for_its_weather(large):
+    """The rest of the site tells that there was no such weather."""
+    moved = np.zeros((1500, 500))
+    moved[:600] = FELLED
+    r = _today(large, moved)
+    assert (r.score[:590] >= 0.75).mean() > 0.95 and (r.score[700:] >= 0.75).mean() < 0.01
+
+
+def test_the_weather_of_a_part_that_nobody_saw_comes_from_the_nearest(large):
+    """The edge of the satellite's track runs through the site."""
+    base, patchy = large
+    image = _echo(np.random.default_rng(22), patchy.shape, patchy - 1.2)
+    for pol in DET.POLS:
+        image[pol][700:] = np.nan
+    r = DET.score(0.0, image, base, {})
+    assert (r.score[:692] >= 0.75).mean() < 0.01 and not r.valid[710:].any()
+
+
 def test_a_wood_on_its_own_is_measured_against_the_fields_around_it():
     """Felled in one go, it would otherwise be its own weather."""
     rng = np.random.default_rng(5)
@@ -151,6 +205,36 @@ def test_a_wood_on_its_own_is_measured_against_the_fields_around_it():
     base = _learned(rng, wood)
     r = DET.score(0.0, _echo(rng, SHAPE, _clearing()), base, {})
     assert (r.score[INSIDE] >= 0.75).all()
+
+
+def test_a_wood_by_the_sea_is_not_measured_against_the_waves():
+    """So few trees that the ground around them has to tell the weather, and most of that is
+    water. A windy day passed for one on which everything returns more, and the wood for felled.
+    On a calm day a real clearing went unseen."""
+    trees, water = np.zeros((2, 200, 200), bool)
+    trees[70:120, 20:70], water[:, 85:] = True, True
+    rng = np.random.default_rng(12)
+
+    def today(wind, felled=False):
+        out = {}
+        for pol, field, sea in (("VV", -10.0, -18.0), ("VH", -17.0, -26.0)):
+            level = np.where(trees, FOREST[pol], np.where(water, sea + wind, field))
+            level[80:110, 30:60] += FELLED * felled
+            out[pol] = (10 ** (level / 10) * rng.gamma(4.4, 1 / 4.4, trees.shape)).astype("float32")
+        return out
+    stack = baseline.Stack(["VV", "VH"])
+    for i in range(24):
+        stack.add(12.0 * i, today(rng.normal(0, 2.5)))
+    levels = DET.levels(stack.sample(DET.reference(trees)), {})
+    base = baseline.fit(lambda s: DET.fit_baseline(s, {"_levels": levels}), stack,
+                        reach=DET.spec.kernel_radius_px)
+    stack.close()
+    base["coef"]["TREES"] = trees[None].astype("float32")
+    for wind in (-3.0, 3.0):
+        still = DET.score(0.0, today(wind), base, {})
+        assert (still.score[trees] < 0.75).all(), f"nothing was felled, the wind changed by {wind}"
+        cut = DET.score(0.0, today(wind, felled=True), base, {})
+        assert (cut.score[85:105, 35:55] >= 0.75).mean() > 0.95, wind
 
 
 def test_learning_in_strips_is_learning(forest):

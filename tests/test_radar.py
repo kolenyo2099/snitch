@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from snitch import baseline, masks
-from snitch.detectors import REGISTRY, S1RatioFlood, WishartOmnibus, _otsu
+from snitch.detectors import REGISTRY, S1RatioFlood, WishartOmnibus, _open_water, _otsu
 
 ENL = 4.4
 SEED = 20260822
@@ -252,6 +252,85 @@ def test_flood_baseline_ignores_one_flooded_reference_date():
     stack[4][1]["VH"][:] *= 0.05                 # one flooded date in the reference
     flooded, clean = _fitted(det, stack), _fitted(det, _stack(10))
     assert abs(np.nanmedian(flooded["coef"]["VH"][0] - clean["coef"]["VH"][0])) < 1.0
+
+
+# --- open water, for every method that takes the weather out ---------------
+
+def _coast(rng, land, wind=0.0, weather=0.0, moved=0.0):
+    """One image of land and water. The wind roughens or smooths the water and nothing else."""
+    out = {}
+    for pol, field, sea in (("VV", -10.0, -19.0), ("VH", -16.0, -26.0)):
+        level = np.where(land, field + weather, sea + wind) + moved
+        out[pol] = (_db(level) * rng.gamma(ENL, 1 / ENL, land.shape)).astype("float32")
+    return out
+
+
+@pytest.fixture(scope="module")
+def bay():
+    """Land on the left, and more sea than land. No two days are as windy."""
+    rng, land = np.random.default_rng(5), np.ones((160, 160), bool)
+    land[:, 72:] = False
+    return land, [(i * 12.0, _coast(rng, land, rng.normal(0, 2.5), rng.normal(0, 0.5)))
+                  for i in range(20)]
+
+
+def test_a_calm_sea_does_not_hide_a_flood(bay):
+    """When the wind dies down the sea gets darker, all of it. That passed for a frost over the
+    whole site, and most of the flood beside it for a part of that."""
+    land, stack = bay
+    det, wet = S1RatioFlood(), np.zeros(land.shape, bool)
+    wet[50:110, 10:60] = True
+    base = _fitted(det, stack)
+    for wind in (-4.0, 0.0, 4.0):
+        now = _coast(np.random.default_rng(8), land, wind, moved=np.where(wet, -5.0, 0.0))
+        marked = det.score(400.0, now, base, {"threshold": 1.25}).score >= 1.25
+        assert marked[56:104, 16:54].mean() > 0.85, wind
+        assert marked[:44].mean() < 0.01 and marked[:, 72:].mean() < 0.01, wind
+
+
+def test_a_river_tells_that_a_large_flood_is_no_frost():
+    """Two thirds of the land are under water. Asked alone it would say that everything has got
+    darker. But the river returns what it always does."""
+    rng, land = np.random.default_rng(6), np.ones((160, 160), bool)
+    land[:, 96:] = False
+    det, wet = S1RatioFlood(), np.zeros(land.shape, bool)
+    wet[:, :66] = True
+    base = _fitted(det, [(i * 12.0, _coast(rng, land, rng.normal(0, 1.5))) for i in range(20)])
+    r = det.score(400.0, _coast(rng, land, moved=np.where(wet, -5.0, 0.0)), base,
+                  {"threshold": 1.25})
+    assert (r.score >= 1.25)[:, 6:60].mean() > 0.85 and not r.notes
+
+
+def test_waves_are_no_activity_in_a_harbour(bay):
+    """The wind moved the middle of the site up and down, and the quay lay the other way."""
+    land, stack = bay
+    det, yard = WishartOmnibus(), np.s_[60:80, 20:40]
+    base = _fitted(det, stack)
+    for wind in (-4.0, 4.0):
+        now = _coast(np.random.default_rng(9), land, wind)
+        for pol in now:
+            now[pol][yard] *= _db(6.0)
+        busy = det.score(0.0, now, base, {"threshold": 0.01, "enl": ENL}).score <= 0.01
+        assert busy[yard].mean() > 0.6, wind
+        busy[yard] = False
+        assert busy[land].mean() < 0.04 and busy[~land].mean() < 0.04, wind
+
+
+def test_sand_is_as_dark_as_water_but_no_wind_moves_it():
+    shape = (40, 40)
+    water, sand = (_open_water(np.full(shape, vh), np.full(shape, spread))
+                   for vh, spread in ((-26.0, 2.5), (-26.0, 0.6)))
+    fields = _open_water(np.full(shape, -16.0), np.full(shape, 2.5))
+    assert water.all() and not sand.any() and not fields.any()
+
+
+def test_what_was_learned_before_water_was_told_apart_still_serves(bay):
+    land, stack = bay
+    det = WishartOmnibus()
+    base = _fitted(det, stack)
+    del base["coef"]["WATER"]
+    r = det.score(0.0, _coast(np.random.default_rng(9), land), base, {"enl": ENL})
+    assert r.valid.all() and (r.score <= 0.01).mean() < 0.04
 
 
 def test_otsu_mode_derives_and_records_a_threshold():

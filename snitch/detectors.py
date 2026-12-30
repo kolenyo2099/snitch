@@ -242,6 +242,20 @@ def _middle(off: np.ndarray) -> float:
     return float(np.clip(np.median(off), -WEATHER_DB, WEATHER_DB)) if off.size else 0.0
 
 
+def _middles(n: int, every: int, around: int) -> np.ndarray:
+    """Where the parts of a side of ``n`` pixels have their middles, one ``every`` so many, each
+    with all that lies ``around`` it. A side that is hardly longer than one part has one."""
+    more = max(0, round((n - 2 * around) / every))
+    return np.linspace(around, n - around, more + 1) if more else np.array([n / 2])
+
+
+def _between(parts: np.ndarray, middles: list[np.ndarray], shape: tuple) -> np.ndarray:
+    """For every pixel, what is known at the middles of the parts around it, by distance."""
+    rows, columns = (np.stack([np.interp(np.arange(n), at, one) for one in np.eye(len(at))])
+                     for n, at in zip(shape, middles))
+    return (rows.T @ parts @ columns).astype("float32")
+
+
 def _average(power: np.ndarray, radius: int) -> np.ndarray:
     """Mean over a disc of so many pixels, leaving gaps out and leaving them gaps."""
     seen = np.isfinite(power)
@@ -363,6 +377,11 @@ class RaddProbabilistic:
     #: And if that is what all of it does, on several images in a row, it is hardly the weather:
     #: standing forest did so on 6 of 1,958 images of 19 places, and never on more than three.
     BELOW = 1.5
+    #: Rain falls on one end of a large site and not on the other. So the weather is asked for once
+    #: in every kilometre, of the forest two and a half kilometres around. No part may lie further
+    #: from the whole than so many decibels, or all of its trees could go at once and pass for a
+    #: shower. Real showers leave no more places for nothing with this limit than without one.
+    EVERY, AROUND, APART = 100, 250, 0.4
 
     def reference(self, trees: np.ndarray, felled: np.ndarray | None = None) -> np.ndarray:
         """The ground that tells what the weather did. What has been felled does not: once that
@@ -370,21 +389,48 @@ class RaddProbabilistic:
         left = np.ones_like(trees) if felled is None else ~felled
         return trees & left if int((trees & left).sum()) >= self.ENOUGH else left
 
-    def weather(self, off: dict, tells: np.ndarray) -> dict[str, float]:
+    def weather(self, off: dict, tells: np.ndarray, pixel: int = 1) -> dict[str, float]:
         """What the weather did in each polarisation: by how much the ground that tells it lies
         ``off`` its usual echo, in the middle. What was felled since the image before pulls that
         down with it, and so hides part of itself and of everything else. So whatever lies far
         below the rest is left out, with the ground that its echo is averaged into, and the middle
-        is taken again, three times."""
+        is taken again, three times. Every ``pixel``-th row and column may do for that."""
         out = {pol: _middle(off[pol][tells]) for pol in self.POLS}
         for _ in range(3):
             with np.errstate(invalid="ignore"):
                 low = sum(off[pol] - out[pol] for pol in self.POLS) / 2 < -self.BELOW
-            left = tells & (_disc_sum(low, self.spec.kernel_radius_px) < 0.5)
-            if left.sum() < self.ENOUGH / 2:
+            left = tells & (_disc_sum(low, round(self.spec.kernel_radius_px / pixel)) < 0.5)
+            if left.sum() * pixel ** 2 < self.ENOUGH / 2:
                 break
             out = {pol: _middle(off[pol][left]) for pol in self.POLS}
         return out
+
+    def weather_by_part(self, off: dict, tells: np.ndarray, whole: dict) -> dict:
+        """The same for a large site, as a map of what lies ``AROUND`` each spot. In between it
+        changes gradually. Where too little forest is in sight, the nearest part that has enough
+        of it tells the weather. A small site is one part."""
+        from scipy import ndimage
+
+        middles = [_middles(n, self.EVERY, self.AROUND) for n in tells.shape]
+        if max(map(len, middles)) == 1:
+            return whole
+        parts = [[np.s_[int(m - self.AROUND):int(m + self.AROUND):3] for m in along]
+                 if len(along) > 1 else [np.s_[::3]] for along in middles]
+        grid = np.full((2, *map(len, parts)), np.nan)
+        for i, rows in enumerate(parts[0]):
+            for j, columns in enumerate(parts[1]):
+                some = tells[rows, columns]
+                here = {pol: off[pol][rows, columns] for pol in self.POLS}
+                if (some & np.isfinite(here["VV"])).sum() * 9 >= self.ENOUGH / 2:
+                    grid[:, i, j] = list(self.weather(here, some, 3).values())
+        unknown = np.isnan(grid[0])
+        if unknown.all():
+            return whole
+        nearest = ndimage.distance_transform_edt(unknown, return_distances=False,
+                                                 return_indices=True)
+        return {pol: _between(np.clip(part[tuple(nearest)], whole[pol] - self.APART,
+                                      whole[pol] + self.APART), middles, tells.shape)
+                for pol, part in zip(self.POLS, grid)}
 
     def levels(self, sample, params) -> dict:
         return _shifts(sample)
@@ -416,7 +462,8 @@ class RaddProbabilistic:
         off = {pol: _db(_average(seen[pol], self.spec.kernel_radius_px))
                - baseline["coef"][pol][0] for pol in self.POLS}
         weather = self.weather(off, tells)
-        fell = {pol: off[pol] - weather[pol] for pol in self.POLS}
+        parts = self.weather_by_part(off, tells, weather)
+        fell = {pol: off[pol] - parts[pol] for pol in self.POLS}
         evidence = np.zeros(trees.shape, "float32")
         for pol in self.POLS:
             spread = np.maximum(baseline["sigma"][pol], self.LEAST)
@@ -433,6 +480,9 @@ class RaddProbabilistic:
             {"backscatter": "decrease"},
             {"baseline_n_obs": baseline["n_obs"],
              "scene_shift_db": {pol.lower(): round(v, 2) for pol, v in weather.items()},
+             "weather_by_part_db": {pol.lower(): [round(float(np.min(v)), 2),
+                                                  round(float(np.max(v)), 2)]
+                                    for pol, v in parts.items()},
              "_residuals": {f"{pol.lower()}_forest_db": v for pol, v in fell.items()}}, notes)
 
 
@@ -928,7 +978,10 @@ class WishartOmnibus:
 
         enl = float(params.get("enl", 4.4))
         usual = {p: baseline["coef"][p][0] for p in self.POLS}
-        water = baseline["coef"]["WATER"][0] > 0.5
+        # What was learned before version 2.1 was finished does not say where water is.
+        water = np.zeros(usual["VH"].shape, bool)
+        if "WATER" in baseline["coef"]:
+            water = baseline["coef"]["WATER"][0] > 0.5
         land = _enough(~water, 100, np.isfinite(target["VH"]))
         now, shifts = {}, {}
         for p in self.POLS:

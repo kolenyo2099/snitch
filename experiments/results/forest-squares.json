@@ -12,6 +12,20 @@
   "cleared_ha": 1627,
   "cleared_trees_on_the_map": 1.0
  },
+ "D15": {
+  "centre": [
+   -62.6176,
+   -16.4988
+  ],
+  "km": 15.0,
+  "dry": true,
+  "orbit": 10,
+  "radar_images": 129,
+  "photographs": 237,
+  "forest_ha": 9715,
+  "cleared_ha": 1875,
+  "cleared_trees_on_the_map": 0.87
+ },
  "D2": {
   "centre": [
    -62.6176,

@@ -1,10 +1,11 @@
 """Does a rule find real clearings of forest, how soon, and what does it report for nothing?
 
-    python experiments/forest.py fetch NAME LON LAT [--dry]
+    python experiments/forest.py fetch NAME LON LAT [--dry] [--km 5]
     python experiments/forest.py look NAME...
     python experiments/forest.py try NAME... --rule RULE...
     python experiments/forest.py table [--rule RULE...]
     python experiments/forest.py when [NAME...]
+    python experiments/forest.py weather NAME...
 
 ``fetch`` stores a square of 5 km: every radar image of one orbit since June 2022, moved into place
 as Snitch does it, the trees on the land cover map of 2022, and when each spot stopped being forest,
@@ -13,11 +14,14 @@ the clearest photograph of every half year with what was dated as cleared by the
 from the images until April 2023 and follows a rule through those since June. ``table`` adds up what
 is in results/forest.json. ``when`` holds the date that Snitch gives for every clearing it finds
 against the photographs, and without a name adds up what is in results/forest-dates.json.
+``weather`` counts the images on which the forest that still stands returned far less than usual.
 
 RULE is ``snitch``, or ``paper`` for the method as published, or one of them with steps replaced,
 such as ``snitch,polar=max`` or ``paper,radius=7``. The steps are listed at SNITCH and PAPER below.
 ``code`` asks Snitch's detector itself, to see that ``snitch`` stands for it. With ``site=100`` the
-square is cut into sites of 1 km2, each of which sees no more than the two kilometres around it."""
+square is cut into sites of 1 km2, each of which sees no more than the two kilometres around it.
+NAME can also be several squares on the same radar images, such as V0+V1+V2, which are then taken as
+one large site."""
 from __future__ import annotations
 
 import argparse
@@ -60,19 +64,21 @@ SIZES = {"small": (0.5, 2), "medium": (2, 10), "large": (10, np.inf)}
 SOON = (1, 3, np.inf)
 
 #: Snitch's own rule (RaddProbabilistic). An echo is averaged over a disc of ``radius`` pixels, and
-#: what the forest that is ``left`` did that day is taken out, as one number or, with ``near``, as a
-#: map (see weather_near). What lies ``again`` decibels below the rest does not count for that (see
-#: weather_of). Felled forest returns ``drop`` decibels less, or so many ``spreads`` less
-#: if that is more, and nothing varies by less than ``least``. The evidence of both polarisations is
-#: added up. One image counts at most ``one`` to one, all of them ``all`` as log odds, and half of
-#: it is forgotten in ``fade`` days. Reported from ``first`` and ``smallest`` pixels, confirmed from
-#: ``sure``. Watched is what the ``map`` calls trees, or the forest of the ``photographs``. The
-#: whole square is one site, or it is cut into sites of ``site`` pixels. Those remember what they
-#: made of the ground ``around`` them, or forget it from one image to the next.
+#: what the forest that is ``left`` did that day is taken out as the weather. What lies ``again``
+#: decibels below the rest does not count for that (see weather_of). On more than 5 km the weather
+#: is a map: what the ground ``parts`` pixels around did, no further than ``limit`` decibels from
+#: the whole (see weather_parts). With ``near`` it is another map (see weather_near). Felled forest
+#: returns ``drop`` decibels less, or so many ``spreads`` less if that is more, and nothing varies
+#: by less than ``least``. The evidence of both polarisations is added up. One image counts at most
+#: ``one`` to one, all of them ``all`` as log odds, and half of it is forgotten in ``fade`` days.
+#: Reported from ``first`` and ``smallest`` pixels, confirmed from ``sure``. Watched is what the
+#: ``map`` calls trees, or the forest of the ``photographs``. The whole square is one site, or it is
+#: cut into sites of ``site`` pixels. Those remember what they made of the ground ``around`` them,
+#: or forget it from one image to the next.
 SNITCH = dict(ground="map", radius=7, weather="left", again=1.5, near=0, usual="mean", season=0,
               law="drop", drop=2.0, spreads=0, least=0.45, polar="sum", start=0.05, one=100,
               all=9.0, fade=60, window=0, trigger=0.75, first=0.75, sure=0.975, smallest=50,
-              corners=0, site=0, around=1)
+              corners=0, site=0, around=1, parts=250, limit=0.4)
 #: As published. Reiche et al. 2018 (doi 10.3390/rs10050777): felled forest returns four spreads
 #: less than the median, and both vary by twice the spread. Reiche et al. 2021 (doi
 #: 10.1088/1748-9326/abd0a8): the median of the forest is taken out, the clearer polarisation
@@ -80,7 +86,8 @@ SNITCH = dict(ground="map", radius=7, weather="left", again=1.5, near=0, usual="
 #: within 90 days or dropped. At least 0.2 ha, joined at corners as well. How far the speckle filter
 #: reached is not said. Held against the pixel's own past it does the same as an average.
 PAPER = dict(SNITCH, radius=3, weather="forest", again=0, usual="median", law="spread",
-             polar="max", one=0, all=0, fade=0, window=90, first=0.85, smallest=20, corners=1)
+             polar="max", one=0, all=0, fade=0, window=90, first=0.85, smallest=20, corners=1,
+             parts=0)
 
 
 def rule(text: str) -> dict:
@@ -110,8 +117,8 @@ def square_around(lon: float, lat: float, km: float = 5.0) -> dict:
         [lon - wide, lat + high], [lon - wide, lat - high]]]}
 
 
-def fetch(name: str, lon: float, lat: float, dry: bool) -> None:
-    area = square_around(lon, lat)
+def fetch(name: str, lon: float, lat: float, dry: bool, km: float) -> None:
+    area = square_around(lon, lat, km)
     crs, radar = geo.utm_crs(area), adapters.get_adapter("planetary")
     whole = [s for s in passes(radar, "S1", area)
              if adapters.carries(s, list(POLS)) and geo.coverage(s.footprints, area) > 0.98]
@@ -127,16 +134,21 @@ def fetch(name: str, lon: float, lat: float, dry: bool) -> None:
             known = np.isfinite(image[p]) & (image[p] > adapters.FAINTEST)
             echo = np.rint(1000 * np.log10(np.where(known, image[p], 1)))
             stored[p].append(np.where(known, echo, NOTHING).astype("int16"))
+        image.clear()
     shape = stored["VV"][0].shape
     trees, _ = landcover.trees(crs, transform, shape, 2022)
-    seen = photographed(area, crs, shape, dry)
+    seen = (photographed(area, crs, dry) if km <= 5 else
+            by_parts(lon, lat, km, crs, transform, shape, dry))
+    seen = {**{k: finer(seen[k], shape) for k in ("forest", "last", "gone")},
+            "seen_at": seen["seen_at"],
+            "green": np.stack([fitted(g, [(n + 1) // 2 for n in shape]) for g in seen["green"]])}
     cleared = seen["forest"] & np.isfinite(seen["gone"])
     FOLDER.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(FOLDER / f"{name}.npz", at=at, trees=trees, crs=crs,
                         by=[s.scene_id[:3] for s, _ in images], transform=np.array(transform[:6]),
                         **seen, **{p: np.stack(stored[p]) for p in POLS})
     write_result("forest-squares.json", name, {
-        "centre": [lon, lat], "dry": dry, "orbit": orbit, "radar_images": len(images),
+        "centre": [lon, lat], "km": km, "dry": dry, "orbit": orbit, "radar_images": len(images),
         "photographs": len(seen["seen_at"]), "forest_ha": round(float(seen["forest"].sum()) / 100),
         "cleared_ha": round(float(cleared.sum()) / 100),
         "cleared_trees_on_the_map": round(float(trees[cleared].mean()), 2)})
@@ -162,7 +174,7 @@ def read(archive, scenes, area: dict, crs: str, bands, metres: int) -> list:
         return [x for x in pool.map(one, scenes) if x]
 
 
-def photographed(area: dict, crs: str, shape: tuple, dry: bool) -> dict:
+def photographed(area: dict, crs: str, dry: bool) -> dict:
     """Where the forest is, when each spot was last seen as forest and first seen bare, and how
     green everything was on each photograph (the burn ratio in hundredths, 20 m)."""
     archive, bands = adapters.get_adapter("earthsearch"), ("B04", "B8A", "B12", "SCL")
@@ -173,15 +185,42 @@ def photographed(area: dict, crs: str, shape: tuple, dry: bool) -> dict:
         at, *(np.stack([d[b] for _, d in looks]) for b in bands))
     some = np.isfinite(burn).any((1, 2))
     green = np.where(np.isfinite(burn), np.rint(100 * burn).clip(-99, 99), UNSEEN).astype("int8")
+    return {"forest": forest, "last": last, "gone": gone, "seen_at": at[some],
+            "green": green[some], "corner": looks[0][1]["_transform"][2:6:3]}
+
+
+def by_parts(lon, lat, km: float, crs: str, transform, shape: tuple, dry: bool) -> dict:
+    """The same for a larger square, five kilometres at a time: all of its photographs do not fit
+    into memory together."""
+    many, parts = math.ceil(km / 5), []
+    for i in range(many):
+        for j in range(many):
+            up, right = (((k + 0.5) / many - 0.5) * km / 111.32 for k in (i, j))
+            parts.append(photographed(square_around(
+                lon + right / math.cos(math.radians(lat)), lat + up, km / many + 0.1), crs, dry))
+            print(len(parts), "of", many ** 2, "parts", flush=True)
+    seen_at = np.unique(np.concatenate([p["seen_at"] for p in parts]))
     half = [(n + 1) // 2 for n in shape]
-    return {"forest": finer(forest, shape), "last": finer(last, shape), "gone": finer(gone, shape),
-            "seen_at": at[some], "green": np.stack([fitted(g, half) for g in green[some]])}
+    out = {"forest": np.zeros(half, bool), "last": np.full(half, np.nan),
+           "gone": np.full(half, np.nan), "seen_at": seen_at,
+           "green": np.full((len(seen_at), *half), UNSEEN, "int8")}
+    for p in parts:
+        left = round((p["corner"][0] - transform[2]) / 20)
+        top, (high, wide) = round((transform[5] - p["corner"][1]) / 20), p["forest"].shape
+        there = np.s_[max(top, 0):top + high, max(left, 0):left + wide]
+        here = np.s_[max(-top, 0):half[0] - top, max(-left, 0):half[1] - left]
+        for k in ("forest", "last", "gone"):
+            out[k][there] = p[k][here]
+        for day, green in zip(np.searchsorted(seen_at, p["seen_at"]), p["green"]):
+            out["green"][day][there] = green[here]
+    return out
 
 
 def look(name: str) -> None:
     z, about = np.load(FOLDER / f"{name}.npz"), json.loads(
         (RESULTS / "forest-squares.json").read_text())[name]
-    area, archive = square_around(*about["centre"]), adapters.get_adapter("earthsearch")
+    area = square_around(*about["centre"], about.get("km", 5.0))
+    archive = adapters.get_adapter("earthsearch")
     clearest: dict[tuple, adapters.Scene] = {}
     for s in sorted(passes(archive, "S2", area, max_cloud=20),
                     key=lambda s: -s.item["properties"].get("eo:cloud_cover", 100)):
@@ -281,9 +320,38 @@ def falls(at, red, nir, swir, scl):
 
 # -- following a rule ------------------------------------------------------------------------------
 
+def stored(name: str) -> dict:
+    """What ``fetch`` has stored. Joined squares lie one below the other, with a gap between them
+    that nothing reaches across."""
+    parts = [dict(np.load(FOLDER / f"{one}.npz")) for one in name.split("+")]
+    out = parts[0]
+    if len(parts) == 1:
+        return out
+    if any(len(p["at"]) != len(out["at"]) or abs(p["at"] - out["at"]).max() > 0.01 for p in parts):
+        sys.exit(f"{name}: these squares do not lie on the same radar images")
+    wide, gap = max(p["trees"].shape[1] for p in parts), 250
+    seen_at = np.unique(np.concatenate([p["seen_at"] for p in parts]))
+
+    def below(field: str, empty, pixel: int = 1) -> np.ndarray:
+        rows = []
+        for p in parts:
+            a = p[field]
+            if field == "green":
+                a = np.full((len(seen_at), *a.shape[1:]), empty, a.dtype)
+                a[np.searchsorted(seen_at, p["seen_at"])] = p[field]
+            high = (p["trees"].shape[0] + gap + 1) // 2 * 2 // pixel
+            around = [(0, high - a.shape[-2]), (0, (wide + 1) // 2 * 2 // pixel - a.shape[-1])]
+            rows.append(np.pad(a, [(0, 0)] * (a.ndim - 2) + around, constant_values=empty))
+        return np.concatenate(rows, axis=-2)
+    return {**out, "seen_at": seen_at, "green": below("green", UNSEEN, 2),
+            **{p: below(p, NOTHING) for p in POLS}, "trees": below("trees", False),
+            "forest": below("forest", False), "last": below("last", np.nan),
+            "gone": below("gone", np.nan)}
+
+
 class Square:
     def __init__(self, name: str):
-        z = np.load(FOLDER / f"{name}.npz")
+        z = stored(name)
         right = [not fault(str(by), date_of(day)) for by, day in zip(z["by"], z["at"])]
         self.name, self.at, self.known = name, z["at"][right], {}
         self.stored = {p: z[p][right] for p in POLS}
@@ -436,6 +504,40 @@ def small_sites(square: Square, o: dict, bands: list):
                trees & (odds + start >= logit(o["sure"])))
 
 
+def weather_parts(off: list, tells: np.ndarray, whole: list, o: dict) -> list:
+    """The weather of a large site, which may differ from one end to the other: what ``weather_of``
+    says of the ground ``parts`` pixels around one spot in every kilometre, but at most ``limit``
+    decibels away from the whole. In between it changes gradually."""
+    spots = []
+    for n in tells.shape:
+        many = max(0, round((n - 2 * o["parts"]) / 100)) + 1
+        spots.append(np.linspace(o["parts"], n - o["parts"], many) if many > 1 else None)
+    if all(s is None for s in spots):
+        return whole
+    windows = [[slice(0, None, 3)] if s is None else
+               [slice(int(x - o["parts"]), int(x + o["parts"]), 3) for x in s] for s in spots]
+    grid = np.full((len(off), *map(len, windows)), np.nan)
+    for i, rows in enumerate(windows[0]):
+        for j, columns in enumerate(windows[1]):
+            some = tells[rows, columns]
+            seen = (some & np.isfinite(off[0][rows, columns])).sum() * 9
+            if seen >= 2500:
+                grid[:, i, j] = weather_of([x[rows, columns] for x in off], some, o["again"], 30)
+    if np.isnan(grid).all():
+        return whole
+    nearest = ndimage.distance_transform_edt(np.isnan(grid[0]), return_distances=False,
+                                             return_indices=True)
+    out = []
+    for values, middle in zip(grid[:, nearest[0], nearest[1]], whole):
+        values = np.clip(values, middle - o["limit"], middle + o["limit"])
+        for axis, (n, s) in enumerate(zip(tells.shape, spots)):
+            weight = np.ones((n, 1)) if s is None else np.stack(
+                [np.interp(np.arange(n), s, one) for one in np.eye(len(s))], 1)
+            values = weight @ values if axis == 0 else values @ weight.T
+        out.append(values.astype("float32"))
+    return out
+
+
 def weather_near(fell, tells, whole: float, reach: float, side: int = 25) -> np.ndarray:
     """The weather as a map. A shower darkens all the forest in a neighbourhood, while a clearing
     leaves the trees beside it as bright as ever. So the brightest fifth of the forest within
@@ -497,7 +599,10 @@ def follow(square: Square, o: dict):
             odds = odds * 0.5 ** ((t - before) / o["fade"])
         tells = ground & (odds + start < logit(0.975)) if o["weather"] == "left" else ground
         off = [echo[i] - usual for echo, usual, _ in bands]
-        for fell, weather, (_, _, spread) in zip(off, weather_of(off, tells, o["again"]), bands):
+        shower = weather_of(off, tells, o["again"])
+        if o["parts"] and not o["near"]:
+            shower = weather_parts(off, tells, shower, o)
+        for fell, weather, (_, _, spread) in zip(off, shower, bands):
             fell = fell - (weather_near(fell, tells, weather, o["near"]) if o["near"] else weather)
             if o["law"] == "drop":
                 spread = np.maximum(spread, o["least"])
@@ -574,6 +679,26 @@ def judge(square: Square, o: dict) -> dict:
             "bursts": {day: n for day, n in bursts.items() if n >= 3},
             "confirmed_ha": {k: round(float(v.sum()) / 100, 1) for k, v in hectares.items()},
             "km2_years": round(float(square.stands.sum()) * 1e-4 * square.years, 2)}
+
+
+def weather(square: Square) -> dict:
+    """On how many images the standing forest as a whole lay so many decibels below its usual echo
+    in one of the polarisations, and on how many of them in a row."""
+    trees, middle = square.ground["map"], []
+    for pol in POLS:
+        echo = square.decibels(pol, int(SNITCH["radius"]))
+        past = echo[square.learn]
+        off = np.nanmedian((past - np.nanmedian(past, axis=0))[:, trees], axis=1)
+        usual = np.nanmean(past - off[:, None, None], axis=0)
+        middle.append(np.nanmedian((echo[square.watch] - usual)[:, square.stands], axis=1))
+    lowest, out = np.minimum(*middle), {"images": len(square.watch)}
+    for limit in (1.0, 1.5, 2.0):
+        row, rows = 0, [0]
+        for low in lowest < -limit:
+            row = row + 1 if low else 0
+            rows.append(row)
+        out[f"{limit} dB less"] = {"images": int((lowest < -limit).sum()), "in a row": max(rows)}
+    return out
 
 
 # -- when was it felled? ---------------------------------------------------------------------------
@@ -685,13 +810,14 @@ def table(rules: list[str] | None) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("what", choices=("fetch", "look", "try", "table", "when"))
+    ap.add_argument("what", choices=("fetch", "look", "try", "table", "when", "weather"))
     ap.add_argument("names", nargs="*")
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--km", type=float, default=5.0)
     ap.add_argument("--rule", nargs="+")
     args = ap.parse_args()
     if args.what == "fetch":
-        fetch(args.names[0], *map(float, args.names[1:3]), args.dry)
+        fetch(args.names[0], *map(float, args.names[1:3]), args.dry, args.km)
     elif args.what == "table":
         table(args.rule)
     elif args.what == "look":
@@ -702,6 +828,11 @@ if __name__ == "__main__":
             write_result("forest-dates.json", name, when(Square(name)))
         if not args.names:
             dates()
+    elif args.what == "weather":
+        for name in args.names:
+            result = weather(Square(name))
+            write_result("forest-weather.json", name, result)
+            print(name, json.dumps(result), flush=True)
     else:
         for name in args.names:
             square = Square(name)

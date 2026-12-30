@@ -52,9 +52,10 @@ class Archive:
         transform, *grid = adapters.analysis_grid(aoi, target_crs, resolution, buffer_px)
         here = geo.rasterise(GROUND, target_crs, transform, tuple(grid))
         out = {"B02": np.full(grid, 0.03), "B03": np.full(grid, 0.08),
-               "B04": np.full(grid, 0.03), "SCL": np.full(grid, 4.0)}
+               "B04": np.full(grid, 0.03), "SCL": np.full(grid, 4.0),
+               "B8A": np.full(grid, 0.30), "B12": np.full(grid, 0.06)}
         if day >= self.bare_from:
-            out["B04"][here], out["B03"][here] = 0.25, 0.15
+            out["B04"][here], out["B03"][here], out["B12"][here] = 0.25, 0.15, 0.30
         if self.cloudy(day):
             out["SCL"][:] = 9.0
         return {b: out[b].astype("float32") for b in bands} | {
@@ -157,7 +158,7 @@ def test_before_means_before_the_last_radar_image_without_it(records, archive, f
     site, event, _ = found
     monkeypatch.setattr(dating, "dated", lambda *a: {
         "after": {"t": f"{ago(36)}T17:00:00Z"}, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None},
-        "likely": False})
+        "likely": False, "trees": False})
     look(records.con, site)
     assert shown(records.con, event)["before"]["taken"] == ago(40)
 
@@ -171,7 +172,8 @@ def test_silence_proves_nothing_where_single_images_hardly_show_the_change(
     records.con.execute("UPDATE project_methodology SET baseline_end=?", (f"{ago(70)}T10:00:00Z",))
     archive.cloudy = lambda day: day not in (ago(80), ago(50), ago(20))
     monkeypatch.setattr(dating, "dated", lambda *a: {
-        "after": None, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None}, "likely": likely})
+        "after": None, "by": {"t": f"{ago(30)}T17:00:00Z", "run": None}, "likely": likely,
+        "trees": False})
     look(records.con, site)
     assert shown(records.con, event)["before"]["taken"] == ago(before)
 
@@ -312,6 +314,85 @@ def test_ruins_that_two_versions_judged_are_dated_by_the_last(records, archive, 
                 (again,))
     con.execute("UPDATE alert SET run_id=?, threshold=6 WHERE sensed_at<?", (again, ago(20)))
     assert told() == (ago(102), ago(90))
+
+
+@pytest.fixture
+def felled(records):
+    """Radar reported a clearing thirty days ago. On every image before that, twelve days apart,
+    it had seen nothing."""
+    site = records.site(recipe="forest_disturbance_radar")
+    for day in range(42, 200, 12):
+        scored(records, site, ago(day), True, 0.1)
+    event = records.event(site, opened=f"{ago(30)}T10:00:00+00:00")
+    records.alert(site, ago(30), event=event)
+    records.con.execute("UPDATE alert SET threshold=0.75, geometry_geojson=?",
+                        (json.dumps(GROUND),))
+    return site, event
+
+
+def test_photographs_say_until_when_the_trees_stood(records, archive, felled):
+    """Felled trees that lie there return as much radar as standing ones. The page said that a
+    clear image had not shown the clearing twelve days before, beside a photograph from that month
+    on which the ground was bare: "before"."""
+    site, event = felled
+    con = records.con
+    archive.bare_from = ago(100)
+    archive.cloudy = lambda day: day == ago(105)
+    look(con, site)
+    p, happened = shown(con, event), status.event(con, event)["happened"]
+    assert [p[k]["taken"] for k in ("before", "after")] == [ago(110), ago(25)]
+    assert happened["trees"] and happened["after"] == {"t": f"{LAST - timedelta(days=110)}".replace(
+        " ", "T"), "run": None} and happened["by"]["t"][:10] == ago(30)
+    assert not any(ago(105) >= day for day, bands in archive.opened if "B12" in bands
+                   and day != ago(110)), "nothing is read beyond the one that shows them"
+
+    # Where all of them show bare ground, the oldest is likeliest to show anything else. But
+    # nothing is said about when.
+    con.execute("UPDATE alert SET photographs_json=NULL")
+    archive.bare_from = ago(500)
+    look(con, site)
+    p, happened = shown(con, event), status.event(con, event)["happened"]
+    assert [p[k]["taken"] for k in ("before", "after")] == [ago(390), ago(25)]
+    assert happened["after"] is None and happened["by"]["t"][:10] == ago(30)
+    assert photographs.wanted(con, site["id"]) == [], "no later image will help"
+
+
+def test_a_photograph_from_after_radar_saw_it_dates_nothing(records, archive, felled):
+    """Looking back, radar turns out to have seen the clearing before the photograph was taken."""
+    site, event = felled
+    con = records.con
+    archive.bare_from = ago(40)
+    look(con, site)
+
+    def told():
+        happened = status.event(con, event)["happened"]
+        return happened["after"] and happened["after"]["t"][:10], happened["by"]["t"][:10]
+    assert told() == (ago(45), ago(30))
+    for day in (42, 54, 66):
+        scored(records, site, ago(day), True, 0.9, kind="reanalysis")
+    con.execute("DELETE FROM run WHERE kind='forward' AND sensed_at IN (SELECT sensed_at FROM run"
+                " WHERE kind='reanalysis')")
+    assert told() == (None, ago(66))
+    ask(con, site)
+    assert told() == (ago(70), ago(66)) and shown(con, event)["before"]["taken"] == ago(70)
+
+
+@pytest.mark.parametrize("here, around, stand", [
+    ([0.65], [0.65], True),
+    ([0.62, 0.3, 0.62], [0.65], True),          # a road through it
+    ([0.62, 0.1], [0.65], False),               # half of it is gone
+    ([0.55], [0.65], False),                    # thinned out
+    ([0.65], [0.1, 0.65, 0.1], True),           # the rest of the wood went long ago
+    ([0.15], [0.15], False),                    # winter: a wood is as grey as a field
+    ([np.nan], [0.65], False),
+])
+def test_standing_trees_are_as_green_as_the_greenest_around(here, around, stand):
+    burn, mask = np.empty((60, 60)), np.zeros((60, 60), bool)
+    mask[20:40, 20:40] = True
+    burn[~mask], burn[mask] = np.resize(around, 3200), np.resize(here, 400)
+    assert photographs._standing(burn, mask, np.ones((60, 60), bool)) is stand
+    assert photographs._standing(burn, mask, ~mask) is False, "a cloud over the change"
+    assert photographs._standing(burn, np.ones((60, 60), bool), np.ones((60, 60), bool)) is False
 
 
 def test_a_photograph_taken_hours_before_radar_saw_it_is_not_one_from_after(records, archive,

@@ -25,11 +25,16 @@ CLEARLY_NOT = 0.2
 TAKING_OVER = timedelta(days=90)
 
 
-def dated(con, first) -> dict:
+def dated(con, first, photograph: dict | None = None) -> dict:
     """From the first alert of a change: ``after`` the last image that clearly did not show it,
     and ``by`` the first one since then that did. That can be years before anybody was told.
     ``after`` is None where no image shows the ground without the change. ``likely`` says that
-    single images show it only faintly, and that all of them were weighed against each other."""
+    single images show it only faintly, and that all of them were weighed against each other.
+
+    Felled ``trees`` are another matter. While they lie there, radar may see no difference, so an
+    image without the change proves nothing: in one of three cases photographs had shown bare ground
+    before it (experiments/README.md, 4). Then ``after`` is the ``photograph`` from before, if the
+    trees still stand on it."""
     spec = _spec(con, first["methodology_id"])
     found, likely = (None, None), False
     if spec:
@@ -39,7 +44,12 @@ def dated(con, first) -> dict:
         if not likely:
             found = _by_score(first, _before(con, first, spec), spec.score_polarity)
     after, by = ({"t": r["sensed_at"], "run": r["uuid"]} if r else None for r in found)
-    return {"after": after, "by": by or {"t": first["sensed_at"], "run": None}, "likely": likely}
+    by, trees = by or {"t": first["sensed_at"], "run": None}, bool(spec and spec.watches_trees)
+    if trees:
+        stood = photograph and photograph.get("trees") and photograph["t"]
+        after = {"t": stood, "run": None} if stood and (
+            datetime.fromisoformat(stood) < datetime.fromisoformat(by["t"])) else None
+    return {"after": after, "by": by, "likely": likely, "trees": trees}
 
 
 def newly_judged(con, methodology_id: int, spec, sensed_at: str, incident_id: int | None) -> bool:

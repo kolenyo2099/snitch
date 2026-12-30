@@ -6,15 +6,18 @@ needs to see the ground. So an event found by radar is given the last clear phot
 before the change and the first clear one from after the alert. If there is none yet, but looking
 back has shown that the change is older, the latest one from since then does as well.
 
-They are only for the eye: nothing is measured on them and no alert waits for them. An
-archive that does not answer is no fault of the watch either; it is asked again next time."""
+They are for the eye, and no alert waits for them. Only one thing is measured: where radar found
+felled trees, whether they still stand on the photograph from before. An archive that does not
+answer is no fault of the watch either; it is asked again next time."""
 from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import numpy as np
 
 from . import adapters, alerting, artifacts, chips, dating, db, fetch, geo, masks, status
+from .detectors import REGISTRY as DETECTORS, index
 from .log import log
 from .recipes import REGISTRY as RECIPES, margin
 from .worker import handler
@@ -37,6 +40,10 @@ RADAR_REVISIT = timedelta(days=12)
 #: What has to be in plain view: the ground right around the change, and the whole picture.
 CLOSE, WHOLE = 0.9, 0.7
 CLOSE_PX = 10
+#: Trees still stand if half of the ground has a burn ratio of at least ``GREEN``, and of at most
+#: ``AS_GREEN`` less than the greenest tenth of what surrounds it. On clearings of known date that
+#: was right in 97 of 100 cases (experiments/README.md, 4).
+GREEN, AS_GREEN = 0.3, 0.05
 
 
 def _at(iso: str) -> datetime:
@@ -136,9 +143,10 @@ def _photograph(con, project, alert) -> dict:
                            (alert["incident_id"],)).fetchone()
     news = status.alerts_of(con, incident["id"])
     ground = json.loads(alert["geometry_geojson"])
-    window = _window(project, RECIPES[con.execute(
-        "SELECT recipe_id FROM project_methodology WHERE id=?",
-        (alert["methodology_id"],)).fetchone()["recipe_id"]], ground)
+    recipe = RECIPES[con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
+                                 (alert["methodology_id"],)).fetchone()["recipe_id"]]
+    trees = DETECTORS[recipe["detector"]].spec.watches_trees
+    window = _window(project, recipe, ground)
     source = adapters.first_healthy(        # a site watched by radar need not name any
         list(dict.fromkeys([*json.loads(project["adapter_preference"]),
                             *adapters.SOURCES["S2"]])), sensor="S2")
@@ -155,7 +163,11 @@ def _photograph(con, project, alert) -> dict:
     dated_anew = had.get("normal_until") != end.isoformat()
     if dated_anew:
         had["before"] = None                # what there is goes by another date
-        before = _first_clear(source, project, window, ground, taken(end - LONGEST, end)[::-1])
+        looks = taken(end - LONGEST, end)[::-1]
+        if trees:
+            before, stood = _last_with_trees(source, project, window, ground, looks)
+        else:
+            before = _first_clear(source, project, window, ground, looks)
     if not had.get("after"):
         # What an event has grown by since was not there yet when it began.
         latest = [news[0], *(a for a in news[1:] if a["sensed_at"] <= alert["sensed_at"]
@@ -195,6 +207,8 @@ def _photograph(con, project, alert) -> dict:
                                    f"{facts['taken']}_{alert['uuid']}_{name}.png")
             pictures[name] = {"artifact_id": artifact_id, "scene_id": scene.scene_id,
                               "source": shown.get("_source") or source.name}
+            if name == "before" and trees:
+                pictures[name] |= {"t": scene.at.isoformat(), "trees": stood}
     return {"before": None, "after": None, "overlay": None, **had, **pictures,
             "stretch": stretch, "looked_at": db.now(), "normal_until": end.isoformat()}
 
@@ -205,8 +219,11 @@ def _files(scene) -> str:
 
 
 def _last_normal(con, first) -> datetime:
-    """Until when the ground is known to have been without the change."""
+    """Until when the ground is known to have been without the change. For trees nobody knows
+    that, so every photograph up to the first radar image without them is asked itself."""
     happened = dating.dated(con, first)
+    if happened["trees"]:
+        return _at(happened["by"]["t"])
     if happened["after"]:
         return _at(happened["after"]["t"])
     end = _at(happened["by"]["t"]) - RADAR_REVISIT
@@ -238,17 +255,49 @@ def _window(project, recipe, ground: dict) -> dict:
 
 def _first_clear(source, project, window: dict, ground: dict, looks: list):
     """(scene, true colour) of the first of these images on which the place can be seen."""
-    def read(scene, *bands):
+    for scene, read, _, _ in _clear(source, project, window, ground, looks):
+        return scene, read(*chips.RGB)
+    return None
+
+
+def _last_with_trees(source, project, window: dict, ground: dict, looks: list) -> tuple:
+    """(scene, true colour) of the first of these images, the latest one first, on which the trees
+    still stand, and True. If they do on none, the oldest clear one, and False: it is the likeliest
+    to show them, but often does not."""
+    oldest = None
+    for scene, read, mask, classes in _clear(source, project, window, ground, looks):
+        if _standing(index(read("B8A", "B12"), "B8A", "B12"), mask, _seen(classes)):
+            return (scene, read(*chips.RGB)), True
+        oldest = scene, read
+    return oldest and (oldest[0], oldest[1](*chips.RGB)), False
+
+
+def _clear(source, project, window: dict, ground: dict, looks: list):
+    """Those of these images on which the place can be seen, one after the other: the scene, what
+    reads more of it, where the change is, and the classes of the ground."""
+    def load(scene, *bands):
         return adapters.load_scene(source, scene, window, list(bands),
                                    resolution=RESOLUTION_M,
                                    target_crs=project["analysis_crs"])
     for scene in looks[:TRIES]:
-        classes = read(scene, "SCL")    # one small file tells whether the rest is worth it
-        if _in_view(classes["SCL"], geo.rasterise(ground, classes["_crs"],
-                                                  classes["_transform"],
-                                                  classes["SCL"].shape)):
-            return scene, read(scene, *chips.RGB)
-    return None
+        small = load(scene, "SCL")      # one small file tells whether the rest is worth it
+        classes = small["SCL"]
+        mask = geo.rasterise(ground, small["_crs"], small["_transform"], classes.shape)
+        if _in_view(classes, mask):
+            yield scene, partial(load, scene), mask, classes
+
+
+def _standing(burn: np.ndarray, mask: np.ndarray, seen: np.ndarray) -> bool:
+    """Whether the trees still stand on some ground, going by how green it and what surrounds it
+    are."""
+    here, around = (burn[seen & np.isfinite(burn) & part] for part in (mask, ~mask))
+    return bool(here.size and around.size and np.median(here) >= max(
+        GREEN, np.percentile(around, 90) - AS_GREEN))
+
+
+def _seen(classes: np.ndarray) -> np.ndarray:
+    return np.isfinite(classes) & ~np.isin(np.nan_to_num(classes).astype(int),
+                                           masks.SCL_CLOUD + masks.SCL_SNOW)
 
 
 def _in_view(classes: np.ndarray, mask: np.ndarray) -> bool:
@@ -256,8 +305,7 @@ def _in_view(classes: np.ndarray, mask: np.ndarray) -> bool:
     count: the classes take bright new roofs for cloud and dark floodwater for its shadow,
     and a real cloud would not end exactly where the change does."""
     from scipy.ndimage import binary_dilation
-    seen = np.isfinite(classes) & ~np.isin(np.nan_to_num(classes).astype(int),
-                                           masks.SCL_CLOUD + masks.SCL_SNOW)
+    seen = _seen(classes)
     if mask.all():
         return bool(seen.mean() >= WHOLE)
     around = binary_dilation(mask, iterations=CLOSE_PX) & ~mask

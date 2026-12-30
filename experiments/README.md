@@ -12,7 +12,7 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 2 to 5 places a year for nothing instead of 11 to 21 | R2, version 2.0. The comparison changed nothing more |
 | [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % |
 | [3](#3-which-average-and-which-limit) | Which average, and which limit? | The last 3, 5 and 8 images of each orbit, over 150 m | In 3.0 |
-| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks | In 3.0 |
+| [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: a third of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
 | [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about three quarters |
@@ -338,6 +338,48 @@ day. "Too early" is partly earlier building work on the same ground.
 **Decision.** `snitch/dating.py`. The page says "most likely between A and B" where images disagree.
 
 **Not settled.** Measured on changes that were put in by calculation, not on real strikes.
+
+### Felled forest
+
+**Why.** Trees that were felled and still lie there can return as much radar as standing ones, for weeks or
+months. All the same the page said "between A, when a clear image did not show it, and B", beside a photograph
+from "before" on which the ground was already bare.
+
+**Method.** All 425 clearings that Snitch reports on the squares of section 1 and that photographs can date, as
+the page dated them. The photographs show when each spot was last seen with trees and when it was first
+seen bare. (`forest.py when`, [results/forest-dates.json](results/forest-dates.json))
+
+**Result.** Of 100 clearings each:
+
+| | Clearings | The last radar image without it is named, but half of it was bare before that | A photograph from before shows the trees | They really stood on it | Half of it was bare on it | Days from there to the radar image (median) |
+|---|---|---|---|---|---|---|
+| Pará, Brazil (P1 to P6) | 174 | 22 | 93 | 94 | 4 | 81 |
+| Felled elsewhere (L1, M1, C1, K1) | 55 | 9 | 98 | 98 | 0 | 64 |
+| Burnt, Peru (U1, U2) | 120 | 72 | 94 | 98 | 0 | 127 |
+| Dry forest, Bolivia (G1, D2, V0 to V2) | 56 | 25 | 91 | 98 | 2 | 66 |
+| Rubber, Cambodia (K2) | 4 | 0 | 100 | 100 | 0 | 62 |
+| Plantation, Sumatra (R1) | 16 | 0 | 100 | 100 | 0 | 78 |
+| All | 425 | 34 | 94 | 97 | 2 | 86 |
+
+**Decision.** For forest radar the date no longer starts at a radar image but at the last photograph on which
+the trees still stand: "between A, when a photograph still showed the trees, and B, when radar first showed them
+gone". They stand if the middle of the outline has a burn ratio of at least 0.3, and at most 0.05 less than the
+greenest tenth of what surrounds it. That photograph is shown as "before". Where the year before has none
+(6 of 100), the page says "before B" and no more. It then shows the oldest clear photograph and says that the
+trees may have been gone: on those they stood in 56 of 100 cases.
+
+**What did not work.**
+
+- *Less strict:* up to 0.1 behind the greenest tenth. That finds a photograph for 97 of 100 instead of 94, but the
+  trees really stood on 88 of 100 instead of 96. Held against the middle of the trees around instead of the
+  greenest tenth of everything, it is 63.
+- *A photograph for the other end as well,* the first on which the ground is bare. A limit that is right in 97 of
+  100 cases (0.4 behind the greenest quarter) finds one for a quarter of the clearings only, and the time
+  between the two dates shrinks from 78 to 75 days on one half of the squares, and from 88 to 80 on the other.
+  Not worth another rule.
+
+**Not settled.** The limits were picked with all squares in view, so nothing was held back to confirm them. None of
+the squares has conifers or a winter. Where nothing is green, no photograph counts as one with trees.
 
 ## 5. Do the radar images lie on top of each other?
 

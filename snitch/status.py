@@ -495,7 +495,8 @@ def event(con, incident_id: int) -> dict:
     stands = next(iter(alerting.alerts(con, incident_id)), alerts[-1])
     out = _event(con, incident, stands, len(alerts),
                  any(a["confidence"] == "confirmed" for a in alerts))
-    out["happened"] = dating.dated(con, alerts[0])
+    out["happened"] = dating.dated(
+        con, alerts[0], json.loads(stands["photographs_json"] or "{}").get("before"))
     if out["photographs"]:
         out["photographs"]["looking"] = any(
             db.pending(con, "photographs", incident["project_id"], alert_id=i)

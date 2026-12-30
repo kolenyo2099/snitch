@@ -39,6 +39,9 @@ class DetectorSpec:
     #: What makes a change certain for this method, in words that go on from "once". Beside so
     #: many images in a row, or, for a recipe that does not count images, instead of them.
     proof: str | None = None
+    #: Watches trees by radar, which may see for months no difference between those that stand and
+    #: those that lie. So when they were felled, photographs have to say.
+    watches_trees: bool = False
 
 
 @dataclass
@@ -343,6 +346,7 @@ class RaddProbabilistic:
         # it goes at the same time. That must not pass for weather.
         surroundings_px=200,
         proof="several images together make it nearly certain that the trees are gone",
+        watches_trees=True,
     )
     POLS = ("VV", "VH")
     #: The probability before any image has said anything. It never falls below that.

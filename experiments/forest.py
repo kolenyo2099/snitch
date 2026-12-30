@@ -4,13 +4,15 @@
     python experiments/forest.py look NAME...
     python experiments/forest.py try NAME... --rule RULE...
     python experiments/forest.py table [--rule RULE...]
+    python experiments/forest.py when [NAME...]
 
 ``fetch`` stores a square of 5 km: every radar image of one orbit since June 2022, moved into place
 as Snitch does it, the trees on the land cover map of 2022, and when each spot stopped being forest,
 as photographs (Sentinel-2) show it. ``--dry`` is for forest that loses its leaves. ``look`` draws
 the clearest photograph of every half year with what was dated as cleared by then. ``try`` learns
 from the images until April 2023 and follows a rule through those since June. ``table`` adds up what
-is in results/forest.json.
+is in results/forest.json. ``when`` holds the date that Snitch gives for every clearing it finds
+against the photographs, and without a name adds up what is in results/forest-dates.json.
 
 RULE is ``snitch``, or ``paper`` for the method as published, or one of them with steps replaced,
 such as ``snitch,polar=max`` or ``paper,radius=7``. The steps are listed at SNITCH and PAPER below.
@@ -33,7 +35,8 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from places import DATA, NOTHING, RESULTS, fault, moment, write_result
-from snitch import adapters, baseline, detectors, geo, landcover, registration
+from snitch import (adapters, baseline, chips, dating, detectors, geo, landcover, photographs,
+                    registration)
 
 warnings.filterwarnings("ignore")
 FOLDER = DATA / "forest"
@@ -64,8 +67,8 @@ SOON = (1, 3, np.inf)
 #: added up. One image counts at most ``one`` to one, all of them ``all`` as log odds, and half of
 #: it is forgotten in ``fade`` days. Reported from ``first`` and ``smallest`` pixels, confirmed from
 #: ``sure``. Watched is what the ``map`` calls trees, or the forest of the ``photographs``. The
-#: whole square is one site, or it is cut into sites of ``site`` pixels. Those remember what they made
-#: of the ground ``around`` them, or forget it from one image to the next.
+#: whole square is one site, or it is cut into sites of ``site`` pixels. Those remember what they
+#: made of the ground ``around`` them, or forget it from one image to the next.
 SNITCH = dict(ground="map", radius=7, weather="left", again=1.5, near=0, usual="mean", season=0,
               law="drop", drop=2.0, spreads=0, least=0.45, polar="sum", start=0.05, one=100,
               all=9.0, fade=60, window=0, trigger=0.75, first=0.75, sure=0.975, smallest=50,
@@ -288,6 +291,7 @@ class Square:
         if len(self.learn) < 12:
             sys.exit(f"{name}: only {len(self.learn)} radar images to learn from")
         forest, self.last, gone = z["forest"], z["last"], z["gone"]
+        self.gone = gone
         self.ground, cleared = {"map": z["trees"], "photographs": forest}, np.isfinite(gone)
         #: Forest that stood until the end, 60 m and more from everything that was cleared.
         self.stands = (ndimage.binary_erosion(forest, iterations=3)
@@ -308,7 +312,7 @@ class Square:
         #: year of learning, there and on the photograph of it before.
         green = np.where(z["green"] == UNSEEN, np.nan, z["green"] / 100).astype("float32")
         self.seen_at, some, before = z["seen_at"], self.stands[::2, ::2], np.nan
-        self.behind = np.empty_like(green)
+        self.green, self.behind = green.copy(), np.empty_like(green)
         green -= np.array([np.nanmedian(g[some]) if np.isfinite(g[some]).sum() > 300 else np.nan
                            for g in green])[:, None, None]
         green -= np.nanmedian(green[self.seen_at < START], axis=0)
@@ -572,6 +576,80 @@ def judge(square: Square, o: dict) -> dict:
             "km2_years": round(float(square.stands.sum()) * 1e-4 * square.years, 2)}
 
 
+# -- when was it felled? ---------------------------------------------------------------------------
+
+def when(square: Square) -> list[list]:
+    """Every clearing that Snitch reports: its hectares; the day of the first radar image with it,
+    of the last one that clearly did not show it, when half of it had been seen bare, and of the
+    photograph from before that Snitch shows; how much of it had trees on that day, and how much
+    was bare; and whether Snitch says that the trees still stood."""
+    out, marks, reported = [], [], np.zeros(square.stands.shape, bool)
+    at, cleared = square.at[square.watch], square.cleared
+    for n, (mark, _) in enumerate(follow(square, SNITCH)):
+        lab, count = ndimage.label(mark)
+        size = np.bincount(lab.ravel(), minlength=count + 1)
+        known = np.bincount(lab.ravel(), reported.ravel(), count + 1) > 0
+        right = np.bincount(lab.ravel(), cleared.ravel(), count + 1) >= size / 2
+        size[0] = 0
+        for place in np.nonzero((size >= SNITCH["smallest"]) & right & ~known)[0]:
+            spot = lab == place
+            bare, last = square.gone[spot & cleared], square.last[spot & cleared]
+            if at[n] < np.median(last):
+                continue                    # reported before the trees went
+            by, without = at[n], None
+            for t, shown in zip(at[:n][::-1], (m[spot].mean() for m in marks[::-1])):
+                if shown < dating.CLEARLY_NOT:
+                    without = t
+                    break
+                by = t if shown >= 0.5 else by
+            shot, stood = photograph(square, spot, by)
+            out.append([size[place] / 100, by, without, np.median(bare), shot, *(
+                [None, None] if shot is None else
+                [(last >= shot - 0.5).mean(), (bare <= shot + 0.5).mean()]), stood])
+        reported |= ndimage.binary_dilation((size >= SNITCH["smallest"])[lab], iterations=2)
+        marks.append(mark)
+    return [[None if x is None else bool(x) if isinstance(x, (bool, np.bool_)) else round(
+        float(x), 2) for x in row] for row in out]
+
+
+def photograph(square: Square, spot: np.ndarray, by: float) -> tuple[float | None, bool]:
+    """The day of the photograph from before that Snitch shows (snitch/photographs.py), and whether
+    it says that the trees still stood on it."""
+    view, oldest = tuple(slice(s.start // 2, s.stop // 2) for s in chips.focus(spot)), None
+    place = spot[::2, ::2][view]
+    around = ndimage.binary_dilation(place, iterations=photographs.CLOSE_PX // 2) & ~place
+    for i in np.flatnonzero((square.seen_at < by) & (square.seen_at > by - 365))[::-1]:
+        green = square.green[i][view]
+        seen = np.isfinite(green)
+        if (seen[around].mean() < photographs.CLOSE
+                or seen[~place].mean() < photographs.WHOLE):
+            continue
+        if photographs._standing(green, place, seen):
+            return square.seen_at[i], True
+        oldest = square.seen_at[i]
+    return oldest, False
+
+
+def dates() -> None:
+    known = json.loads((RESULTS / "forest-dates.json").read_text())
+    for what, names in {**GROUPS, "All": tuple(known)}.items():
+        rows = [row for n in names for row in known.get(n, [])]
+        silent = [r for r in rows if r[2] is not None]
+        stood, not_sure = [r for r in rows if r[7]], [r for r in rows if r[4] and not r[7]]
+
+        def share(some, of):
+            return f"{100 * sum(some) / max(len(of), 1):3.0f} of 100"
+        print(f"\n{what}: {len(rows)} clearings\n"
+              f"  a radar image clearly without it: {share([1 for _ in silent], rows)}, but half of"
+              f" it bare before that: {share([r[3] < r[2] for r in silent], silent)}\n"
+              f"  a photograph with trees: {share([1 for _ in stood], rows)}, they stood on 80 %:"
+              f" {share([r[5] >= 0.8 for r in stood], stood)}, half of it bare:"
+              f" {share([r[6] >= 0.5 for r in stood], stood)}, days until radar saw it:"
+              f" {np.median([r[1] - r[4] for r in stood]) if stood else 0:.0f}\n"
+              f"  only the oldest clear one: {len(not_sure)}, trees on 80 %:"
+              f" {share([r[5] >= 0.8 for r in not_sure], not_sure)}")
+
+
 # -- adding up -------------------------------------------------------------------------------------
 
 def table(rules: list[str] | None) -> None:
@@ -607,7 +685,7 @@ def table(rules: list[str] | None) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("what", choices=("fetch", "look", "try", "table"))
+    ap.add_argument("what", choices=("fetch", "look", "try", "table", "when"))
     ap.add_argument("names", nargs="*")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--rule", nargs="+")
@@ -619,6 +697,11 @@ if __name__ == "__main__":
     elif args.what == "look":
         for name in args.names:
             look(name)
+    elif args.what == "when":
+        for name in args.names:
+            write_result("forest-dates.json", name, when(Square(name)))
+        if not args.names:
+            dates()
     else:
         for name in args.names:
             square = Square(name)

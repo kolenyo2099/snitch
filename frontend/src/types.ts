@@ -181,9 +181,10 @@ export interface AlertDetail {
     sightings: Sighting[];
     /** The last clear look at this ground without the change, and the first one with it. The
      *  latter has a run of its own only if it is older than the first alert. `likely`: single
-     *  images show it only faintly, so all of them were weighed against each other. */
-    happened: { after: { t: string; run: string } | null;
-                by: { t: string; run: string | null }; likely: boolean };
+     *  images show it only faintly, so all of them were weighed against each other. `trees`: radar
+     *  can miss felled ones for months, so the look without the change is a photograph. */
+    happened: { after: { t: string; run: string | null } | null;
+                by: { t: string; run: string | null }; likely: boolean; trees: boolean };
   }) | null;
   replaced_by: { run: string; alert: string | null } | null;
 }

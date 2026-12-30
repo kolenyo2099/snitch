@@ -831,6 +831,11 @@ images without the change and images with it. It "most likely" happened between 
 clearly lacks it and the first that clearly has it, and the more the images scatter, the more it takes
 to be clear.
 
+Forest radar needs a third. Felled trees that lie there can return as much as standing ones for months,
+so an image without a clearing proves nothing: of 425 clearings a third had been bare on photographs
+before the last such image. So a photograph has to say until when the trees stood (§13.3).
+If there is none, the page only says before which radar image it happened.
+
 Every screen says within half a minute when the server does not answer. A page that was left open
 must not go on claiming that a site is being watched. Snitch answers in JSON, also about its own
 faults, so anything else comes from a proxy or a page about maintenance and counts as no answer.
@@ -866,11 +871,18 @@ have been, how many confirmed, and on which dates somebody would have been told.
   before the change and the first clear one from after the alert, but none from after the change was
   over. If the change is older than the alert (§13.1), the latest clear one from in between will do.
   Radar pictures take training to read, and the question on the page is whether the change is
-  real. No alert waits for these photographs, and nothing is measured on them. While there is none
-  from after, the one from before shows what kind of place it is. "Before" goes by when the change
-  happened (§13.1). If a look back shows that to be earlier than thought, another photograph is
-  looked for: two pictures of the same ruins would make a real alert look like a false one.
-  Photographs are listed late: at Earth Search half of them after 4.7 hours and the last after 18.6,
+  real. No alert waits for these photographs. While there is none from after, the one from before
+  shows what kind of place it is.
+- For **felled forest** (R2) "before" is the last clear photograph on which the trees still stand: the
+  middle of the outline has a burn ratio of at least 0.3, and at most 0.05 less than the greenest tenth of
+  what surrounds it. That was right for 97 of 100 clearings
+  ([experiments/README.md](experiments/README.md#4-on-which-day-did-it-happen)). If none of the year
+  before passes, the oldest clear one is shown, and the page says that the trees may have been gone.
+  Nothing else is measured on these photographs.
+- For everything else "before" goes by when the change happened (§13.1). If a look back shows that to
+  be earlier than thought, another photograph is looked for: two pictures of the same ruins would
+  make a real alert look like a false one.
+- Photographs are listed late: at Earth Search half of them after 4.7 hours and the last after 18.6,
   at the Planetary Computer half after 38 and the last after 46.5 (eight places, November and December
   2026). So the last ten days are asked for again each time, also behind a photograph that has been
   looked at in vain.

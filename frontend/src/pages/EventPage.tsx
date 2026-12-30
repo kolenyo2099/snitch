@@ -186,19 +186,25 @@ function Look({ e, looking, onLook }: { e: Event; looking: boolean; onLook: () =
           {!before && "There is no clear picture from before. "}
           {what && <span title={what.scale}>{capital(what.plain)}.</span>}</span>
       </figcaption>
-      {photos && <Photographs of={photos} looking={looking} onLook={onLook} />}
+      {photos && <Photographs of={photos} happened={e.happened} looking={looking}
+                              onLook={onLook} />}
     </figure>
   );
 }
 
 /** Radar finds things under cloud, but its pictures take training to read. This says what
  *  there is to look at instead, and offers to look for more. */
-function Photographs({ of: p, looking, onLook }: {
-  of: NonNullable<Event["photographs"]>; looking: boolean; onLook: () => void;
+function Photographs({ of: p, happened, looking, onLook }: {
+  of: NonNullable<Event["photographs"]>; happened: Event["happened"]; looking: boolean;
+  onLook: () => void;
 }) {
+  const unsure = happened.trees && !happened.after;
   if (p.before && p.after)
-    return <p className="dim small">Radar found this change. The photographs show the place on a
-      clear day before it and on one after it.</p>;
+    return <p className="dim small">Radar found this change. {unsure
+      ? `On no clear photograph of the year before it can Snitch be sure that the trees still
+        stood. The earlier one shown is the oldest of them.`
+      : `The photographs show the place on a clear day ${happened.trees
+        ? "on which the trees still stood" : "before it"} and on one after it.`}</p>;
   const ask = (label: string) => (
     <button type="button" className="btn small" onClick={onLook}>
       <Icon name="image" size={16} />{label}</button>);
@@ -210,8 +216,8 @@ function Photographs({ of: p, looking, onLook }: {
   if (p.after) return null;
   if (p.before)
     return say(`No clear photograph has been taken since. This one is from ${
-      day(p.before.taken)}, before the change, and shows what kind of place it is.`,
-      ask("Look again"));
+      day(p.before.taken)}${unsure ? ". The trees may have been gone by then."
+        : ", before the change, and shows what kind of place it is."}`, ask("Look again"));
   return p.looked_at
     ? say("There is no clear photograph of this place from around that time.", ask("Look again"))
     : say("Radar found this change, and its pictures are hard to read.",
@@ -248,9 +254,14 @@ const LATEST: Record<Now, string> = {
 };
 
 /** Between which images it happened. Looking back can find it years before the first alert. */
-function Happened({ after, by, likely }: Event["happened"]) {
+function Happened({ after, by, likely, trees }: Event["happened"]) {
   const image = (i: { t: string; run: string | null }) =>
     i.run ? <Link to={`/runs/${i.run}`}>{day(i.t)}</Link> : day(i.t);
+  if (trees) return after
+    ? <>Between {image(after)}, when a photograph still showed the trees, and {image(by)}, when
+      radar first showed them gone</>
+    : <>Before {image(by)}, when radar first showed it. That can be weeks or months after the trees
+      were felled</>;
   if (!after) return by.run
     ? <>Before {image(by)}. No earlier image shows this ground without it</>
     : <>Before {day(by.t)}, when it was first seen</>;

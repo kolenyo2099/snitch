@@ -41,5 +41,8 @@ reference:
   note: "From this paper: a seasonal curve for every pixel, and a change is what lies far below it on several images in a row. Snitch's own: the curve is learned once and has no trend, the vegetation index and the burn ratio must both fall, a quarter of the green has to be gone, and what the whole site loses at once is left out."
 limitations:
   - "It sees that the green is gone, not why. Harvest, drought, disease, fire and clearing can look alike."
-  - "It learns the seasons from about two years of images. Fields with a different crop every year are hard to judge."
+  - "It also confirms what nobody would call a loss. On twelve places around the world that had no part in making it, that was about 20 places a year for every 10 km². In pasture, fields and orchards nearly all of them were mowing, ploughing, dry grass, or trees without leaves."
+  - "It learns the seasons from about two years of images. Fields with a different crop every year are hard to judge, and so are trees that shed their leaves on another day each year. In a rubber plantation in Cambodia it confirmed nearly half of the ground as lost at some time."
+  - "With few clear images to learn from it finds less. In a plantation in Sumatra it had 22 of them, found half of the clearings, and outlined a fifth of their ground."
+  - "The outline can leave out a part of a clearing. In most forests it covers nine tenths, but in a dry forest in Bolivia it was half. The alert says how much ground next to the outline lost nearly as much."
   - "Weeks of cloud are weeks without an answer. Watch forest with the radar method as well."

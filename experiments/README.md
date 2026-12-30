@@ -1106,6 +1106,9 @@ nobody picked, of one rule, with a mark that was set beforehand.
   first and below 10 % for the second. Otherwise version 2.0 stays as it is.
 - *Once.* No other rule is tried on these squares, and the result stands as it comes out. What the former
   version and the other photo methods mark there is counted too, but decides nothing.
+- *A second reader* (added before the first sheet was made). Another reader, who gets the sheets and the lines
+  above on what is real, but is told nothing of the rules or of what is hoped for, judges them too. What the
+  first one says decides, as planned. The second shows how much that depends on who looks.
 
 Before that, the way of looking was practised on three of the old squares (`K2`, `V1`, `P3`): of 8 places that the
 new rule takes away none looked real, of 12 that it keeps 8 did and one could not be told, of 3 that were never

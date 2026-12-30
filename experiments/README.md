@@ -101,29 +101,45 @@ read in part from here?
 
 **Data.** 19 squares of 5 km on three continents. The radar images of one orbit each, moved into place
 (experiment 5). When each spot stopped being forest is dated from all photographs (Sentinel-2) of these
-years, and for every square a sheet of photographs was looked at to see that the dating is right (`forest.py
-fetch` and `look`). A clearing is ground side by side that went within the same 40 days. It counts as
+years (`forest.py fetch`). `forest.py look` lays the photographs of a square side by side, to see whether
+the dates are right. A clearing is ground side by side that went within the same 40 days. It counts as
 reported once a fifth of it is, or half a hectare. Learned until April 2023, watched from June 2023 to
-December 2026. That makes 2,491 radar images, 4,092 photographs and 11,697 ha of forest that went. Centres,
+December 2026. That makes 2,491 radar images, 4,092 photographs and 10,600 ha of forest that went. Centres,
 orbits and numbers of images are in [results/forest-squares.json](results/forest-squares.json).
 
 | Square | Where | What happened | Forest gone |
 |---|---|---|---|
-| P1 to P6 | Pará, Brazil | rain forest, felled. The rule was chosen here | 3,986 ha |
-| L1 | Amazonas, Brazil | rain forest, felled for pasture | 219 ha |
+| P1 to P6 | Pará, Brazil | rain forest, felled. The rule was chosen here | 3,065 ha |
+| L1 | Amazonas, Brazil | rain forest, felled for pasture | 215 ha |
 | M1 | Mato Grosso, Brazil | rain forest between fields, hardly touched: a test of false alarms | 15 ha |
-| C1 | near Kisangani, Congo | small fields, then a plantation in blocks from December 2024 | 1,627 ha |
-| K1 | Cambodia | forest, felled for irrigated fields | 877 ha |
-| U1, U2 | Ucayali, Peru | swamp and floodplain forest that burnt in 2024 | 2,003 ha |
+| C1 | near Kisangani, Congo | small fields, then a plantation in blocks from December 2024 | 1,564 ha |
+| K1 | Cambodia | forest, felled for irrigated fields | 862 ha |
+| U1, U2 | Ucayali, Peru | swamp and floodplain forest that burnt in 2024 | 1,960 ha |
 | G1, D2 | Santa Cruz, Bolivia | dry forest, felled | 810 ha |
 | V0 to V2 | Velasco, Bolivia | dry forest, hardly touched but for a patch that burnt: a test of false alarms | 245 ha |
 | K2 | Cambodia | rubber that sheds its leaves in February, felled in blocks | 419 ha |
-| R1 | Riau, Sumatra | a plantation, cut and planted again in blocks | 1,496 ha |
+| R1 | Riau, Sumatra | a plantation, cut and planted again in blocks | 1,445 ha |
 
 Left out, and why: a square in Amazonas and three in the Chaco of Argentina and Paraguay, because the
 archive has too few radar images there to learn from. Three in which hardly anything of what was cleared had
 been forest. A savanna in Madagascar and a swamp in Bolivia, where fire and floods come and go, so that the
 photographs could not tell what stands.
+
+**A correction.** Until 30 December 2026 this section said that 11,697 ha had gone. It was 10,600. In rain
+forest the burn ratio of each photograph was held against fixed limits, and between August and November 2024
+smoke, drought and fires on the ground pushed it below them where the forest still stands: on 524 of 778 ha
+in P5, on 242 of 368 in P2, on 331 ha in the eleven others together, and on 160 of 1,827 in A15 (below). It
+came up when another method (section 12) seemed to miss those places. Now what the greenest tenth of the
+forest lost on a photograph is given back to all of it, before anything is judged. Then 36 places were
+looked at on photographs, without knowing which was which. Of 18 that the new dates drop, 14 were still
+forest a year later, one was gone, and three could not be told. All 14 that they keep were gone. This
+section also used to say that a sheet of photographs had been looked at for every square. For P1 to P6, on
+which the rule had been chosen, nobody had done so. The rule was left as it was, and the tables were
+measured again. With the wrong dates both methods had seemed to find fewer clearings than they do. Snitch:
+over all 19 squares it reports 56 of 100 clearings on the first image and 81 at some time (it had been 53
+and 77), and 4.1 places a year for nothing on 10 km², of which 0.6 are confirmed (it had been 4.0 and 0.5).
+The published method: 36 and 77 (it had been 33 and 70), and 15.2 and 2.7 for nothing (it had been 15.5 and
+2.5).
 
 **The published method.** The alerts called RADD, by Reiche and others in
 [2018](https://doi.org/10.3390/rs10050777) and [2021](https://doi.org/10.1088/1748-9326/abd0a8). For each
@@ -143,7 +159,7 @@ dropped after 90 days. Snitch has all of that from them. Other steps it does in 
 | Reported | from 0.85 | from 0.75 |
 
 `forest.py` follows both, step by step, through the same images. For the published one an average over 70 m
-stands in for the filter. It seems a fair copy: in the ten squares of rain forest 97 % of the hectares it
+stands in for the filter. It seems a fair copy: in the ten squares of rain forest 96 % of the hectares it
 confirmed had really been cleared. The paper says 97.6 ± 4.8 %, checked by hand in the Congo Basin.
 
 **Result** ([results/forest.json](results/forest.json), `forest.py table`). Of the clearings in 100:
@@ -152,24 +168,24 @@ chosen on P1 to P6 and V0 to V2. The other squares had no part in it.
 
 | | Clearings of | how many | Snitch | Published | with 150 m and 0.5 ha |
 |---|---|---|---|---|---|
-| Pará, Brazil (P1 to P6) | over 10 ha | 40 | 98 / 100 / 88 | 80 / 92 / 78 | 85 / 95 / 92 |
-|  | 2 to 10 ha | 134 | 72 / 87 / 62 | 32 / 66 / 52 | 51 / 76 / 63 |
-|  | 0.5 to 2 ha | 388 | 49 / 68 / 47 | 17 / 49 / 40 | 29 / 57 / 47 |
-| Felled elsewhere (L1, M1, C1, K1) | over 10 ha | 34 | 97 / 100 / 100 | 94 / 100 / 100 | 97 / 97 / 97 |
-|  | 2 to 10 ha | 63 | 83 / 87 / 92 | 59 / 95 / 94 | 76 / 90 / 94 |
-|  | 0.5 to 2 ha | 167 | 62 / 78 / 83 | 51 / 81 / 80 | 58 / 77 / 79 |
-| Burnt, Peru (U1, U2) | over 10 ha | 15 | 73 / 100 / 100 | 53 / 100 / 100 | 87 / 100 / 100 |
-|  | 2 to 10 ha | 55 | 38 / 98 / 100 | 16 / 95 / 78 | 33 / 98 / 96 |
-|  | 0.5 to 2 ha | 264 | 33 / 88 / 88 | 12 / 77 / 57 | 27 / 86 / 80 |
+| Pará, Brazil (P1 to P6) | over 10 ha | 28 | 100 / 100 / 96 | 93 / 100 / 89 | 96 / 100 / 100 |
+|  | 2 to 10 ha | 87 | 86 / 97 / 89 | 48 / 85 / 70 | 72 / 95 / 85 |
+|  | 0.5 to 2 ha | 292 | 57 / 78 / 69 | 26 / 67 / 58 | 43 / 74 / 64 |
+| Felled elsewhere (L1, M1, C1, K1) | over 10 ha | 35 | 94 / 97 / 97 | 91 / 100 / 100 | 94 / 97 / 97 |
+|  | 2 to 10 ha | 59 | 85 / 90 / 95 | 64 / 97 / 97 | 81 / 92 / 95 |
+|  | 0.5 to 2 ha | 167 | 64 / 77 / 84 | 49 / 83 / 84 | 59 / 76 / 81 |
+| Burnt, Peru (U1, U2) | over 10 ha | 18 | 78 / 100 / 100 | 50 / 100 / 100 | 83 / 100 / 100 |
+|  | 2 to 10 ha | 57 | 46 / 100 / 100 | 19 / 96 / 86 | 44 / 100 / 100 |
+|  | 0.5 to 2 ha | 279 | 34 / 90 / 90 | 15 / 82 / 62 | 30 / 87 / 82 |
 | Dry forest, Bolivia (G1, D2, V0 to V2) | over 10 ha | 22 | 95 / 95 / 95 | 82 / 100 / 95 | 91 / 100 / 95 |
 |  | 2 to 10 ha | 55 | 80 / 91 / 93 | 58 / 93 / 85 | 71 / 93 / 93 |
 |  | 0.5 to 2 ha | 124 | 44 / 77 / 70 | 31 / 73 / 67 | 39 / 75 / 73 |
 | Rubber, Cambodia (K2) | over 10 ha | 12 | 58 / 58 / 75 | 75 / 75 / 75 | 75 / 75 / 75 |
 |  | 2 to 10 ha | 20 | 50 / 55 / 65 | 60 / 65 / 65 | 55 / 60 / 65 |
 |  | 0.5 to 2 ha | 35 | 54 / 66 / 86 | 60 / 89 / 86 | 51 / 74 / 86 |
-| Plantation, Sumatra (R1) | over 10 ha | 16 | 25 / 25 / 25 | 25 / 25 / 25 | 25 / 25 / 25 |
-|  | 2 to 10 ha | 21 | 5 / 5 / 5 | 5 / 5 / 5 | 5 / 5 / 5 |
-|  | 0.5 to 2 ha | 27 | 7 / 7 / 15 | 11 / 15 / 15 | 7 / 11 / 15 |
+| Plantation, Sumatra (R1) | over 10 ha | 13 | 23 / 23 / 23 | 23 / 23 / 23 | 23 / 23 / 23 |
+|  | 2 to 10 ha | 23 | 9 / 9 / 9 | 4 / 4 / 4 | 9 / 9 / 9 |
+|  | 0.5 to 2 ha | 35 | 11 / 11 / 11 | 9 / 11 / 11 | 9 / 11 / 11 |
 
 (A mark from before the trees went does not count as a report of the clearing. If it is confirmed after they
 went, the clearing counts as confirmed. So more can be confirmed than were "ever reported".)
@@ -181,61 +197,81 @@ clearings was confirmed.
 
 | | Snitch | Published | with 150 m and 0.5 ha | Right / inside: Snitch | Published | with 150 m and 0.5 ha |
 |---|---|---|---|---|---|---|
-| Pará, Brazil (P1 to P6) | 3.1 and 0.1 | 11.4 and 1.6 | 9.8 and 1.8 | 99 % / 76 % | 99 % / 45 % | 98 % / 65 % |
-| Felled elsewhere (L1, M1, C1, K1) | 3.9 and 0.3 | 12.5 and 5.9 | 10.2 and 1.7 | 94 % / 99 % | 96 % / 85 % | 94 % / 99 % |
-| Burnt, Peru (U1, U2) | 5.7 and 2.5 | 21.3 and 6.0 | 16.2 and 4.5 | 95 % / 92 % | 98 % / 59 % | 95 % / 83 % |
+| Pará, Brazil (P1 to P6) | 3.5 and 0.3 | 11.2 and 1.8 | 9.3 and 1.5 | 98 % / 88 % | 99 % / 54 % | 97 % / 77 % |
+| Felled elsewhere (L1, M1, C1, K1) | 4.2 and 0.6 | 13.2 and 7.1 | 10.2 and 2.0 | 93 % / 99 % | 95 % / 85 % | 92 % / 99 % |
+| Burnt, Peru (U1, U2) | 5.6 and 2.5 | 21.3 and 6.0 | 16.3 and 4.4 | 95 % / 93 % | 98 % / 60 % | 95 % / 84 % |
 | Dry forest, Bolivia (G1, D2, V0 to V2) | 4.3 and 0.5 | 18.8 and 1.1 | 17.2 and 1.4 | 96 % / 80 % | 98 % / 68 % | 94 % / 79 % |
 | Rubber, Cambodia (K2) | 4.4 and 0.0 | 17.6 and 1.6 | 10.4 and 2.4 | 98 % / 91 % | 98 % / 90 % | 89 % / 91 % |
-| Plantation, Sumatra (R1) | 0.0 and 0.0 | 3.8 and 3.8 | 3.8 and 3.8 | 99 % / 16 % | 99 % / 8 % | 99 % / 14 % |
+| Plantation, Sumatra (R1) | 0.0 and 0.0 | 3.1 and 3.1 | 3.1 and 3.1 | 98 % / 16 % | 94 % / 5 % | 96 % / 10 % |
+
+How sure is that? The number of squares decides, not the number of clearings. On the eight squares of forest
+that had no part in choosing the rule, with the 90 % that remain in between when those are drawn again and
+again:
+
+| | Of 100 clearings on the first image | ever | Places a year for nothing | confirmed |
+|---|---|---|---|---|
+| Snitch | 55 (40 to 72) | 87 (82 to 91) | 5.8 (4.1 to 9.4) | 1.4 (0.6 to 2.5) |
+| Published | 38 (22 to 57) | 85 (83 to 88) | 16.4 (10.5 to 23.2) | 6.5 (2.3 to 14.3) |
+| with 150 m and 0.5 ha | 51 (38 to 67) | 86 (81 to 89) | 13.0 (8.6 to 16.4) | 2.7 (1.1 to 4.7) |
+
+What is hard for one method is hard for the other too. So the difference between Snitch and the published
+method is surer than that: on the first image Snitch reports 17 more of 100 clearings (14 to 22 more), and
+for nothing 11 places a year less (4 to 16 less). In the end both find about the same (4 less to 5 more).
 
 **What it shows.**
 
-- Snitch finds as many clearings as the published method or more, most of them sooner, and reports about a
-  quarter as many places for nothing. In the rubber plantation it is not sooner, and it had marked some of
-  the clearings before the trees went.
+- Over all 19 squares Snitch reports 56 of 100 clearings on the first image, 81 at some time, and confirms
+  80. The published method comes to 36, 77 and 69. For nothing Snitch reports 4.1 places a year on 10 km²
+  and confirms 0.6, the published method 15.2 and 2.7.
+- That does not hold everywhere. In rain forest that was felled outside Pará the published method finds a
+  few more in the end (medium and small ones), though later. In the rubber plantation Snitch is not sooner,
+  and it had marked some of the clearings before the trees went.
 - With the average over 150 m and at least half a hectare (last column), the published method is sooner as
-  well, and misses no more. It still reports two and a half to four times as many places for nothing.
+  well, and misses no more. It still reports about three times as many places for nothing.
 - Forest that burnt is found as well, but later: the echo of the swamp forest in Peru fell only over months.
 - *A plantation can be invisible.* The land cover map takes five sixths of what was cut in Sumatra for
   fields, and Snitch watches only forest. With the forest of the photographs instead of the map it reports
-  16 of 16 large ones on the first image, 19 of 21 medium and 23 of 27 small ones, and one place in standing
+  13 of 13 large ones on the first image, 21 of 23 medium and 32 of 35 small ones, and one place in standing
   forest, never confirmed. So it is the map that fails there, not the method. The site says how much of it
   is not watched, and suggests other methods.
 
 **Which step does what.** One of Snitch's steps at a time replaced by another, on the eight squares that had
-no part in choosing them (without the plantations): 68 clearings over 10 ha, 167 of 2 to 10 and 533 of 0.5
+no part in choosing them (without the plantations): 72 clearings over 10 ha, 165 of 2 to 10 and 548 of 0.5
 to 2. Places for nothing a year on 10 km², reported and confirmed. Of 100 clearings, how many were reported
 on the first image / ever.
 
 | | Places for nothing | confirmed | Large: first image / ever | Medium | Small |
 |---|---|---|---|---|---|
-| **Snitch as it is** | 5.7 | 1.2 | 93 / 100 | 68 / 92 | 44 / 82 |
-| *Average* over 110 m | 13.4 | 2.2 | 97 / 99 | 75 / 93 | 52 / 84 |
-| over 210 m | 1.9 | 1.1 | 90 / 100 | 64 / 92 | 37 / 76 |
-| *Weather:* from the whole forest, felled or not | 5.6 | 1.2 | 93 / 100 | 67 / 92 | 44 / 82 |
-| from all ground | 11.7 | 4.7 | 87 / 94 | 64 / 89 | 42 / 79 |
-| from the forest 2 km around each spot, as a map | 2.1 | 1.0 | 93 / 100 | 63 / 93 | 40 / 81 |
-| *VV and VH:* the clearer one counts | 14.9 | 2.7 | 96 / 99 | 70 / 90 | 48 / 80 |
-| only VH | 11.1 | 2.3 | 93 / 99 | 68 / 93 | 43 / 84 |
-| only VV | 7.7 | 2.0 | 91 / 100 | 63 / 92 | 41 / 83 |
-| *Felled forest* returns four spreads less | 2.6 | 1.8 | 88 / 100 | 62 / 95 | 34 / 84 |
-| 2 dB less, or three spreads where that is more | 5.8 | 1.3 | 93 / 100 | 68 / 92 | 44 / 82 |
-| *One image* counts at most ten to one | 1.4 | 1.7 | 69 / 100 | 34 / 95 | 22 / 83 |
-| counts without limit | 5.6 | 3.2 | 94 / 100 | 68 / 92 | 45 / 82 |
-| *Evidence* does not fade | 5.6 | 1.3 | 93 / 100 | 68 / 92 | 45 / 82 |
-| does not fade, but is dropped after 90 days | 12.5 | 7.2 | 97 / 99 | 69 / 89 | 49 / 78 |
-| *Reported* only from 0.85 | 1.3 | 1.2 | 72 / 100 | 36 / 95 | 24 / 84 |
-| *The past* as a median | 5.3 | 1.4 | 94 / 100 | 67 / 92 | 44 / 82 |
-| as a yearly wave | 6.7 | 2.4 | 97 / 100 | 68 / 90 | 44 / 81 |
-| **Published method** | 16.0 | 5.8 | 84 / 100 | 46 / 94 | 29 / 77 |
-| with 150 m and 0.5 ha | 13.0 | 2.6 | 94 / 99 | 62 / 93 | 39 / 81 |
+| **Snitch as it is** | 5.8 | 1.4 | 92 / 99 | 70 / 93 | 46 / 83 |
+| *Average* over 110 m | 13.4 | 2.5 | 94 / 97 | 79 / 95 | 52 / 84 |
+| over 210 m | 1.9 | 1.1 | 85 / 99 | 66 / 93 | 39 / 78 |
+| *Weather:* from the whole forest, felled or not | 5.6 | 1.3 | 92 / 99 | 70 / 93 | 45 / 83 |
+| from all ground | 11.5 | 4.7 | 86 / 93 | 68 / 91 | 43 / 80 |
+| from the brightest fifth of the forest 2 km around each spot, as a map | 2.1 | 1.1 | 90 / 99 | 65 / 95 | 41 / 83 |
+| *Second look* at it: none | 3.8 | 1.6 | 88 / 99 | 69 / 95 | 41 / 81 |
+| leaves out what lies 1 dB below the rest | 11.0 | 1.9 | 94 / 97 | 76 / 90 | 53 / 83 |
+| 2 dB below | 4.7 | 1.7 | 90 / 99 | 68 / 94 | 43 / 83 |
+| *VV and VH:* the clearer one counts | 15.3 | 2.8 | 94 / 97 | 74 / 92 | 50 / 81 |
+| only VH | 11.4 | 2.5 | 93 / 97 | 71 / 95 | 44 / 85 |
+| only VV | 7.9 | 2.1 | 92 / 99 | 68 / 95 | 43 / 84 |
+| *Felled forest* returns four spreads less | 2.6 | 1.7 | 86 / 99 | 64 / 96 | 37 / 85 |
+| 2 dB less, or three spreads where that is more | 5.9 | 1.5 | 92 / 99 | 70 / 93 | 46 / 83 |
+| *One image* counts at most ten to one | 1.4 | 1.9 | 65 / 99 | 35 / 96 | 24 / 85 |
+| counts without limit | 5.7 | 3.3 | 94 / 99 | 70 / 93 | 46 / 83 |
+| *Evidence* does not fade | 5.7 | 1.4 | 92 / 99 | 70 / 93 | 46 / 83 |
+| does not fade, but is dropped after 90 days | 12.4 | 7.3 | 94 / 97 | 73 / 90 | 50 / 79 |
+| *Reported* only from 0.85 | 1.5 | 1.4 | 69 / 99 | 39 / 96 | 26 / 86 |
+| *The past* as a median | 5.4 | 1.5 | 93 / 99 | 69 / 93 | 46 / 83 |
+| as a yearly wave | 6.6 | 2.4 | 96 / 99 | 72 / 92 | 46 / 82 |
+| **Published method** | 16.4 | 6.5 | 81 / 100 | 48 / 95 | 29 / 81 |
+| with 150 m and 0.5 ha | 13.0 | 2.7 | 92 / 99 | 67 / 95 | 41 / 81 |
 
 - What is quieter is later, or misses more. What is sooner reports more for nothing. Nothing is better in
   everything.
 - Most of it comes from three steps: that both polarisations add up instead of the clearer one deciding,
   that evidence fades instead of being dropped after 90 days, and the average over 150 m.
-- Without the second look at the weather fewer places are reported for nothing, but also fewer clearings,
-  and more of what is wrong gets confirmed. More about that below.
+- Without the second look at the weather fewer places are reported for nothing, but fewer clearings are seen
+  on the first image too. More about that below.
 - The limit on what one image can count makes no difference to what is reported. It keeps single images from
   confirming a place: without it, 4.4 places a year were confirmed for nothing in the rubber plantation
   instead of none.
@@ -260,14 +296,14 @@ for nothing and confirmed a year on 10 km², and of 100 clearings reported on th
 
 | Sites of 1 km² | Places for nothing | confirmed | Large: first image / ever | Medium | Small |
 |---|---|---|---|---|---|
-| As before | 2.3 | 0.5 | 79 / 86 | 51 / 77 | 32 / 64 |
-| Remembering what was felled around | 2.4 | 0.5 | 81 / 87 | 54 / 77 | 34 / 66 |
-| Taking a second look | 2.7 | 0.4 | 83 / 88 | 63 / 81 | 42 / 73 |
-| **Both** | 2.8 | 0.3 | 83 / 88 | 63 / 81 | 42 / 73 |
+| As before | 2.4 | 0.5 | 81 / 89 | 60 / 85 | 37 / 73 |
+| Remembering what was felled around | 2.5 | 0.5 | 82 / 88 | 63 / 85 | 39 / 74 |
+| Taking a second look | 2.8 | 0.4 | 84 / 88 | 67 / 86 | 46 / 79 |
+| **Both** | 2.9 | 0.4 | 84 / 88 | 68 / 86 | 46 / 79 |
 
-- The second look finds a good deal more. Is it only bolder? No. With whole squares as sites it finds 44 of
-  100 small clearings on the first image at 3.2 places a year for nothing, when places are reported from a
-  probability of 0.84. Without it, reported from 0.65, it was 37 at 3.7.
+- The second look finds a good deal more. Is it only bolder? No. With whole squares as sites it finds 47 of
+  100 small clearings on the first image at 3.4 places a year for nothing, when places are reported from a
+  probability of 0.84. Without it, reported from 0.65, it was 43 at 3.7.
 - The memory adds nothing to it here. It is there for forest that goes bit by bit until little of it is left
   around the site: then the second look has nothing to go by either.
 - 1.5 dB was chosen on P1 to P6 and V0 to V2. With 1 dB more is found, and much more reported for nothing,
@@ -286,23 +322,23 @@ nothing changes there.
 |  | **part by part** | 32 | 2 | 5 | 2 / 2 of 3 | 4 / 6 of 6 | 6 / 19 of 22 |
 |  | the brightest fifth | 10 | 0 | under 3 | 2 / 2 of 3 | 3 / 6 of 6 | 5 / 16 of 22 |
 |  | *published method* | 307 | 14 | 21 | 2 / 3 of 3 | 1 / 5 of 6 | 4 / 18 of 22 |
-| P2, P3, P4 and P6, rain forest in Pará, 43 by 50 km | one number | 42 | 5 | 4 | 19 / 20 of 20 | 51 / 60 of 66 | 104 / 145 of 185 |
-|  | **part by part** | 24 | 1 | 3 | 20 / 20 of 20 | 50 / 61 of 66 | 94 / 134 of 185 |
-|  | the brightest fifth | 9 | 0 | under 3 | 20 / 20 of 20 | 47 / 59 of 66 | 76 / 127 of 185 |
-|  | *published method* | 75 | 7 | 5 | 19 / 19 of 20 | 30 / 54 of 66 | 53 / 113 of 185 |
+| P2, P3, P4 and P6, rain forest in Pará, 43 by 50 km | one number | 44 | 6 | 4 | 15 / 16 of 16 | 37 / 42 of 43 | 89 / 126 of 152 |
+|  | **part by part** | 25 | 1 | 3 | 16 / 16 of 16 | 38 / 43 of 43 | 82 / 123 of 152 |
+|  | the brightest fifth | 10 | 0 | under 3 | 16 / 16 of 16 | 35 / 43 of 43 | 75 / 127 of 152 |
+|  | *published method* | 80 | 12 | 5 | 16 / 16 of 16 | 28 / 42 of 43 | 50 / 122 of 152 |
 | D15, dry forest in Bolivia, 15 by 15 km | one number | 96 | 5 | 11 | 25 / 25 of 25 | 95 / 103 of 116 | 123 / 177 of 283 |
 |  | **part by part** | 53 | 2 | 7 | 25 / 25 of 25 | 94 / 103 of 116 | 130 / 182 of 283 |
 |  | the brightest fifth | 27 | 2 | 3 | 25 / 25 of 25 | 92 / 103 of 116 | 124 / 183 of 283 |
 |  | *published method* | 213 | 13 | 9 | 23 / 25 of 25 | 85 / 104 of 116 | 112 / 192 of 283 |
-| A15, rain forest in Amazonas, 15 by 15 km | one number | 155 | 4 | 83 | 27 / 27 of 28 | 43 / 55 of 60 | 115 / 183 of 212 |
-|  | **part by part** | 75 | 3 | 20 | 25 / 27 of 28 | 42 / 57 of 60 | 109 / 187 of 212 |
-|  | the brightest fifth | 34 | 0 | 17 | 23 / 27 of 28 | 39 / 58 of 60 | 101 / 190 of 212 |
-|  | *published method* | 636 | 129 | 72 | 25 / 27 of 28 | 28 / 58 of 60 | 76 / 204 of 212 |
+| A15, rain forest in Amazonas, 15 by 15 km | one number | 157 | 4 | 83 | 25 / 25 of 26 | 47 / 52 of 64 | 106 / 161 of 200 |
+|  | **part by part** | 77 | 3 | 20 | 24 / 25 of 26 | 44 / 55 of 64 | 107 / 170 of 200 |
+|  | the brightest fifth | 35 | 0 | 17 | 24 / 25 of 26 | 41 / 58 of 64 | 98 / 175 of 200 |
+|  | *published method* | 643 | 132 | 73 | 24 / 25 of 26 | 34 / 61 of 64 | 78 / 190 of 200 |
 
 - D15 and A15 are squares of 15 km that were read to test this when the rule was finished. A15 lies around
   L1. On both there are about half as many places for nothing as with one number. In A15 a few clearings are
-  seen one or two images later, and in the end as many are found or more. In the four squares of Pará 11 of
-  185 small ones are lost.
+  seen one or two images later, and in the end as many are found or more. In the four squares of Pará 3 of
+  152 small ones are lost, and 7 are not seen on the first image any more.
 - *A part may not be too far from the whole.* Else all of its forest could go at once and pass for its
   weather. To try that, the forest of P3 (1,581 ha) was made 1.7 dB darker from one image on. With one
   number for the site, 57 % of it was reported on the first image and 97 on the third, with parts 1 % and
@@ -310,7 +346,7 @@ nothing changes there.
   nothing with a limit of 0.3 dB than without one, so 0.4 costs nothing.
 
 *All of the forest at once* cannot be told from a drought or frost, and nothing is reported then. Weather
-like that is rare: on 6 of 1,958 images the standing forest of a square returned 1.5 dB less than usual,
+like that is rare: on 9 of 1,958 images the standing forest of a square returned 1.5 dB less than usual,
 never on more than three in a row ([results/forest-weather.json](results/forest-weather.json)). If it does
 so on three images in a row, the page of the site shows a warning. In these 19 squares that would have been
 once, in the Congo.
@@ -318,14 +354,15 @@ once, in the Congo.
 *Tried and left out:*
 
 - A map of the weather by the brightest fifth of the forest within 2 km, instead of the middle. It reports
-  half as much for nothing, but finds less where much is felled. At the same number of places for nothing it
-  is worse on the 19 squares: 42 (at 3.1 a year) of 100 small clearings on the first image instead of 44 (at
-  3.2). On large sites it may well be the better one, see below.
+  half as much for nothing, and sees fewer clearings on the first image. It was left out because, at the
+  same number of places for nothing, it seemed worse: 42 of 100 small clearings on the first image instead
+  of 44. With the right dates little is left of that on the 19 squares: 46 (at 3.2 a year) instead of 47 (at
+  3.4). Which of the two is better is open again, see below.
 - To go by the forest that lately looked as usual. No better at the same number of places for nothing.
 - Never again to use ground that once looked felled. It finds as much, but one frost would shut out all
   conifers for good.
 
-**Other questions:**
+**Other questions.** (The last two were tried with the former dates, and not again.)
 
 - *Does it matter which satellite took an image?* Over standing forest 1C and 1D scatter as little as 1A
   (0.43 to 0.48 dB over 150 m). Their echo as a whole differs by up to 0.7 dB. That is taken out with the
@@ -344,20 +381,21 @@ each part. Its description tells apart which steps come from the papers and whic
 - *Plantations* that the map takes for fields. The radar images themselves show where trees stand all year.
   Whether that can stand in for the map has not been tried.
 - *Felled trees that are left lying.* In a live site in Velasco 410 ha were cleared in November and December
-  2026. Radar had reported 14 ha of that by the end of December, photographs all. The papers name stems left
-  on the ground, and soil soaked by rain, as reasons for such a delay.
+  2026. Radar had reported 8 ha of that by 28 December, photographs all. The papers name stems left on the
+  ground, and soil soaked by rain, as reasons for such a delay.
 - *How right the photographs are.* A place in standing forest counts as false unless a quarter of it lost
-  its green within weeks. For places put down at random that happens in 1 to 7 % of cases, so few false ones
-  are excused by chance.
-- *The weather on large sites.* If places are reported from a probability of 0.5 already, the map by the
-  brightest fifth finds as much as the rule in use on both squares of 15 km. It then reports 49 instead of
-  53 places for nothing in D15 and 46 instead of 75 in A15. Two squares are too few to have large sites go
-  by a rule of their own.
+  its green within weeks. For places put down at random that happens in 0 to 8 % of cases, in `C1` in 12 and
+  in `R1` in 14 % ([results/forest-chance.json](results/forest-chance.json)). So few false ones are excused
+  by chance, for either method.
+- *Which weather?* If places are reported from a probability of 0.5 already, the map by the brightest fifth
+  finds about as much as the rule in use, on the 19 squares and on both of 15 km. It then reports 49 instead
+  of 53 places for nothing in D15 and 49 instead of 77 in A15. By now all of these squares have been looked
+  at too often to decide that. It takes a plan and squares that nobody has seen, as in section 13.
 - *Frost.* None of the squares lies where winters are cold. Frozen conifers return several decibels less,
   and nobody has tried yet what is reported then.
 - *The other radar methods* still take one number for the weather of a whole site.
 - *Gaps in the archive.* In Pará there are up to four months without an image in 2023 to 2025, and nothing
-  can be reported in a gap. That is why less is found there on the first image than elsewhere.
+  can be reported in a gap.
 
 ## 2. Does battle damage see a shelled town?
 

@@ -469,32 +469,33 @@ fifth of it is, or half a hectare.
 
 | | Clearings | on the first image | within three | ever | confirmed |
 |---|---|---|---|---|---|
-| Pará, Brazil (P1 to P6), over 10 ha | 40 | 98 % | 98 % | 100 % | 88 % |
-| 2 to 10 ha | 134 | 72 % | 78 % | 87 % | 62 % |
-| 0.5 to 2 ha | 388 | 49 % | 56 % | 68 % | 47 % |
-| Felled elsewhere (L1, M1, C1, K1), over 10 ha | 34 | 97 % | 100 % | 100 % | 100 % |
-| 2 to 10 ha | 63 | 83 % | 87 % | 87 % | 92 % |
-| 0.5 to 2 ha | 167 | 62 % | 74 % | 78 % | 83 % |
-| Burnt, Peru (U1, U2), over 10 ha | 15 | 73 % | 80 % | 100 % | 100 % |
-| 2 to 10 ha | 55 | 38 % | 53 % | 98 % | 100 % |
-| 0.5 to 2 ha | 264 | 33 % | 41 % | 88 % | 88 % |
+| Pará, Brazil (P1 to P6), over 10 ha | 28 | 100 % | 100 % | 100 % | 96 % |
+| 2 to 10 ha | 87 | 86 % | 93 % | 97 % | 89 % |
+| 0.5 to 2 ha | 292 | 57 % | 68 % | 78 % | 69 % |
+| Felled elsewhere (L1, M1, C1, K1), over 10 ha | 35 | 94 % | 97 % | 97 % | 97 % |
+| 2 to 10 ha | 59 | 85 % | 90 % | 90 % | 95 % |
+| 0.5 to 2 ha | 167 | 64 % | 74 % | 77 % | 84 % |
+| Burnt, Peru (U1, U2), over 10 ha | 18 | 78 % | 83 % | 100 % | 100 % |
+| 2 to 10 ha | 57 | 46 % | 61 % | 100 % | 100 % |
+| 0.5 to 2 ha | 279 | 34 % | 42 % | 90 % | 90 % |
 | Dry forest, Bolivia (G1, D2, V0 to V2), over 10 ha | 22 | 95 % | 95 % | 95 % | 95 % |
 | 2 to 10 ha | 55 | 80 % | 84 % | 91 % | 93 % |
 | 0.5 to 2 ha | 124 | 44 % | 59 % | 77 % | 70 % |
 | Rubber, Cambodia (K2), over 10 ha | 12 | 58 % | 58 % | 58 % | 75 % |
 | 2 to 10 ha | 20 | 50 % | 55 % | 55 % | 65 % |
 | 0.5 to 2 ha | 35 | 54 % | 66 % | 66 % | 86 % |
-| Plantation, Sumatra (R1), over 10 ha | 16 | 25 % | 25 % | 25 % | 25 % |
-| 2 to 10 ha | 21 | 5 % | 5 % | 5 % | 5 % |
-| 0.5 to 2 ha | 27 | 7 % | 7 % | 7 % | 15 % |
+| Plantation, Sumatra (R1), over 10 ha | 13 | 23 % | 23 % | 23 % | 23 % |
+| 2 to 10 ha | 23 | 9 % | 9 % | 9 % | 9 % |
+| 0.5 to 2 ha | 35 | 11 % | 11 % | 11 % | 11 % |
 
-On 10 km² of forest that still stands it reported three to six places a year for nothing, of which 0.1 to
-2.5 were confirmed: most where forest burnt in Peru, fewest in Pará. The published method, followed through
-the same images, found no more clearings and reported about four times as many places for nothing. The
-version before 2.0 had never seen real images, and came to about 130. On two squares of 15 km it came to 2
-and 4 places a year on 10 km², and the published method to 17 and 15. In Pará the archive has gaps of up to
-four months in 2023 to 2025, and nothing can be reported in a gap. In Sumatra the map takes most of the
-plantation for fields, and Snitch does not watch those.
+On 10 km² of forest that still stands it reported three to six places a year for nothing, of which up to 2.5
+were confirmed, most of them where forest burnt in Peru. The published method, followed through the same
+images, found no more clearings in all (a few more, though later, in rain forest that was felled outside
+Pará) and reported nearly four times as many places for nothing. The version before 2.0 had never seen real
+images, and came to about 130. On two squares of 15 km it came to 2 and 4 places a year on 10 km², and the
+published method to 16 and 15. In Pará the archive has gaps of up to four months in 2023 to 2025, and
+nothing can be reported in a gap. In Sumatra the map takes most of the plantation for fields, and Snitch
+does not watch those.
 
 **R3. Fire** (`dnbr`). The drop of the Normalized Burn Ratio below its seasonal curve, times 1000;
 100 is the lower limit of "low severity" (Key & Benson 2006). The ratio alone cannot tell fire from

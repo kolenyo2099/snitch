@@ -1379,11 +1379,13 @@ def test_an_event_says_between_which_images_it_happened(site):
         found = status.event(con, event["id"])["happened"]
         return (found["after"] or {}).get("run"), found["by"]["run"]
 
-    def shows(run, score, on=slice(None)):
+    def shows(run, score, on=slice(None), hidden=()):
         scores = np.zeros(SHAPE, "float32")
         scores[on] = score
+        for rows in hidden:
+            scores[rows] = np.nan
         raster = artifacts.put_cog(con, scores, "EPSG:32631", TRANSFORM,
-                                   {"run": run["uuid"], "score": f"{score} {on}"})
+                                   {"run": run["uuid"], "score": f"{score} {on} {hidden}"})
         con.execute("UPDATE run SET score_raster_id=? WHERE id=?", (raster, run["id"]))
     newest, second, third = (r["uuid"] for r in before[:3])
     assert answer() == (newest, None)
@@ -1395,6 +1397,8 @@ def test_an_event_says_between_which_images_it_happened(site):
     assert answer() == (second, None), "nobody could see the ground on the first"
     shows(before[0], 50.0, slice(None, None, 3))
     assert answer() == (second, None), "a third of the ground: it had begun"
+    shows(before[0], 50.0, slice(None, None, 6), hidden=(slice(1, None, 6), slice(2, None, 6)))
+    assert answer() == (second, None), "a quarter of what could be seen, not a sixth of it all"
     shows(before[0], 0.0)
     con.execute("UPDATE run SET summary_json=json_set(summary_json,'$.valid_pixels',0)"
                 " WHERE id=?", (before[0]["id"],))

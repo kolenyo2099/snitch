@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from snitch import (
     adapters, baseline, db, dem, geo, landcover, pipeline, recipes, scheduler, status, worker,
@@ -126,6 +127,20 @@ def test_a_forest_that_goes_bit_by_bit_does_not_become_the_weather(forest):
     assert (last.score[8:-8, 4:94] >= 0.975).mean() > 0.97, "five sevenths of the trees are gone"
     assert (last.score[:, 108:138] < 0.75).all()
     assert abs(last.aux["scene_shift_db"]["vv"]) < 0.4
+
+
+def test_what_went_since_the_image_before_does_not_pass_for_the_weather(forest):
+    """No forest returns the same everywhere. When nearly half of this one went at once, the
+    middle of all of it sank by more than half a decibel, and most of the felling was hidden."""
+    rng = np.random.default_rng(12)
+    patchy = ndimage.gaussian_filter(rng.normal(0, 1, SHAPE), 8)
+    moved = patchy * 0.6 / patchy.std() + rng.normal(0, 0.5)
+    weather = np.median(moved[:, 70:130])
+    moved[:, :63] -= 1.9
+    r, = _follow(forest, moved)
+    assert r.aux["scene_shift_db"]["vh"] == pytest.approx(weather, abs=0.25)
+    assert (r.score[:, :56] >= 0.75).mean() > 0.6
+    assert (r.score[:, 72:130] >= 0.75).mean() < 0.05
 
 
 def test_a_wood_on_its_own_is_measured_against_the_fields_around_it():
@@ -348,16 +363,42 @@ def test_a_small_site_can_lose_all_of_its_trees_at_once(woods, monkeypatch):
     assert _hectares(_alerts(con)[-1]) > 0.85 * geo.area_km2(AOI) * 100
 
 
+def test_what_is_felled_around_a_small_site_does_not_pass_for_the_weather(woods, monkeypatch):
+    """A site of 80 hectares lies in the middle of 2,500 that are read with it. After three
+    fifths of those had been felled bit by bit, nothing that happened at the site was seen: only
+    what had been felled on the site itself was remembered from image to image."""
+    con, radar = woods
+    m = _watch(con, _site(con))
+    n, rows = radar.newest() + 1, slice(-208, 298)
+    radar.felled = [(n, (rows, slice(-208, -105))), (n + 2, (rows, slice(-105, -8))),
+                    (n + 4, (rows, slice(98, 200)))]
+    m = _next(con, radar, m, monkeypatch, images=6)
+    before = len(_alerts(con))
+    radar.felled.append((n + 6, FIELD))
+    _next(con, radar, m, monkeypatch, images=2)
+    first, second = _alerts(con)[before:]
+    assert (first["confidence"], second["confidence"]) == ("provisional", "confirmed")
+    assert first["scene_id"] == f"S1_{n + 6:03d}" and _hectares(second) == pytest.approx(16, rel=.2)
+    assert ("WHOLE_FOREST", "warning") not in _problems(con)
+
+
 def test_a_dry_spell_is_no_clearing(woods, monkeypatch):
+    """Nor is most of the forest going at once, to this method. It looks the same, but does not
+    pass, and somebody has to be told."""
     con, radar = woods
     m = _watch(con, _site(con))
     dry = radar.newest() + 1
-    radar.weather = lambda n: -2.0 if n >= dry else 0.0
-    _next(con, radar, m, monkeypatch, images=3)
-    assert not _alerts(con)
+    radar.weather = lambda n: -2.0 if dry <= n < dry + 3 else 0.0
+    m = _next(con, radar, m, monkeypatch, images=2)
+    whole = ("WHOLE_FOREST", "warning")
+    assert not _alerts(con) and whole not in _problems(con), "an image or two is weather"
     said = json.loads(con.execute("SELECT summary_json s FROM run ORDER BY sensed_at DESC")
                       .fetchone()["s"])["notes"]
     assert any("less than usual, which is what drought and frost do" in x for x in said)
+    m = _next(con, radar, m, monkeypatch)
+    assert not _alerts(con) and _problems(con)[whole].startswith("On the last 3 images, since ")
+    _next(con, radar, m, monkeypatch)
+    assert whole not in _problems(con), "it was weather after all"
 
 
 def test_a_site_without_forest_is_told_so(woods):

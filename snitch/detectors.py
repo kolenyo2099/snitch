@@ -231,7 +231,10 @@ def _shift(now_db: np.ndarray, usual_db: np.ndarray) -> float:
     """The same for one new scene, both averaged over their surroundings. Between single
     pixels the noise is as wide as the changes, and a flood over a third of the site would
     pull the median along and hide part of itself."""
-    off = now_db - usual_db
+    return _middle(now_db - usual_db)
+
+
+def _middle(off: np.ndarray) -> float:
     off = off[np.isfinite(off)]
     return float(np.clip(np.median(off), -WEATHER_DB, WEATHER_DB)) if off.size else 0.0
 
@@ -352,12 +355,32 @@ class RaddProbabilistic:
     HALF_LIFE = 60.0
     #: With fewer trees than this in sight (50 ha), other ground helps to tell the weather.
     ENOUGH = 5000
+    #: What returns so many decibels less than the rest of the forest may just have been felled.
+    #: And if that is what all of it does, on several images in a row, it is hardly the weather:
+    #: standing forest did so on 6 of 1,958 images of 19 places, and never on more than three.
+    BELOW = 1.5
 
     def reference(self, trees: np.ndarray, felled: np.ndarray | None = None) -> np.ndarray:
         """The ground that tells what the weather did. What has been felled does not: once that
         is half of the forest, every later clearing would pass for normal."""
         left = np.ones_like(trees) if felled is None else ~felled
         return trees & left if int((trees & left).sum()) >= self.ENOUGH else left
+
+    def weather(self, off: dict, tells: np.ndarray) -> dict[str, float]:
+        """What the weather did in each polarisation: by how much the ground that tells it lies
+        ``off`` its usual echo, in the middle. What was felled since the image before pulls that
+        down with it, and so hides part of itself and of everything else. So whatever lies far
+        below the rest is left out, with the ground that its echo is averaged into, and the middle
+        is taken again, three times."""
+        out = {pol: _middle(off[pol][tells]) for pol in self.POLS}
+        for _ in range(3):
+            with np.errstate(invalid="ignore"):
+                low = sum(off[pol] - out[pol] for pol in self.POLS) / 2 < -self.BELOW
+            left = tells & (_disc_sum(low, self.spec.kernel_radius_px) < 0.5)
+            if left.sum() < self.ENOUGH / 2:
+                break
+            out = {pol: _middle(off[pol][left]) for pol in self.POLS}
+        return out
 
     def levels(self, sample, params) -> dict:
         return _shifts(sample)
@@ -386,18 +409,18 @@ class RaddProbabilistic:
         tells = self.reference(trees, felled=odds + start >= _logit(0.975))
         water = _open_water(baseline["coef"]["VH"][0], baseline["sigma"]["VV"])
         tells = _enough(tells & ~water, 100, np.isfinite(seen["VH"]))
-        evidence, weather, fell = np.zeros(trees.shape, "float32"), {}, {}
+        off = {pol: _db(_average(seen[pol], self.spec.kernel_radius_px))
+               - baseline["coef"][pol][0] for pol in self.POLS}
+        weather = self.weather(off, tells)
+        fell = {pol: off[pol] - weather[pol] for pol in self.POLS}
+        evidence = np.zeros(trees.shape, "float32")
         for pol in self.POLS:
-            usual = baseline["coef"][pol][0]
-            now = _db(_average(seen[pol], self.spec.kernel_radius_px))
-            weather[pol] = _shift(now[tells], usual[tells])
-            fell[pol] = now - weather[pol] - usual
             spread = np.maximum(baseline["sigma"][pol], self.LEAST)
             evidence -= self.DROP / spread ** 2 * (fell[pol] + self.DROP / 2)
         odds = np.clip(odds + np.clip(evidence, -self.ONE, self.ONE), 0, self.ALL - start)
         valid = np.isfinite(odds)
         notes, less = _too_short(baseline, self.spec), min(weather.values())
-        if less < -1.5:
+        if less < -self.BELOW:
             notes.append(f"The forest as a whole returned {-less:.1f} dB less than usual, which "
                          "is what drought and frost do. That was taken as weather, so a clearing "
                          "of most of it at once would not show.")

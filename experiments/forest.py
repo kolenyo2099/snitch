@@ -14,7 +14,8 @@ is in results/forest.json.
 
 RULE is ``snitch``, or ``paper`` for the method as published, or one of them with steps replaced,
 such as ``snitch,polar=max`` or ``paper,radius=7``. The steps are listed at SNITCH and PAPER below.
-``code`` asks Snitch's detector itself, to see that ``snitch`` stands for it."""
+``code`` asks Snitch's detector itself, to see that ``snitch`` stands for it. With ``site=100`` the
+square is cut into sites of 1 km2, each of which sees no more than the two kilometres around it."""
 from __future__ import annotations
 
 import argparse
@@ -57,22 +58,26 @@ SOON = (1, 3, np.inf)
 
 #: Snitch's own rule (RaddProbabilistic). An echo is averaged over a disc of ``radius`` pixels, and
 #: what the forest that is ``left`` did that day is taken out, as one number or, with ``near``, as a
-#: map (see weather_near). Felled forest returns ``drop`` decibels less, or so many ``spreads`` less
+#: map (see weather_near). What lies ``again`` decibels below the rest does not count for that (see
+#: weather_of). Felled forest returns ``drop`` decibels less, or so many ``spreads`` less
 #: if that is more, and nothing varies by less than ``least``. The evidence of both polarisations is
 #: added up. One image counts at most ``one`` to one, all of them ``all`` as log odds, and half of
 #: it is forgotten in ``fade`` days. Reported from ``first`` and ``smallest`` pixels, confirmed from
-#: ``sure``. Watched is what the ``map`` calls trees, or the forest of the ``photographs``.
-SNITCH = dict(ground="map", radius=7, weather="left", near=0, usual="mean", season=0, law="drop",
-              drop=2.0, spreads=0, least=0.45, polar="sum", start=0.05, one=100, all=9.0, fade=60,
-              window=0, trigger=0.75, first=0.75, sure=0.975, smallest=50, corners=0)
+#: ``sure``. Watched is what the ``map`` calls trees, or the forest of the ``photographs``. The
+#: whole square is one site, or it is cut into sites of ``site`` pixels. Those remember what they made
+#: of the ground ``around`` them, or forget it from one image to the next.
+SNITCH = dict(ground="map", radius=7, weather="left", again=1.5, near=0, usual="mean", season=0,
+              law="drop", drop=2.0, spreads=0, least=0.45, polar="sum", start=0.05, one=100,
+              all=9.0, fade=60, window=0, trigger=0.75, first=0.75, sure=0.975, smallest=50,
+              corners=0, site=0, around=1)
 #: As published. Reiche et al. 2018 (doi 10.3390/rs10050777): felled forest returns four spreads
 #: less than the median, and both vary by twice the spread. Reiche et al. 2021 (doi
 #: 10.1088/1748-9326/abd0a8): the median of the forest is taken out, the clearer polarisation
 #: counts, one image starts an alert from 0.75, it is shown from 0.85, and confirmed from 0.975
 #: within 90 days or dropped. At least 0.2 ha, joined at corners as well. How far the speckle filter
 #: reached is not said. Held against the pixel's own past it does the same as an average.
-PAPER = dict(SNITCH, radius=3, weather="forest", usual="median", law="spread", polar="max", one=0,
-             all=0, fade=0, window=90, first=0.85, smallest=20, corners=1)
+PAPER = dict(SNITCH, radius=3, weather="forest", again=0, usual="median", law="spread",
+             polar="max", one=0, all=0, fade=0, window=90, first=0.85, smallest=20, corners=1)
 
 
 def rule(text: str) -> dict:
@@ -335,28 +340,96 @@ def logit(p: float) -> float:
     return math.log(p / (1 - p))
 
 
-def itself(square: Square):
-    """The same from the detector as it stands in the code, asked the way the pipeline asks it."""
-    detector, past = detectors.RaddProbabilistic(), baseline.Stack(list(POLS))
-    trees = square.ground["map"]
+def sites_of(shape: tuple, side: int, reach: int = 200) -> list[tuple]:
+    """Sites that lie side by side and fill the square, and the ground that is read with each: two
+    kilometres around it, as far as the square goes."""
+    if not side:
+        return [(np.s_[:, :], np.s_[:, :])]
+    rows, columns = ([(a, b) for a, b in zip(at, [*at[1:], n])] for n, at in (
+        (n, range(0, n - side // 2, side)) for n in shape))
+    return [(np.s_[top:bottom, left:right],
+             np.s_[max(top - reach, 0):bottom + reach, max(left - reach, 0):right + reach])
+            for top, bottom in rows for left, right in columns]
 
-    def image(i):
-        return {p: np.where(square.stored[p][i] == NOTHING, np.nan,
-                            10 ** (square.stored[p][i].astype("float32") / 1000)) for p in POLS}
-    for i in square.learn:
-        past.add(float(square.at[i]), image(i))
-    levels = detector.levels(past.sample(detector.reference(trees)), {})
-    learned = baseline.fit(lambda some: detector.fit_baseline(some, {"_levels": levels}), past,
-                           reach=detector.spec.kernel_radius_px)
-    past.close()
-    learned["coef"]["TREES"] = trees[None].astype("float32")
-    likely, before = None, 0.0
+
+def itself(square: Square, side: int):
+    """The same from the detector as it stands in the code, asked the way the pipeline asks it."""
+    detector, trees = detectors.RaddProbabilistic(), square.ground["map"]
+    sites, learned = sites_of(trees.shape, side), []
+
+    def image(i, seen):
+        return {p: np.where(square.stored[p][i][seen] == NOTHING, np.nan,
+                            10 ** (square.stored[p][i][seen].astype("float32") / 1000))
+                for p in POLS}
+    for _, seen in sites:
+        past = baseline.Stack(list(POLS))
+        for i in square.learn:
+            past.add(float(square.at[i]), image(i, seen))
+        levels = detector.levels(past.sample(detector.reference(trees[seen])), {})
+        learned.append(baseline.fit(
+            lambda some: detector.fit_baseline(some, {"_levels": levels}), past,
+            reach=detector.spec.kernel_radius_px))
+        past.close()
+        learned[-1]["coef"]["TREES"] = trees[seen][None].astype("float32")
+    likely, before = [None] * len(sites), 0.0
     for i in square.watch:
-        now, t = image(i), float(square.at[i])
-        r = detector.score(t, now, learned, {
-            "_recorded": now, "_previous_probability": likely, "_previous_days": t - before})
-        likely, before = np.where(r.valid, r.score, np.nan if likely is None else likely), t
-        yield trees & (likely >= SNITCH["first"]), trees & (likely >= SNITCH["sure"])
+        t, whole = float(square.at[i]), np.zeros(trees.shape, "float32")
+        for k, (site, seen) in enumerate(sites):
+            now = image(i, seen)
+            r = detector.score(t, now, learned[k], {
+                "_recorded": now, "_previous_probability": likely[k], "_previous_days": t - before})
+            likely[k] = np.where(r.valid, r.score, np.nan if likely[k] is None else likely[k])
+            own = np.full(trees.shape, np.nan, "float32")
+            own[seen] = likely[k]
+            whole[site] = own[site]
+        before = t
+        yield trees & (whole >= SNITCH["first"]), trees & (whole >= SNITCH["sure"])
+
+
+def weather_of(off: list, tells: np.ndarray, below: float, metres: int = 10) -> list[float]:
+    """What the weather did to the echo in each polarisation: the middle of the ground that tells
+    it. What was felled since the image before would pull that down with it. So what lies far
+    ``below`` it is left out, with 70 m around, and the middle taken again, three times."""
+    out = [float(np.nanmedian(x[tells])) if tells.any() else 0.0 for x in off]
+    for _ in range(3 if below else 0):
+        low = sum(x - w for x, w in zip(off, out)) / len(off) < -below
+        left = tells & (ndimage.distance_transform_edt(~low, metres) > 70) if low.any() else tells
+        if left.sum() * metres ** 2 < 250_000:
+            break
+        out = [float(np.nanmedian(x[left])) for x in off]
+    return out
+
+
+def small_sites(square: Square, o: dict, bands: list):
+    """Snitch's rule for sites side by side. Each makes up its own mind about the weather, and about
+    the ground around it. Every third pixel does for that."""
+    trees, start = square.ground[o["ground"]], logit(o["start"])
+    sites = [(site, tuple(slice(s.start, s.stop, 3) for s in seen))
+             for site, seen in sites_of(trees.shape, int(o["site"]))]
+    odds, before = np.zeros(trees.shape, "float32"), None
+    around = [np.zeros(trees[seen].shape, "float32") for _, seen in sites]
+    for i in square.watch:
+        t, off = square.at[i], [echo[i] - usual for echo, usual, _ in bands]
+        faded, before = 1 if before is None else 0.5 ** ((t - before) / o["fade"]), t
+        for k, (site, seen) in enumerate(sites):
+            felled = around[k] * faded + start >= logit(o["sure"])
+            if not o["around"]:
+                own = np.zeros(trees.shape, bool)
+                own[site] = True
+                felled &= own[seen]
+            tells = trees[seen] & ~felled
+            weather = weather_of([x[seen] for x in off],
+                                 tells if tells.sum() * 9 >= 5000 else ~felled, o["again"], 30)
+
+            def go_on(so_far, part):
+                one = sum(-o["drop"] / np.maximum(spread[part], o["least"]) ** 2
+                          * (x[part] - w + o["drop"] / 2)
+                          for x, w, (*_, spread) in zip(off, weather, bands))
+                one = np.clip(np.nan_to_num(one), -math.log(o["one"]), math.log(o["one"]))
+                return np.clip(so_far * faded + one, 0, o["all"] - start)
+            around[k], odds[site] = go_on(around[k], seen), go_on(odds[site], site)
+        yield (trees & (odds + start >= logit(o["first"])),
+               trees & (odds + start >= logit(o["sure"])))
 
 
 def weather_near(fell, tells, whole: float, reach: float, side: int = 25) -> np.ndarray:
@@ -387,7 +460,7 @@ def weather_near(fell, tells, whole: float, reach: float, side: int = 25) -> np.
 def follow(square: Square, o: dict):
     """What the rule reports on every image watched, and what it takes for certain."""
     if o.get("itself"):
-        yield from itself(square)
+        yield from itself(square, int(o["site"]))
         return
     trees = square.ground[o["ground"]]
     shape, bands = trees.shape, []
@@ -408,6 +481,9 @@ def follow(square: Square, o: dict):
             past = past - season[square.learn]
         usual = np.nanmedian(past, axis=0) if o["usual"] == "median" else np.nanmean(past, axis=0)
         bands.append((echo - season, usual, np.nanstd(past, axis=0)))
+    if o["site"]:
+        yield from small_sites(square, o, bands)
+        return
 
     start, began = logit(o["start"]), np.full(shape, np.nan)
     odds, certain, before = np.zeros(shape, "float32"), np.zeros(shape, bool), None
@@ -416,9 +492,8 @@ def follow(square: Square, o: dict):
         if o["fade"] and before is not None:
             odds = odds * 0.5 ** ((t - before) / o["fade"])
         tells = ground & (odds + start < logit(0.975)) if o["weather"] == "left" else ground
-        for echo, usual, spread in bands:
-            fell = echo[i] - usual
-            weather = detectors._shift(echo[i][tells], usual[tells])
+        off = [echo[i] - usual for echo, usual, _ in bands]
+        for fell, weather, (_, _, spread) in zip(off, weather_of(off, tells, o["again"]), bands):
             fell = fell - (weather_near(fell, tells, weather, o["near"]) if o["near"] else weather)
             if o["law"] == "drop":
                 spread = np.maximum(spread, o["least"])

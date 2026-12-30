@@ -61,6 +61,10 @@ DIAGNOSTICS = {
                     "the README."),
     "SCHEDULE_INVALID": ("The schedule cannot be read",
                          "Set the schedule of this site again."),
+    "WHOLE_FOREST": ("The whole forest looks different",
+                     "Look at a photograph of the site, for example with \"Vegetation loss\". If "
+                     "the trees are gone, this method has nothing left to watch there. If they "
+                     "still stand, this note goes away by itself."),
     "AREA_EXCLUDED": ("Part of the site is left out",
                       "Changes on that ground are never reported. Raise the slope or height "
                       "limit of the method, or use a method without a terrain rule."),

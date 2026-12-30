@@ -542,6 +542,29 @@ def _check_overdue(con, project, recipe):
         db.resolve(con, project["id"], "ACQUISITION_OVERDUE", key=sensor)
 
 
+def _check_whole_forest(con, project, methodology_id: int, det) -> None:
+    """What moves the whole forest is taken for the weather, so nothing is reported when most of
+    it is felled at once. But no weather lasts like that."""
+    low = []
+    for r in con.execute(
+            "SELECT sensed_at, MIN(json_extract(summary_json, '$.aux.scene_shift_db.vv'),"
+            " json_extract(summary_json, '$.aux.scene_shift_db.vh')) db FROM run WHERE"
+            f" methodology_id=? AND kind!='backtest' AND {db.judged_run()} AND {db.live_run()}"
+            " ORDER BY sensed_at DESC", (methodology_id,)):
+        if r["db"] is None or r["db"] >= -det.BELOW:
+            break
+        low.append(r)
+    if len(low) < 3:
+        db.resolve(con, project["id"], "WHOLE_FOREST", key=str(methodology_id))
+        return
+    db.condition(con, "WHOLE_FOREST", "warning",
+                 f"On the last {len(low)} images, since {low[-1]['sensed_at'][:10]}, the forest as "
+                 f"a whole returned at least {det.BELOW:.1f} dB less than usual. A drought or "
+                 "frost does that for an image or two. If most of the trees have been felled at "
+                 "once it looks the same, and no alert is raised.",
+                 project_id=project["id"], key=str(methodology_id))
+
+
 def _check_visibility(con, project, recipe, methodology_id):
     """Kept as open records that say since when, not as one warning per cloudy day."""
     # Images are looked at from the oldest to the newest. While more of them are to come, they
@@ -921,18 +944,25 @@ def _saturation(data: dict, threshold: float = 0.05) -> tuple[float, list[str]]:
 # --- what earlier dates showed ------------------------------------------------
 
 def _nearby_scores(con, det, methodology_id: int, sensed_at: str, transform, shape,
-                   limit: int = 5, later: bool = False):
+                   limit: int = 5, later: bool = False, around: bool = False):
     """The dates before this one, or after it, nearest first: when, from which orbit, and the
     scores, where they were made on the same grid and mean the same as those of this version of
     the method. The same overpass under another name is not another date: a look at the past may
-    have read it from a different source."""
+    have read it from a different source. ``around``: with those of the ground that was read but
+    not judged, where a method keeps them."""
     import rasterio
+
+    def read(path):
+        with rasterio.open(path) as src:
+            if src.shape == tuple(shape) and src.transform.almost_equals(transform, 1e-3):
+                return src.read(1).astype("float32")
     side, order, edge = ((">", "ASC", adapters.SAME_PASS) if later else
                          ("<", "DESC", -adapters.SAME_PASS))
     last = None
     for r in con.execute(
             "WITH mine(detector_id, detector_version) AS (VALUES (?, ?))"
-            " SELECT run.sensed_at, run.score_raster_id, o.relative_orbit FROM run JOIN mine"
+            " SELECT run.sensed_at, run.score_raster_id, o.relative_orbit,"
+            " json_extract(run.summary_json, '$.aux.around_artifact_id') around FROM run JOIN mine"
             " LEFT JOIN observation o ON o.id=run.target_observation_id"
             f" WHERE run.methodology_id=? AND {db.comparable('run', 'mine')} AND"
             f" {db.judged_run()} AND run.score_raster_id IS NOT NULL AND run.sensed_at{side}?"
@@ -943,10 +973,15 @@ def _nearby_scores(con, det, methodology_id: int, sensed_at: str, transform, sha
         if not path or not os.path.exists(path) or (
                 last and abs(_dt(r["sensed_at"]) - last) <= adapters.SAME_PASS):
             continue
-        with rasterio.open(path) as src:
-            if src.shape == tuple(shape) and src.transform.almost_equals(transform, 1e-3):
-                last = _dt(r["sensed_at"])
-                yield r["sensed_at"], r["relative_orbit"], src.read(1).astype("float32")
+        score = read(path)
+        if score is None:
+            continue
+        if around and r["around"]:
+            rest = artifacts.local_path(con, r["around"])
+            if rest and os.path.exists(rest):
+                score = np.where(np.isfinite(score), score, read(rest))
+        last = _dt(r["sensed_at"])
+        yield r["sensed_at"], r["relative_orbit"], score
 
 
 #: The settings that decide what to report. All others change the scores themselves.
@@ -1012,11 +1047,12 @@ def _so_far(con, det, methodology_id: int, sensed_at: str, transform,
             wanted: np.ndarray) -> dict:
     """Where a sequential method had got to at each pixel it wants to go on with, and how many
     days ago. Ground hidden on the last date picks up from the date before that; one gap must
-    not blank a pixel for ever."""
+    not blank a pixel for ever. Ground around the site counts as well: what has been felled there
+    must not pass for the weather."""
     probability = np.full(wanted.shape, np.nan, "float32")
     days, missing = np.zeros(wanted.shape, "float32"), wanted.copy()
     for at, _, earlier in _nearby_scores(con, det, methodology_id, sensed_at, transform,
-                                         wanted.shape):
+                                         wanted.shape, around=True):
         found = missing & np.isfinite(earlier)
         probability[found] = earlier[found]
         days[found] = _days(sensed_at) - _days(at)
@@ -1751,7 +1787,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
     elif det.spec.surroundings_px:
         extra = {"_recorded": look.shown}
         if det.spec.id == "radd_probabilistic":
-            extra |= _so_far(con, det, m["id"], scene.datetime, transform, ~look.invalid)
+            extra |= _so_far(con, det, m["id"], scene.datetime, transform,
+                             np.isfinite(look.shown["VV"]))
     result = det.score(_days(scene.datetime), data, base, {**params, **extra})
     score = np.where(result.valid & ~look.invalid, result.score, np.nan).astype("float32")
 
@@ -1780,6 +1817,8 @@ def _score(con, p, m, recipe, det, params, look: Look, base, kind: str) -> Score
                             " was compared.")
     layers = {k: result.aux.pop(k) for k in
               ("_residuals", "_loewner", "_cross_stream_agreement", "_echo") if k in result.aux}
+    if det.spec.id == "radd_probabilistic":
+        layers["_around"] = np.where(np.isfinite(score), np.nan, result.score)
     if assumptions:
         caveats.append("DETECTOR_ASSUMPTION")
         layers["assumptions"] = assumptions
@@ -2149,6 +2188,9 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
         summary["aux"]["echo_artifact_id"] = store(
             scored.layers["_echo"], nodata=pwtt.NOTHING, kind="echo", bands=pwtt.BANDS,
             units=f"1/{pwtt.STEPS_PER_DB} dB")
+    if "_around" in scored.layers:
+        summary["aux"]["around_artifact_id"] = store(
+            scored.layers["_around"], kind="score_around", units=det.spec.score_units)
     mask_id = store((~look.invalid).astype("float32"), kind="valid_mask", masks=look.masked)
     if kind != "backtest":
         summary["aux"]["mask_layers"] = {
@@ -2178,6 +2220,8 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             if raised:
                 notify.queue(con, p["id"], [r["incident_id"] for r in raised])
             _check_visibility(con, p, recipe, m["id"])
+            if det.spec.id == "radd_probabilistic":
+                _check_whole_forest(con, p, m["id"], det)
     if recent is not None:
         recent.append(look)
         del recent[:-3]

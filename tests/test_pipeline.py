@@ -81,7 +81,8 @@ class FakeAdapter:
         b02 = np.full(SHAPE, 0.05, "float32")
         if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
             scl[:] = 9
-            b02[:], b04[:], b08[:] = 0.6, 0.6, 0.65
+            thick = 0.4 + 0.13 * (day // 10 % 4)        # no cloud looks like the one before
+            b02[:], b04[:], b08[:] = thick, thick, thick + 0.05
         data = {"B02": b02,
                 "B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
                 "B11": np.full(SHAPE, 0.25, "float32"), "B12": b04.copy(),
@@ -257,19 +258,19 @@ def test_quiet_scene_records_why_no_alert(env):
     assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] == 0
 
 
-@pytest.mark.parametrize("called", ["bare ground", "cloud"])
-@pytest.mark.parametrize("share", [0.7, 1.0])
-def test_white_ground_over_most_of_a_site_is_a_cloud_only_once(env, monkeypatch, share, called):
-    """A hall, a yard of concrete, a lake bed white with salt. It was told from cloud by the
-    images before that showed a third of the site or more, and with so much of it hidden none
-    ever did again: the site was blind for good."""
+def _under_a_hall(env, monkeypatch, share, called, clouds="...") -> list[float]:
+    """A white hall stands on this share of the site from June on. How much of it is seen on one
+    image after the other, some of them under ``x``, a cloud that covers little but the site?"""
     con, fake, pipeline = env
     p, load = _project(con), FakeAdapter.load
     white = np.s_[:round(share * SHAPE[0])]
+    days = [d for d in fake.passes() if d >= datetime(2025, 6, 1, tzinfo=timezone.utc)]
+    covered = {d.isoformat()[:10] for d, sky in zip(days, clouds) if sky == "x"}
 
     def hall(self, scene, aoi, bands):
+        self.cloudy_date = scene.datetime[:10] if scene.datetime[:10] in covered else None
         data = load(self, scene, aoi, bands)
-        if scene.datetime[:10] >= "2025-06-01":
+        if scene.datetime[:10] >= "2025-06-01" and not self.cloudy_date:
             rng = np.random.default_rng(self.day(scene) + 1)
             for b, v in {"B02": .35, "B03": .36, "B04": .36, "B08": .40, "B11": .38,
                          "B12": .36}.items():
@@ -279,16 +280,35 @@ def test_white_ground_over_most_of_a_site_is_a_cloud_only_once(env, monkeypatch,
                 data["SCL"][white] = 9
         return data
     monkeypatch.setattr(FakeAdapter, "load", hall)
+    monkeypatch.setattr(FakeAdapter, "cover", lambda self, day: 30.0 if day in covered else 5.0)
     _learn(con, p)
     seen = []
-    for d in [d for d in fake.passes() if d >= datetime(2025, 6, 1, tzinfo=timezone.utc)][:3]:
+    for d, _ in zip(days, clouds):
         s = fake._scene(d)
         pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
                                        "adapter": "fake", "item": s.item, "kind": "forward"})
         seen.append(con.execute("SELECT valid_fraction v FROM observation WHERE scene_id=?",
                                 (s.scene_id,)).fetchone()["v"])
+    return seen
+
+
+@pytest.mark.parametrize("called", ["bare ground", "cloud"])
+@pytest.mark.parametrize("share", [0.7, 1.0])
+def test_white_ground_over_most_of_a_site_is_a_cloud_only_once(env, monkeypatch, share, called):
+    """A hall, a yard of concrete, a lake bed white with salt. It was told from cloud by the
+    images before that showed a third of the site or more, and with so much of it hidden none
+    ever did again: the site was blind for good."""
+    seen = _under_a_hall(env, monkeypatch, share, called)
     assert seen[0] < 0.3 and min(seen[1:]) > 0.8
-    assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"]
+    assert env[0].execute("SELECT COUNT(*) n FROM alert").fetchone()["n"]
+
+
+def test_a_roof_that_is_known_stays_known_after_cloudy_visits(env, monkeypatch):
+    """Images from such days are asked besides the last three that showed something, and not in
+    their place: three clouds in a row had made the roof a cloud again."""
+    seen = _under_a_hall(env, monkeypatch, 0.5, "cloud", "..xxx.")
+    assert 0.3 < seen[0] < 0.6 and seen[1] > 0.8
+    assert max(seen[2:5]) < 0.1 and seen[5] > 0.8
 
 
 def test_a_clouded_month_is_loud_and_produces_no_alert(env):

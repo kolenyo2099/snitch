@@ -1,0 +1,2754 @@
+{
+ "cloud arnstadt 1000 m, 30 % of the site": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2165,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2088,
+  "of_it_cloud_ha": 270
+ },
+ "cloud arnstadt 1000 m, and 1 below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2171,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2117,
+  "of_it_cloud_ha": 284
+ },
+ "cloud arnstadt 1000 m, and 3 below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2171,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2126,
+  "of_it_cloud_ha": 285
+ },
+ "cloud arnstadt 1000 m, any image": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2176,
+  "judged_on_clear_days": 0.9573,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3248,
+  "of_it_cloud_ha": 392
+ },
+ "cloud arnstadt 1000 m, or below 10 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2165,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2088,
+  "of_it_cloud_ha": 270
+ },
+ "cloud arnstadt 1000 m, or below 20 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2165,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2086,
+  "of_it_cloud_ha": 270
+ },
+ "cloud arnstadt 1000 m, or below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2168,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2075,
+  "of_it_cloud_ha": 274
+ },
+ "cloud arnstadt 1000 m, or below 60 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2171,
+  "judged_on_clear_days": 0.9658,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2090,
+  "of_it_cloud_ha": 278
+ },
+ "cloud arnstadt 400 m, 30 % of the site": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2278,
+  "judged_on_clear_days": 0.949,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2016,
+  "of_it_cloud_ha": 243
+ },
+ "cloud arnstadt 400 m, and 1 below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2283,
+  "judged_on_clear_days": 0.949,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2096,
+  "of_it_cloud_ha": 259
+ },
+ "cloud arnstadt 400 m, and 3 below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2284,
+  "judged_on_clear_days": 0.949,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2124,
+  "of_it_cloud_ha": 261
+ },
+ "cloud arnstadt 400 m, any image": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2274,
+  "judged_on_clear_days": 0.9458,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 3280,
+  "of_it_cloud_ha": 387
+ },
+ "cloud arnstadt 400 m, or below 10 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2278,
+  "judged_on_clear_days": 0.949,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2033,
+  "of_it_cloud_ha": 243
+ },
+ "cloud arnstadt 400 m, or below 20 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2279,
+  "judged_on_clear_days": 0.949,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2042,
+  "of_it_cloud_ha": 244
+ },
+ "cloud arnstadt 400 m, or below 40 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2279,
+  "judged_on_clear_days": 0.9482,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2051,
+  "of_it_cloud_ha": 246
+ },
+ "cloud arnstadt 400 m, or below 60 % cloud": {
+  "images": 388,
+  "learned_from": 73,
+  "judged": 0.2273,
+  "judged_on_clear_days": 0.9498,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2067,
+  "of_it_cloud_ha": 252
+ },
+ "cloud gruenheide 1000 m, 30 % of the site": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2363,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2481,
+  "of_it_cloud_ha": 147
+ },
+ "cloud gruenheide 1000 m, and 1 below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2369,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2567,
+  "of_it_cloud_ha": 156
+ },
+ "cloud gruenheide 1000 m, and 3 below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2369,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2602,
+  "of_it_cloud_ha": 156
+ },
+ "cloud gruenheide 1000 m, any image": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2297,
+  "judged_on_clear_days": 0.9603,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3195,
+  "of_it_cloud_ha": 376
+ },
+ "cloud gruenheide 1000 m, or below 10 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.236,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2455,
+  "of_it_cloud_ha": 147
+ },
+ "cloud gruenheide 1000 m, or below 20 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.236,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2460,
+  "of_it_cloud_ha": 147
+ },
+ "cloud gruenheide 1000 m, or below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2354,
+  "judged_on_clear_days": 0.9722,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2445,
+  "of_it_cloud_ha": 151
+ },
+ "cloud gruenheide 1000 m, or below 60 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2343,
+  "judged_on_clear_days": 0.9683,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2341,
+  "of_it_cloud_ha": 149
+ },
+ "cloud gruenheide 400 m, 30 % of the site": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.242,
+  "judged_on_clear_days": 0.9599,
+  "sites": 49,
+  "blind": 1,
+  "white_shown_ha": 2369,
+  "of_it_cloud_ha": 142
+ },
+ "cloud gruenheide 400 m, and 1 below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2431,
+  "judged_on_clear_days": 0.9643,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2589,
+  "of_it_cloud_ha": 148
+ },
+ "cloud gruenheide 400 m, and 3 below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2436,
+  "judged_on_clear_days": 0.9643,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2636,
+  "of_it_cloud_ha": 149
+ },
+ "cloud gruenheide 400 m, any image": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.239,
+  "judged_on_clear_days": 0.9548,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 3413,
+  "of_it_cloud_ha": 386
+ },
+ "cloud gruenheide 400 m, or below 10 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2422,
+  "judged_on_clear_days": 0.9636,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2472,
+  "of_it_cloud_ha": 142
+ },
+ "cloud gruenheide 400 m, or below 20 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2421,
+  "judged_on_clear_days": 0.9643,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2486,
+  "of_it_cloud_ha": 142
+ },
+ "cloud gruenheide 400 m, or below 40 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2421,
+  "judged_on_clear_days": 0.9643,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2497,
+  "of_it_cloud_ha": 144
+ },
+ "cloud gruenheide 400 m, or below 60 % cloud": {
+  "images": 387,
+  "learned_from": 74,
+  "judged": 0.2412,
+  "judged_on_clear_days": 0.9606,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2405,
+  "of_it_cloud_ha": 143
+ },
+ "cloud libreville 1000 m, 30 % of the site": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 573,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, and 1 below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 573,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, and 3 below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 575,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, any image": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.1984,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 643,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, or below 10 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 573,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, or below 20 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 573,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, or below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 574,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 1000 m, or below 60 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2,
+  "judged_on_clear_days": null,
+  "sites": 6,
+  "blind": 0,
+  "white_shown_ha": 589,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, 30 % of the site": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 797,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, and 1 below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 797,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, and 3 below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 800,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, any image": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2235,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 987,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, or below 10 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 797,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, or below 20 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 797,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, or below 40 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2233,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 798,
+  "of_it_cloud_ha": 0
+ },
+ "cloud libreville 400 m, or below 60 % cloud": {
+  "images": 105,
+  "learned_from": 22,
+  "judged": 0.2239,
+  "judged_on_clear_days": null,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 879,
+  "of_it_cloud_ha": 0
+ },
+ "cloud manaus 1000 m, 30 % of the site": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1615,
+  "of_it_cloud_ha": 251
+ },
+ "cloud manaus 1000 m, and 1 below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1627,
+  "of_it_cloud_ha": 254
+ },
+ "cloud manaus 1000 m, and 3 below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1640,
+  "of_it_cloud_ha": 258
+ },
+ "cloud manaus 1000 m, any image": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1869,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 2171,
+  "of_it_cloud_ha": 258
+ },
+ "cloud manaus 1000 m, or below 10 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1616,
+  "of_it_cloud_ha": 252
+ },
+ "cloud manaus 1000 m, or below 20 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1614,
+  "of_it_cloud_ha": 251
+ },
+ "cloud manaus 1000 m, or below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1875,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1597,
+  "of_it_cloud_ha": 252
+ },
+ "cloud manaus 1000 m, or below 60 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.1869,
+  "judged_on_clear_days": 0.9167,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 1620,
+  "of_it_cloud_ha": 254
+ },
+ "cloud manaus 400 m, 30 % of the site": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2039,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1499,
+  "of_it_cloud_ha": 238
+ },
+ "cloud manaus 400 m, and 1 below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.204,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1511,
+  "of_it_cloud_ha": 242
+ },
+ "cloud manaus 400 m, and 3 below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2044,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1524,
+  "of_it_cloud_ha": 246
+ },
+ "cloud manaus 400 m, any image": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2032,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 2009,
+  "of_it_cloud_ha": 246
+ },
+ "cloud manaus 400 m, or below 10 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2039,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1500,
+  "of_it_cloud_ha": 238
+ },
+ "cloud manaus 400 m, or below 20 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2039,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1499,
+  "of_it_cloud_ha": 238
+ },
+ "cloud manaus 400 m, or below 40 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2034,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1486,
+  "of_it_cloud_ha": 239
+ },
+ "cloud manaus 400 m, or below 60 % cloud": {
+  "images": 211,
+  "learned_from": 36,
+  "judged": 0.2034,
+  "judged_on_clear_days": 0.8963,
+  "sites": 49,
+  "blind": 0,
+  "white_shown_ha": 1506,
+  "of_it_cloud_ha": 241
+ },
+ "cloud shanghai 1000 m, 30 % of the site": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1676,
+  "judged_on_clear_days": 0.6626,
+  "sites": 9,
+  "blind": 1,
+  "white_shown_ha": 3364,
+  "of_it_cloud_ha": 366
+ },
+ "cloud shanghai 1000 m, and 1 below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1696,
+  "judged_on_clear_days": 0.6708,
+  "sites": 9,
+  "blind": 1,
+  "white_shown_ha": 3559,
+  "of_it_cloud_ha": 377
+ },
+ "cloud shanghai 1000 m, and 3 below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1696,
+  "judged_on_clear_days": 0.6708,
+  "sites": 9,
+  "blind": 1,
+  "white_shown_ha": 3635,
+  "of_it_cloud_ha": 383
+ },
+ "cloud shanghai 1000 m, any image": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1532,
+  "judged_on_clear_days": 0.5844,
+  "sites": 9,
+  "blind": 5,
+  "white_shown_ha": 5501,
+  "of_it_cloud_ha": 1764
+ },
+ "cloud shanghai 1000 m, or below 10 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1676,
+  "judged_on_clear_days": 0.6584,
+  "sites": 9,
+  "blind": 1,
+  "white_shown_ha": 3400,
+  "of_it_cloud_ha": 367
+ },
+ "cloud shanghai 1000 m, or below 20 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.168,
+  "judged_on_clear_days": 0.6584,
+  "sites": 9,
+  "blind": 1,
+  "white_shown_ha": 3428,
+  "of_it_cloud_ha": 367
+ },
+ "cloud shanghai 1000 m, or below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1645,
+  "judged_on_clear_days": 0.642,
+  "sites": 9,
+  "blind": 3,
+  "white_shown_ha": 3350,
+  "of_it_cloud_ha": 358
+ },
+ "cloud shanghai 1000 m, or below 60 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1641,
+  "judged_on_clear_days": 0.6461,
+  "sites": 9,
+  "blind": 2,
+  "white_shown_ha": 3303,
+  "of_it_cloud_ha": 354
+ },
+ "cloud shanghai 400 m, 30 % of the site": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1862,
+  "judged_on_clear_days": 0.6818,
+  "sites": 49,
+  "blind": 11,
+  "white_shown_ha": 3100,
+  "of_it_cloud_ha": 348
+ },
+ "cloud shanghai 400 m, and 1 below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1883,
+  "judged_on_clear_days": 0.6893,
+  "sites": 49,
+  "blind": 9,
+  "white_shown_ha": 3416,
+  "of_it_cloud_ha": 361
+ },
+ "cloud shanghai 400 m, and 3 below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.19,
+  "judged_on_clear_days": 0.6939,
+  "sites": 49,
+  "blind": 8,
+  "white_shown_ha": 3641,
+  "of_it_cloud_ha": 374
+ },
+ "cloud shanghai 400 m, any image": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1865,
+  "judged_on_clear_days": 0.6576,
+  "sites": 49,
+  "blind": 14,
+  "white_shown_ha": 5365,
+  "of_it_cloud_ha": 1649
+ },
+ "cloud shanghai 400 m, or below 10 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1873,
+  "judged_on_clear_days": 0.6833,
+  "sites": 49,
+  "blind": 11,
+  "white_shown_ha": 3331,
+  "of_it_cloud_ha": 353
+ },
+ "cloud shanghai 400 m, or below 20 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1878,
+  "judged_on_clear_days": 0.6848,
+  "sites": 49,
+  "blind": 11,
+  "white_shown_ha": 3394,
+  "of_it_cloud_ha": 354
+ },
+ "cloud shanghai 400 m, or below 40 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1872,
+  "judged_on_clear_days": 0.6803,
+  "sites": 49,
+  "blind": 10,
+  "white_shown_ha": 3317,
+  "of_it_cloud_ha": 349
+ },
+ "cloud shanghai 400 m, or below 60 % cloud": {
+  "images": 285,
+  "learned_from": 46,
+  "judged": 0.1867,
+  "judged_on_clear_days": 0.681,
+  "sites": 49,
+  "blind": 10,
+  "white_shown_ha": 3305,
+  "of_it_cloud_ha": 346
+ },
+ "cloud texas 1000 m, 30 % of the site": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4033,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3067,
+  "of_it_cloud_ha": 997
+ },
+ "cloud texas 1000 m, and 1 below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4041,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3116,
+  "of_it_cloud_ha": 1006
+ },
+ "cloud texas 1000 m, and 3 below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4045,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3140,
+  "of_it_cloud_ha": 1013
+ },
+ "cloud texas 1000 m, any image": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.3991,
+  "judged_on_clear_days": 0.9576,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3395,
+  "of_it_cloud_ha": 1442
+ },
+ "cloud texas 1000 m, or below 10 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4033,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3068,
+  "of_it_cloud_ha": 997
+ },
+ "cloud texas 1000 m, or below 20 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4033,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3069,
+  "of_it_cloud_ha": 996
+ },
+ "cloud texas 1000 m, or below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4037,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3068,
+  "of_it_cloud_ha": 994
+ },
+ "cloud texas 1000 m, or below 60 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4033,
+  "judged_on_clear_days": 0.9693,
+  "sites": 9,
+  "blind": 0,
+  "white_shown_ha": 3077,
+  "of_it_cloud_ha": 995
+ },
+ "cloud texas 400 m, 30 % of the site": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4149,
+  "judged_on_clear_days": 0.9533,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3082,
+  "of_it_cloud_ha": 961
+ },
+ "cloud texas 400 m, and 1 below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4161,
+  "judged_on_clear_days": 0.9541,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3140,
+  "of_it_cloud_ha": 971
+ },
+ "cloud texas 400 m, and 3 below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4163,
+  "judged_on_clear_days": 0.9541,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3169,
+  "of_it_cloud_ha": 982
+ },
+ "cloud texas 400 m, any image": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.411,
+  "judged_on_clear_days": 0.9458,
+  "sites": 49,
+  "blind": 7,
+  "white_shown_ha": 3395,
+  "of_it_cloud_ha": 1390
+ },
+ "cloud texas 400 m, or below 10 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4149,
+  "judged_on_clear_days": 0.953,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3092,
+  "of_it_cloud_ha": 962
+ },
+ "cloud texas 400 m, or below 20 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4151,
+  "judged_on_clear_days": 0.953,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3094,
+  "of_it_cloud_ha": 961
+ },
+ "cloud texas 400 m, or below 40 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4145,
+  "judged_on_clear_days": 0.9527,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3079,
+  "of_it_cloud_ha": 958
+ },
+ "cloud texas 400 m, or below 60 % cloud": {
+  "images": 289,
+  "learned_from": 102,
+  "judged": 0.4142,
+  "judged_on_clear_days": 0.9527,
+  "sites": 49,
+  "blind": 3,
+  "white_shown_ha": 3072,
+  "of_it_cloud_ha": 962
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 8,
+  "never": 8,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, any image": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.714
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.95
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 1000 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.901
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 8,
+  "never": 8,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, any image": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.708
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.95
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 1000 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.901
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 8,
+  "never": 8,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.963
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.963
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, any image": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.727
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.95
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.963
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.919
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 8,
+  "never": 8,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, any image": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.714
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.95
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.957
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 1000 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 8,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.913
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 18,
+  "never": 17,
+  "first_clear_image": 8.0,
+  "days": 111,
+  "of_clear_images": 0.021
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.938
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, any image": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 17,
+  "of_clear_images": 0.723
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.921
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.933
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.933
+ },
+ "hall gruenheide 400 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 17,
+  "of_clear_images": 0.915
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 18,
+  "never": 18,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.931
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, any image": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.713
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.921
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.933
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.926
+ },
+ "hall gruenheide 400 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.905
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 18,
+  "never": 15,
+  "first_clear_image": 6.0,
+  "days": 111,
+  "of_clear_images": 0.085
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.949
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.954
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, any image": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.741
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.941
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.944
+ },
+ "hall gruenheide 400 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 14,
+  "of_clear_images": 0.931
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 18,
+  "never": 18,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.938
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.949
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, any image": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.721
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.936
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.938
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.931
+ },
+ "hall gruenheide 400 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 18,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 15,
+  "of_clear_images": 0.913
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 4,
+  "first_clear_image": 2.5,
+  "days": 76,
+  "of_clear_images": 0.413
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 9,
+  "first_clear_image": 6.0,
+  "days": 186,
+  "of_clear_images": 0.053
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.573
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 1000 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 100% white, called cloud, any image": {
+  "sites": 12,
+  "never": 4,
+  "first_clear_image": 2.5,
+  "days": 76,
+  "of_clear_images": 0.413
+ },
+ "hall libreville 1000 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 9,
+  "first_clear_image": 6.0,
+  "days": 186,
+  "of_clear_images": 0.053
+ },
+ "hall libreville 1000 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.573
+ },
+ "hall libreville 1000 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.747
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 11,
+  "first_clear_image": 3.0,
+  "days": 106,
+  "of_clear_images": 0.053
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.773
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 2.5,
+  "days": 76,
+  "of_clear_images": 0.467
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 9,
+  "first_clear_image": 6.0,
+  "days": 186,
+  "of_clear_images": 0.093
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.587
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 1000 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.773
+ },
+ "hall libreville 1000 m, 70% white, called cloud, any image": {
+  "sites": 12,
+  "never": 4,
+  "first_clear_image": 2.5,
+  "days": 76,
+  "of_clear_images": 0.413
+ },
+ "hall libreville 1000 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 9,
+  "first_clear_image": 6.0,
+  "days": 186,
+  "of_clear_images": 0.053
+ },
+ "hall libreville 1000 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.573
+ },
+ "hall libreville 1000 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 1000 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 400 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 400 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.765
+ },
+ "hall libreville 400 m, 100% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 7,
+  "first_clear_image": 3.0,
+  "days": 74,
+  "of_clear_images": 0.441
+ },
+ "hall libreville 400 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 22,
+  "first_clear_image": 9.0,
+  "days": 186,
+  "of_clear_images": 0.039
+ },
+ "hall libreville 400 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.553
+ },
+ "hall libreville 400 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 400 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 400 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 400 m, 100% white, called cloud, any image": {
+  "sites": 27,
+  "never": 7,
+  "first_clear_image": 3.0,
+  "days": 74,
+  "of_clear_images": 0.441
+ },
+ "hall libreville 400 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 22,
+  "first_clear_image": 9.0,
+  "days": 186,
+  "of_clear_images": 0.039
+ },
+ "hall libreville 400 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.553
+ },
+ "hall libreville 400 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.76
+ },
+ "hall libreville 400 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 400 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.765
+ },
+ "hall libreville 400 m, 70% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 6,
+  "first_clear_image": 3.0,
+  "days": 66,
+  "of_clear_images": 0.458
+ },
+ "hall libreville 400 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 22,
+  "first_clear_image": 9.0,
+  "days": 186,
+  "of_clear_images": 0.039
+ },
+ "hall libreville 400 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.553
+ },
+ "hall libreville 400 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.749
+ },
+ "hall libreville 400 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall libreville 400 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.749
+ },
+ "hall libreville 400 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 70% white, called cloud, any image": {
+  "sites": 27,
+  "never": 7,
+  "first_clear_image": 3.0,
+  "days": 83,
+  "of_clear_images": 0.436
+ },
+ "hall libreville 400 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 22,
+  "first_clear_image": 9.0,
+  "days": 186,
+  "of_clear_images": 0.039
+ },
+ "hall libreville 400 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 3.0,
+  "days": 85,
+  "of_clear_images": 0.553
+ },
+ "hall libreville 400 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.754
+ },
+ "hall libreville 400 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 54,
+  "of_clear_images": 0.749
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.903
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 1.0,
+  "days": 18,
+  "of_clear_images": 0.938
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.697
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 91,
+  "of_clear_images": 0.848
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 83,
+  "of_clear_images": 0.883
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.89
+ },
+ "hall manaus 1000 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.869
+ },
+ "hall manaus 1000 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 1000 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.897
+ },
+ "hall manaus 1000 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 1.0,
+  "days": 18,
+  "of_clear_images": 0.938
+ },
+ "hall manaus 1000 m, 100% white, called cloud, any image": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.683
+ },
+ "hall manaus 1000 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 91,
+  "of_clear_images": 0.834
+ },
+ "hall manaus 1000 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 88,
+  "of_clear_images": 0.855
+ },
+ "hall manaus 1000 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.876
+ },
+ "hall manaus 1000 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.855
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 53,
+  "of_clear_images": 0.945
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 1.0,
+  "days": 42,
+  "of_clear_images": 0.966
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.724
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.876
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 87,
+  "of_clear_images": 0.917
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 1.5,
+  "days": 42,
+  "of_clear_images": 0.931
+ },
+ "hall manaus 1000 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 1.0,
+  "days": 18,
+  "of_clear_images": 0.897
+ },
+ "hall manaus 1000 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 1000 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 53,
+  "of_clear_images": 0.945
+ },
+ "hall manaus 1000 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 1.0,
+  "days": 42,
+  "of_clear_images": 0.966
+ },
+ "hall manaus 1000 m, 70% white, called cloud, any image": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.703
+ },
+ "hall manaus 1000 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 93,
+  "of_clear_images": 0.876
+ },
+ "hall manaus 1000 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 87,
+  "of_clear_images": 0.91
+ },
+ "hall manaus 1000 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 0,
+  "first_clear_image": 2.0,
+  "days": 42,
+  "of_clear_images": 0.917
+ },
+ "hall manaus 1000 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 18,
+  "of_clear_images": 0.883
+ },
+ "hall manaus 400 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 400 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.798
+ },
+ "hall manaus 400 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 1,
+  "first_clear_image": 2.0,
+  "days": 41,
+  "of_clear_images": 0.815
+ },
+ "hall manaus 400 m, 100% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.5,
+  "days": 91,
+  "of_clear_images": 0.558
+ },
+ "hall manaus 400 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 4.0,
+  "days": 91,
+  "of_clear_images": 0.708
+ },
+ "hall manaus 400 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 3.0,
+  "days": 83,
+  "of_clear_images": 0.74
+ },
+ "hall manaus 400 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.763
+ },
+ "hall manaus 400 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.749
+ },
+ "hall manaus 400 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 400 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 34,
+  "of_clear_images": 0.786
+ },
+ "hall manaus 400 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.803
+ },
+ "hall manaus 400 m, 100% white, called cloud, any image": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 3.0,
+  "days": 91,
+  "of_clear_images": 0.535
+ },
+ "hall manaus 400 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 4.0,
+  "days": 91,
+  "of_clear_images": 0.699
+ },
+ "hall manaus 400 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 3.0,
+  "days": 74,
+  "of_clear_images": 0.705
+ },
+ "hall manaus 400 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 41,
+  "of_clear_images": 0.754
+ },
+ "hall manaus 400 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 41,
+  "of_clear_images": 0.731
+ },
+ "hall manaus 400 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 26,
+  "first_clear_image": 1.0,
+  "days": 121,
+  "of_clear_images": 0.009
+ },
+ "hall manaus 400 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.812
+ },
+ "hall manaus 400 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.818
+ },
+ "hall manaus 400 m, 70% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 91,
+  "of_clear_images": 0.564
+ },
+ "hall manaus 400 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 4.0,
+  "days": 91,
+  "of_clear_images": 0.714
+ },
+ "hall manaus 400 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 3.0,
+  "days": 83,
+  "of_clear_images": 0.749
+ },
+ "hall manaus 400 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.777
+ },
+ "hall manaus 400 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 2,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.754
+ },
+ "hall manaus 400 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall manaus 400 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.769
+ },
+ "hall manaus 400 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 43,
+  "of_clear_images": 0.783
+ },
+ "hall manaus 400 m, 70% white, called cloud, any image": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 3.0,
+  "days": 91,
+  "of_clear_images": 0.506
+ },
+ "hall manaus 400 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 3,
+  "first_clear_image": 3.5,
+  "days": 91,
+  "of_clear_images": 0.688
+ },
+ "hall manaus 400 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 3.0,
+  "days": 83,
+  "of_clear_images": 0.699
+ },
+ "hall manaus 400 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.723
+ },
+ "hall manaus 400 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 45,
+  "of_clear_images": 0.691
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.837
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 3,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.442
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.837
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 1000 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 69,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, any image": {
+  "sites": 12,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.395
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.837
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.791
+ },
+ "hall shanghai 1000 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.791
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 12,
+  "never": 11,
+  "first_clear_image": 1.0,
+  "days": 91,
+  "of_clear_images": 0.093
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 46,
+  "of_clear_images": 0.907
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 46,
+  "of_clear_images": 0.93
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, any image": {
+  "sites": 12,
+  "never": 3,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.512
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 46,
+  "of_clear_images": 0.884
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 46,
+  "of_clear_images": 0.837
+ },
+ "hall shanghai 1000 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.884
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 12,
+  "never": 12,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, any image": {
+  "sites": 12,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.419
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 12,
+  "never": 3,
+  "first_clear_image": 2.0,
+  "days": 69,
+  "of_clear_images": 0.837
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.86
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.5,
+  "days": 46,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 1000 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 12,
+  "never": 2,
+  "first_clear_image": 1.0,
+  "days": 22,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.754
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.798
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.486
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 27,
+  "of_clear_images": 0.721
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.77
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.749
+ },
+ "hall shanghai 400 m, 100% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.776
+ },
+ "hall shanghai 400 m, 100% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 400 m, 100% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.727
+ },
+ "hall shanghai 400 m, 100% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.781
+ },
+ "hall shanghai 400 m, 100% white, called cloud, any image": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.443
+ },
+ "hall shanghai 400 m, 100% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 34,
+  "of_clear_images": 0.727
+ },
+ "hall shanghai 400 m, 100% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.77
+ },
+ "hall shanghai 400 m, 100% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.694
+ },
+ "hall shanghai 400 m, 100% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.716
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, 30 % of the site": {
+  "sites": 27,
+  "never": 18,
+  "first_clear_image": 5.0,
+  "days": 91,
+  "of_clear_images": 0.251
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.82
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, any image": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.536
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, or below 10 % cloud": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 27,
+  "of_clear_images": 0.76
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, or below 20 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, or below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 31,
+  "of_clear_images": 0.787
+ },
+ "hall shanghai 400 m, 70% white, called bare ground, or below 60 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.814
+ },
+ "hall shanghai 400 m, 70% white, called cloud, 30 % of the site": {
+  "sites": 27,
+  "never": 27,
+  "first_clear_image": null,
+  "days": null,
+  "of_clear_images": 0.0
+ },
+ "hall shanghai 400 m, 70% white, called cloud, and 1 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 39,
+  "of_clear_images": 0.749
+ },
+ "hall shanghai 400 m, 70% white, called cloud, and 3 below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 39,
+  "of_clear_images": 0.792
+ },
+ "hall shanghai 400 m, 70% white, called cloud, any image": {
+  "sites": 27,
+  "never": 6,
+  "first_clear_image": 2.0,
+  "days": 22,
+  "of_clear_images": 0.443
+ },
+ "hall shanghai 400 m, 70% white, called cloud, or below 10 % cloud": {
+  "sites": 27,
+  "never": 5,
+  "first_clear_image": 2.0,
+  "days": 38,
+  "of_clear_images": 0.732
+ },
+ "hall shanghai 400 m, 70% white, called cloud, or below 20 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 39,
+  "of_clear_images": 0.776
+ },
+ "hall shanghai 400 m, 70% white, called cloud, or below 40 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 39,
+  "of_clear_images": 0.716
+ },
+ "hall shanghai 400 m, 70% white, called cloud, or below 60 % cloud": {
+  "sites": 27,
+  "never": 4,
+  "first_clear_image": 2.0,
+  "days": 36,
+  "of_clear_images": 0.716
+ }
+}

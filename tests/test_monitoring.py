@@ -51,6 +51,9 @@ class Sky(FakeAdapter):
         midnight = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
         return [midnight - timedelta(days=3 + 10 * n) for n in reversed(range(145))]
 
+    def cover(self, day):
+        return 95.0 if self.cloudy(day) else 5.0
+
     def day(self, scene):
         return 5000 - (NOW - datetime.fromisoformat(
             scene.datetime.replace("Z", "+00:00"))).days

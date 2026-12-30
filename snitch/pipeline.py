@@ -692,13 +692,16 @@ def _remember(name: tuple, parts: dict | None) -> None:
 
 def _looks_before(con, project, scene, data: dict, read, which: str, *args) -> list[dict]:
     """The three images before this one, of those that match ``which``, that showed any of the
-    site to speak of. ``read`` gets one from the archive if it is not at hand any more."""
+    site to speak of, or would have if the cloud there was none. ``read`` gets one from the
+    archive if it is not at hand any more."""
     out = []
     for r in con.execute(
             "SELECT scene_id, adapter, stac_item_json FROM observation WHERE project_id=?"
-            f" AND valid_fraction>=0.3 AND sensed_at<? AND {which}"
+            " AND (valid_fraction>=0.3 OR (cloud_fraction<? AND adapter IS NOT NULL))"
+            f" AND sensed_at<? AND {which}"
             " ORDER BY sensed_at DESC LIMIT 3",
-            (project["id"], _iso(scene.at - adapters.SAME_PASS), *args)).fetchall():
+            (project["id"], clearsky.FAIR_DAY, _iso(scene.at - adapters.SAME_PASS),
+             *args)).fetchall():
         name = _name(project, r["scene_id"], data)
         if name not in _LOOKS:
             try:

@@ -49,6 +49,10 @@ class FakeAdapter:
         return (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
                 - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
 
+    def cover(self, day: str) -> float:
+        """How much of the whole tile is under cloud. Hardly ever little, if all of the site is."""
+        return 95.0 if day == self.cloudy_date else 5.0
+
     def _scene(self, d):
         iso = d.isoformat().replace("+00:00", "Z")
         return SceneRef(scene_id=f"S2_{iso[:10]}", platform="S2A", datetime=iso,
@@ -60,7 +64,7 @@ class FakeAdapter:
                                            [[[-1, -1], [1, -1], [1, 1], [-1, 1],
                                              [-1, -1]]]},
                               "properties": {"datetime": iso, "platform": "S2A",
-                                             "eo:cloud_cover": 5.0},
+                                             "eo:cloud_cover": self.cover(iso[:10])},
                               "links": [{"href": f"https://example.invalid/{iso[:10]}"}],
                               "assets": {}})
 
@@ -251,6 +255,40 @@ def test_quiet_scene_records_why_no_alert(env):
     assert run["skip_reason"] in ("below_threshold", "below_mmu")
     assert json.loads(run["summary_json"])["no_alert_reason_text"]
     assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] == 0
+
+
+@pytest.mark.parametrize("called", ["bare ground", "cloud"])
+@pytest.mark.parametrize("share", [0.7, 1.0])
+def test_white_ground_over_most_of_a_site_is_a_cloud_only_once(env, monkeypatch, share, called):
+    """A hall, a yard of concrete, a lake bed white with salt. It was told from cloud by the
+    images before that showed a third of the site or more, and with so much of it hidden none
+    ever did again: the site was blind for good."""
+    con, fake, pipeline = env
+    p, load = _project(con), FakeAdapter.load
+    white = np.s_[:round(share * SHAPE[0])]
+
+    def hall(self, scene, aoi, bands):
+        data = load(self, scene, aoi, bands)
+        if scene.datetime[:10] >= "2025-06-01":
+            rng = np.random.default_rng(self.day(scene) + 1)
+            for b, v in {"B02": .35, "B03": .36, "B04": .36, "B08": .40, "B11": .38,
+                         "B12": .36}.items():
+                if b in data:
+                    data[b][white] = v + rng.normal(0, 0.005, data[b][white].shape)
+            if called == "cloud" and "SCL" in data:
+                data["SCL"][white] = 9
+        return data
+    monkeypatch.setattr(FakeAdapter, "load", hall)
+    _learn(con, p)
+    seen = []
+    for d in [d for d in fake.passes() if d >= datetime(2025, 6, 1, tzinfo=timezone.utc)][:3]:
+        s = fake._scene(d)
+        pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
+                                       "adapter": "fake", "item": s.item, "kind": "forward"})
+        seen.append(con.execute("SELECT valid_fraction v FROM observation WHERE scene_id=?",
+                                (s.scene_id,)).fetchone()["v"])
+    assert seen[0] < 0.3 and min(seen[1:]) > 0.8
+    assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"]
 
 
 def test_a_clouded_month_is_loud_and_produces_no_alert(env):

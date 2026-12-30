@@ -46,6 +46,11 @@ NO_BLUE, SOME_BLUE = 0.0005, 0.01
 #: still be 60 km² of cloud, more than most sites have ground: with a patch of more than so many
 #: square metres at the site, it is not.
 CLEAR_DAY, ROOF_M2 = 0.5, 100_000
+#: And the share below which an image may be asked whether the ground looked like this before,
+#: however little of the site was taken for ground on it. White ground over most of a site hides
+#: the rest too, every time, and would never be recognised. Cloud that looks the same twice is
+#: rare on such days (experiments/README.md, 11).
+FAIR_DAY = 40.0
 #: A shadow leaves less than this share of the usual near-infrared light.
 SHADE = 0.65
 #: Clouds that cast a shadow worth finding are below this height.

@@ -565,6 +565,25 @@ def _check_whole_forest(con, project, methodology_id: int, det) -> None:
                  project_id=project["id"], key=str(methodology_id))
 
 
+def _check_too_dark(con, project, methodology_id: int) -> None:
+    """A flood over most of the land darkens everything, as frost and drought do. Little or nothing
+    is marked then, and nobody would hear of it."""
+    last = con.execute(
+        "SELECT sensed_at, json_extract(summary_json, '$.aux.too_dark_to_tell') dark,"
+        " json_extract(summary_json, '$.aux.darker_by_db') db FROM run WHERE methodology_id=?"
+        f" AND kind!='backtest' AND {db.judged_run()} AND {db.live_run()}"
+        " ORDER BY sensed_at DESC LIMIT 1", (methodology_id,)).fetchone()
+    if not (last and last["dark"]):
+        db.resolve(con, project["id"], "TOO_DARK_TO_TELL", key=str(methodology_id))
+        return
+    db.condition(con, "TOO_DARK_TO_TELL", "error",
+                 f"On the radar image of {last['sensed_at'][:10]} the site and the land around it "
+                 f"are darker than on any image that Snitch learned from: {last['db']:.1f} dB less "
+                 "than usual came back. That is frost, a drought, or a flood over most of the "
+                 "land. Radar cannot tell which.",
+                 project_id=project["id"], key=str(methodology_id))
+
+
 def _check_visibility(con, project, recipe, methodology_id):
     """Kept as open records that say since when, not as one warning per cloudy day."""
     # Images are looked at from the oldest to the newest. While more of them are to come, they
@@ -2229,6 +2248,8 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             _check_visibility(con, p, recipe, m["id"])
             if det.spec.id == "radd_probabilistic":
                 _check_whole_forest(con, p, m["id"], det)
+            if det.spec.id == "s1_ratio_flood":
+                _check_too_dark(con, p, m["id"])
     if recent is not None:
         recent.append(look)
         del recent[:-3]

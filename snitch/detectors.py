@@ -213,9 +213,9 @@ def _shift(now_db: np.ndarray, usual_db: np.ndarray) -> float:
     return _middle(now_db - usual_db)
 
 
-def _middle(off: np.ndarray) -> float:
+def _middle(off: np.ndarray, most: float = WEATHER_DB) -> float:
     off = off[np.isfinite(off)]
-    return float(np.clip(np.median(off), -WEATHER_DB, WEATHER_DB)) if off.size else 0.0
+    return float(np.clip(np.median(off), -most, most)) if off.size else 0.0
 
 
 def _middles(n: int, every: int, around: int) -> np.ndarray:
@@ -747,7 +747,7 @@ class S1RatioFlood:
     of 1 dB, which every pixel shows on every other date by speckle alone."""
 
     spec = DetectorSpec(
-        id="s1_ratio_flood", version="2.1",
+        id="s1_ratio_flood", version="2.2",
         display_name="Flood extent (S1 backscatter ratio)", sensor="S1",
         required_bands=["VV", "VH"],
         needs_baseline=True, min_baseline_observations=8,
@@ -783,14 +783,31 @@ class S1RatioFlood:
     #: So much, in decibels, is taken for frost or drought when all the ground is darker than
     #: usual. Frozen ground falls further, but hardly ever by as much more as water does. And
     #: with more left out, a flood that covered most of the ground was not seen at all.
+    #: Where all of it has fallen by more than that, and further than on any image learned from,
+    #: it takes more than this method to tell frost from water (experiments/README.md, section 16).
     WEATHER = 2.5
 
     def levels(self, sample, params) -> dict:
-        return _shifts(sample)
+        shifts = _shifts(sample)
+        y = {pol: np.stack([_db(d[pol]) for _, d in sample]) - shifts[pol][:, None, None]
+             for pol in self.POLS}
+        with _quiet():
+            usual, unrest = np.nanmedian(y["VH"], axis=0), np.nanstd(y["VV"], axis=0)
+        land = _enough(~_open_water(usual, unrest), 2500, np.isfinite(usual))
+        return {**shifts, "darkest": min(
+            self._below(now + shift - usual, land) for now, shift in zip(y["VH"], shifts["VH"]))}
+
+    @staticmethod
+    def _below(off: np.ndarray, land: np.ndarray, most: float = np.inf) -> float:
+        """How far this ground as a whole lies from the usual, in decibels. A calm day darkens the
+        sea, and a flood darkens the land. So ask the land alone and all of it, and take whichever
+        fell less."""
+        return max(_middle(off[land], most), _middle(off, most))
 
     def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
         levels = params.get("_levels") or self.levels(stack, params)
-        out = {"n_obs": len(stack), "day0": stack[0][0], "coef": {}, "sigma": {}}
+        out = {"n_obs": len(stack), "day0": stack[0][0], "coef": {}, "sigma": {},
+               "darkest": levels["darkest"]}
         for pol in self.POLS:
             y = np.stack([_db(_average(d[pol], self.spec.kernel_radius_px)) - shift
                           for (_, d), shift in zip(stack, levels[pol])])
@@ -819,10 +836,8 @@ class S1RatioFlood:
                 return drop, np.where(news, ratio, np.minimum(ratio, 1.0))
 
         def fallen(seen: np.ndarray) -> float:
-            """By how much this ground is darker than usual. A calm day darkens the sea, and a
-            flood darkens the land. So go by the land alone or by all of it, whichever fell
-            less."""
-            return min(max(_shift(now[g], usual[g]) for g in (seen & land, seen)), 0.0)
+            """By how much this ground is darker than usual."""
+            return min(self._below((now - usual)[seen], land[seen], WEATHER_DB), 0.0)
         # Frost and drought darken everything, and a flood darkens some of it. What is under
         # water says nothing about the weather, or the larger a flood, the smaller it looks.
         shift = fallen(valid)
@@ -832,13 +847,23 @@ class S1RatioFlood:
             better = fallen(valid & (ratio < self.spec.default_threshold)) - weather
             weather += better if better > 0.01 else 0.0
         notes = _too_short(baseline, self.spec)
-        if weather < -1.5:
+        whole = self._below((now - usual)[valid], land[valid])
+        too_dark = whole <= -self.WEATHER and whole < baseline.get("darkest", -np.inf)
+        if too_dark:
+            notes.append(
+                f"This site and the land around it returned {-whole:.1f} dB less than usual, and "
+                "less than on any image that this method learned from. Frost, a drought and a "
+                "flood over most of the land all do that, and it cannot tell which it is. "
+                f"{-weather:.1f} dB were left out for the weather, so a flood would look smaller "
+                "than it is.")
+        elif weather < -1.5:
             notes.append(
                 f"This site and the land around it returned {-shift:.1f} dB less than usual, "
                 f"which is what frozen or very dry ground does. {-weather:.1f} dB were left out "
                 "for that, so a flood that covers most of it would look smaller than it is.")
         aux: dict = {"polarisation": pol, "baseline_n_obs": baseline["n_obs"],
-                     "scene_shift_db": shift,
+                     "scene_shift_db": shift, "darker_by_db": round(-whole, 1),
+                     "too_dark_to_tell": too_dark,
                      "threshold_mode": params.get("threshold_mode", "fixed"),
                      "_residuals": {f"{pol.lower()}_db": drop}}
         if params.get("threshold_mode") == "otsu":

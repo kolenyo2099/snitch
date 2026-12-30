@@ -27,6 +27,9 @@ image that the method learned from, and by at least as much as it takes for weat
 An image that shows less than 95 % of the place is left out. With ``--edges`` it is judged in the
 squares that it shows whole.
 
+``--own`` lets every square learn for itself, as a site does, instead of once for the whole place,
+and asks the method itself whether it is too dark to tell.
+
 ``--code`` runs another copy of Snitch, to compare versions. Results are added to
 results/floods.json under "TAG NAME"."""
 from __future__ import annotations
@@ -51,6 +54,7 @@ ap.add_argument("--photographs", action="store_true")
 ap.add_argument("--dry", nargs="+", default=[], metavar="DAY")
 ap.add_argument("--seen", nargs="+", default=[], metavar="DAY")
 ap.add_argument("--edges", action="store_true")
+ap.add_argument("--own", action="store_true")
 ap.add_argument("--tag", default="now")
 ap.add_argument("--code")
 args = ap.parse_args()
@@ -116,12 +120,18 @@ SITE, HECTARE = 200, 100        # pixels of 10 m
 AROUND = max(method.spec.kernel_radius_px, method.spec.surroundings_px)
 
 
-def learned_from(images) -> dict:
+def around(part) -> tuple:
+    """A part with what a site would see around it."""
+    return tuple(slice(max(p.start - AROUND, 0), p.stop + AROUND) for p in part)
+
+
+def learned_from(images, part=...) -> dict:
     """What is normal, learned as Snitch does: what the weather did to each image as a whole
     first, by a coarse copy of it."""
     stack = baseline.Stack(places.BANDS)
     for i in images:
-        stack.add(place.at[i].timestamp() / 86400, {b: place.power(b, i) for b in places.BANDS})
+        stack.add(place.at[i].timestamp() / 86400,
+                  {b: place.power(b, i)[part] for b in places.BANDS})
     weather = method.levels(stack.sample(), {})
     out = baseline.fit(lambda some: method.fit_baseline(some, {"_levels": weather}), stack,
                        reach=method.spec.kernel_radius_px)
@@ -137,22 +147,22 @@ def patches(marked) -> np.ndarray:
     return np.isin(labels, np.nonzero(size >= HECTARE)[0])
 
 
-def reported(image, usual, part) -> np.ndarray:
-    """What Snitch marks of a part of the image."""
-    top, left = (max(p.start - AROUND, 0) for p in part)
-    read = tuple(slice(max(p.start - AROUND, 0), p.stop + AROUND) for p in part)
-    cut = {"coef": {b: v[(slice(None), *read)] for b, v in usual["coef"].items()},
-           "sigma": {b: v[read] for b, v in usual["sigma"].items()}, "n_obs": usual["n_obs"]}
-    score = method.score(0.0, {b: v[read] for b, v in image.items()}, cut, {}).score
-    site = score[part[0].start - top:, part[1].start - left:][:SITE, :SITE]
-    return patches(np.nan_to_num(site) >= method.spec.default_threshold)
+def reported(image, usual, part) -> tuple[np.ndarray, dict]:
+    """What Snitch marks of a part of the image, and what else it says about it."""
+    read = around(part)
+    cut = usual if args.own else {
+        "coef": {b: v[(slice(None), *read)] for b, v in usual["coef"].items()},
+        "sigma": {b: v[read] for b, v in usual["sigma"].items()}, "n_obs": usual["n_obs"]}
+    got = method.score(0.0, {b: v[read] for b, v in image.items()}, cut, {})
+    site = got.score[part[0].start - read[0].start:, part[1].start - read[1].start:][:SITE, :SITE]
+    return patches(np.nan_to_num(site) >= method.spec.default_threshold), got.aux
 
 
 def brighter(off, usual, part) -> float:
     """By how many decibels all that is seen of a part and around it returns more than usual,
     asked of the land and of all ground, as the method asks it. Mostly it is less than 0 that
     counts, and then the one that fell less."""
-    read = tuple(slice(max(p.start - AROUND, 0), p.stop + AROUND) for p in part)
+    read = around(part)
     water = (usual["coef"]["VH"][0][read] < -20) & (usual["sigma"]["VV"][read] > 1)
     here = off[read]
     ground = [g for g in (here[~water], here) if np.isfinite(g).sum() >= 400]
@@ -234,6 +244,7 @@ for orbit in np.unique(place.orbit):
     off = {i: detectors._db(detectors._average(place.power("VH", i), method.spec.kernel_radius_px))
            - usual["coef"]["VH"][0] for i in images}
     darkest = [min(brighter(off[i], usual, part) for i in learned) for part in sites]
+    own = [learned_from(learned, around(part)) if args.own else usual for part in sites]
     for i in images:
         day = f"{place.at[i]:%Y-%m-%d}"
         if place.at[i] < learned_until + timedelta(days=30):
@@ -246,16 +257,17 @@ for orbit in np.unique(place.orbit):
         for n, part in enumerate(sites):
             if not whole and np.isfinite(image["VH"][part]).mean() < 0.95:
                 continue
-            found = reported(image, usual, part)
+            found, says = reported(image, own[n], part)
             now = brighter(off[i], usual, part)
             darker = (now <= -MOST, now <= -MOST and now < darkest[n])
+            if args.own:
+                darker = (darker[0], says["too_dark_to_tell"])
             for d, (when, wet_ground, clear) in photographs.items():
                 if i not in beside(when):
                     continue
-                around = tuple(slice(max(p.start - AROUND, 0), p.stop + AROUND) for p in part)
                 known = clear[part] & ~always[part]
                 new, land = known & wet_ground[part], known & ~wet_ground[part]
-                compared.append((always[around].mean(), new.sum(), (found & new).sum(),
+                compared.append((always[around(part)].mean(), new.sum(), (found & new).sum(),
                                  land.sum(), (found & land).sum(), darker, day, d))
             if flood:
                 water = under_water(image, usual, part)

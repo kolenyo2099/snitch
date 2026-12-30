@@ -65,6 +65,10 @@ DIAGNOSTICS = {
                      "Look at a photograph of the site, for example with \"Vegetation loss\". If "
                      "the trees are gone, this method has nothing left to watch there. If they "
                      "still stand, this note goes away by itself."),
+    "TOO_DARK_TO_TELL": ("Frost, drought or a large flood",
+                         "Look at the weather there, at a photograph or at the news. In a flood "
+                         "much of the water may not be marked, and an alert can stay away. This "
+                         "note goes away by itself once an image looks normal again."),
     "AREA_EXCLUDED": ("Part of the site is left out",
                       "Changes on that ground are never reported. Raise the slope or height "
                       "limit of the method, or use a method without a terrain rule."),

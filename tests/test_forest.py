@@ -343,8 +343,8 @@ def woods(tmp_path, monkeypatch):
     con.close()
 
 
-def _site(con, version=None, **params):
-    now, r = db.now(), RECIPES["forest_disturbance_radar"]
+def _site(con, version=None, recipe="forest_disturbance_radar", **params):
+    now, r = db.now(), RECIPES[recipe]
     pid = con.execute(
         "INSERT INTO project(uuid,name,aoi_geojson,aoi_area_km2,analysis_crs,recipe_id,"
         "recipe_version,params_json,adapter_preference,schedule_cron,status,created_at,"
@@ -483,6 +483,28 @@ def test_a_dry_spell_is_no_clearing(woods, monkeypatch):
     assert not _alerts(con) and _problems(con)[whole].startswith("On the last 3 images, since ")
     _next(con, radar, m, monkeypatch)
     assert whole not in _problems(con), "it was weather after all"
+
+
+def test_a_flood_over_everything_is_told_though_nothing_is_marked(woods, monkeypatch):
+    """It looks like frost. The year before says how dark frost gets here, and what is darker than
+    that is told, until an image looks normal again."""
+    from snitch import notify
+    con, radar = woods
+    monkeypatch.setattr(dem, "hand_m", lambda crs, transform, shape, *a, **k: np.zeros(shape))
+    was = radar.newest()
+    radar.weather = lambda n: {was - 15: -3.2, was + 1: -3.0, was + 2: -4.2}.get(n, 0.0)
+    m = _watch(con, _site(con, recipe="flood_radar"))
+    dark = ("TOO_DARK_TO_TELL", "error")
+    m = _next(con, radar, m, monkeypatch)
+    assert not _alerts(con) and dark not in _problems(con), "there was a frost like that before"
+    m = _next(con, radar, m, monkeypatch)
+    assert not _alerts(con), "if this is a flood, no alert says so"
+    assert "less than usual came back. That is frost, a drought, or a flood" in _problems(con)[dark]
+    told = notify._trouble(con, con.execute("SELECT * FROM diagnostic WHERE code=?", dark[:1])
+                           .fetchall())
+    assert told.title == "Woods: frost, drought or a large flood"
+    _next(con, radar, m, monkeypatch)
+    assert dark not in _problems(con)
 
 
 def test_a_site_without_forest_is_told_so(woods):

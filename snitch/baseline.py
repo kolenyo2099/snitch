@@ -156,6 +156,8 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
             "detector_id": detector_id, "detector_version": detector_version,
             # Those that shaped it. Whatever is compared with it has to use the same.
             "settings": settings or {},
+            # What the method knows about whole images, and not of each place.
+            "darkest": baseline.get("darkest"),
             # The serving adapter: compared against each run's adapter so a run fed
             # by a different source than its baseline is flagged
             # (PROVENANCE_DISCONTINUITY). Baselines fitted before this field existed
@@ -182,6 +184,8 @@ def load(con, artifact_id: int) -> dict:
     meta = json.loads(row["meta_json"])
     out = {"n_obs": meta["n_obs"], "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None,
            "meta": meta}
+    if meta.get("darkest") is not None:
+        out["darkest"] = meta["darkest"]
     sky = {"coef": {}, "sigma": {}}
     coefs: dict[str, list[int]] = {}
     with rasterio.open(artifacts.local_path(con, artifact_id)) as src:

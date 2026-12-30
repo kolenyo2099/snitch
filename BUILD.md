@@ -410,16 +410,21 @@ places and then held against 15 others
 | 8 of forest elsewhere, real losses included | 14 → 0.1 % | 64 → 0.7 | 33 → 0.4 % |
 | 6 of fields, real losses included | 10 → 0.2 % | 82 → 4.7 | 47 → 1.5 % |
 
-Of the places that it confirmed in the random squares of forest 75 % (55 to 96 %) were real losses, judged
-by eye on photographs without knowing what any rule had said. In pasture, fields and orchards most of it is
-what farmers and summers do. Of the clearings on the twelve places it finds 80 in 100, version 1.1 found
-all. Where it is weak:
+Of the places that it confirmed in the random squares of forest 75 % (55 to 96 %) were real losses. That was
+judged on photographs by two AI agents, one of whom had written the rule. Neither was told what any rule had
+said about a place. In pasture, fields and orchards most of it is what farmers and seasons do. Of the
+clearings in natural forest it finds 99 of 100 at some time, but the rule was chosen on those squares. Among the
+twelve others only two plantations have clearings. There it finds 80 of 100, and version 1.1 found all. Where it
+is weak:
 
 - *Trees that shed their leaves on another day each year.* In a rubber plantation in Cambodia nearly half of
   the ground was confirmed as lost at some time. A spread by the time of the year would take three quarters
   of the wrong places away, and 19 % of the real ones with them ([one planned
   test](experiments/README.md#13-a-fair-test-does-it-help-to-know-the-season)). So it was left out.
-- *Few photographs to learn from.* A plantation in Sumatra had 22. Half of the clearings there were found.
+- *A plantation in Sumatra.* Half of the clearings there were found, and a fifth of their ground was outlined.
+  Why is not known. It had 22 photographs to learn from, fewer than any other place with clearings.
+- *Dry forest in a dry year.* In one of five squares in Bolivia 38 % of the forest that stood was confirmed as
+  lost at some time, nearly all of it between July and October 2024.
 - *The outline.* Where the usual spread is large, the threshold can cut through the middle of a clearing. In
   14 squares of forest nine tenths of the hectares cleared were outlined, in a dry forest in Bolivia half.
   Drawing the outline on to 0.7 of the threshold took in more that was wrong than right ([another planned
@@ -514,23 +519,35 @@ the site and two kilometres around it, with the hills that no flood reaches and 
 water, and at most 2.5 dB are taken off for it. The median is taken twice, with open water and without
 (see below), and what takes off less counts. Tried on squares of 2 km below the Kakhovka dam that
 broke in June 2023, and on the Platte River in Nebraska in spring 2019
-([experiments/](experiments/README.md#7-how-much-of-a-large-flood-is-marked)). The share of the water
-that is marked, in version 2.0 and now:
+([experiments/](experiments/README.md#7-how-much-of-a-large-flood-is-marked)). Of the ground that the
+published limits take for water if nothing counts as weather, so much is marked in version 2.0 and now:
 
-| Of the square under water | Kakhovka, 2.0 | now | Platte, 2.0 | now |
+| Of the square, water by those limits | Kakhovka, 2.0 | now | Platte, 2.0 | now |
 |---|---|---|---|---|
 | 2 to 20 % | 66 % | 85 % | 74 % | 80 % |
 | 20 to 35 % | 31 % | 69 % | 31 % | 76 % |
 | 35 to 50 % | 13 % | 63 % | | |
 | over 50 % | 1 % | 27 % | | |
 
+*Those limits do not see all water.* Held against photographs, 61, 43, 22 and 18 % of the new water was
+marked in four floods that had no part in making the method, and 11 to 37 % on six dates at the Platte
+([measurements](experiments/README.md#16-how-much-of-a-flood-is-marked-elsewhere-and-what-if-it-covers-everything)).
+Where 5 to 20 % of the ground is newly under water it was 18 %. So no mark is no proof of dry ground, and the
+description says so.
+
+*Too dark to tell.* A flood over nearly all of the land in sight looks like frost. So the method remembers how
+far the darkest of the images from which it learned lay below the usual, asked of the land alone and of all
+ground, whichever fell less. If a new image lies 2.5 dB or more below, and lower than any of those, a message
+says that this is frost, a drought or a large flood, and that radar cannot tell which (`TOO_DARK_TO_TELL`).
+It would have come in two of those four floods, and without a flood at one of 22 places.
+
 *Open water tells nothing about the weather.* The wind roughens it, and its echo rises and falls by
-several decibels. By the sea a flood on a calm day stayed unseen, a wood seemed to be felled in a storm,
-and a harbour to be busy. So R2, R4 and R7, and the radar of R6, take the weather from the land. Open water
-is ground whose usual echo in VH lies below −20 dB and whose echo in VV has varied by more than 1 dB: dry
-sand is as dark, but no wind moves it. At ten places by water, where that covers 50 to 70 % of the
-ground, what was taken for weather had been wrong by 1 to 2 dB, and is now wrong by less than 0.4
-([measurements](experiments/README.md#10-does-the-wind-on-open-water-pass-for-the-weather)). Fields that
+several decibels. By the sea a flood on a calm day could stay unseen, a wood could seem to be felled in a
+storm, and a harbour did look busy. So R2, R4 and R7, and the radar of R6, take the weather from the land. Open
+water is ground whose usual echo in VH lies below −20 dB and whose echo in VV has varied by more than 1 dB:
+dry sand is as dark, but no wind moves it. At seven places where water covers 50 to 70 % of the ground, what
+was taken for weather had been wrong by 1 to 2 dB in VV and by 0.1 to 1.3 in VH. Now it is less than 0.4 and
+0.3 ([measurements](experiments/README.md#10-does-the-wind-on-open-water-pass-for-the-weather)). Fields that
 are under water for a part of every year are hard for this method all the same: near Valencia, in the last
 months of 2024, it marked a quarter of the new water.
 
@@ -552,7 +569,8 @@ first, that of open water apart from that of the land, and the statistic is divi
 speckle a pixel varied during the baseline. In a town at peace (Uzhhorod, three periods) it confirmed 9 to
 16 places a year on 10 km², in five ports 6 to 13.
 Held against photographs, 37 of the 38 places of 2026 had changed more than four in five like patches
-of the town, most of them building sites (experiment 8).
+of the town, but 27 of them had done so the year before too. In 2022 and 2023 it was 13 of 21, and 10
+([experiments/](experiments/README.md#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town)).
 
 **R8. General change** (`seasonal_distance`). The distance from the seasonal curve in six bands
 together, each in units of its own spread, as in COLD (Zhu et al. 2020,
@@ -641,12 +659,12 @@ And what it marks where nothing was destroyed:
 
 The newest image alone comes to 3 to 10 places, 6 on average. Both tests together come to 9.
 
-In two of these towns the places were held against photographs. At about half of them something had
-been built or cleared. At the others nothing stood out, and some were winter weather
+In two of these towns the places were held against photographs. At roughly half of them, a quarter by a
+stricter measure, something had been built or cleared. At the others nothing stood out, and some look
+like winter weather
 ([experiments/](experiments/README.md#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town)).
-The test sees
-that something changed, and not what. And what changes in a town adds up over the years. So this is a
-method for a town where there is fighting, not for one that might see some.
+The test sees that something changed, and not what. And what changes in a town adds up over the years.
+So this is a method for a town where there is fighting, not for one that might see some.
 
 All of these towns had a part in choosing the averages. So the method was shown seventeen others
 afterwards: seven destroyed ones, named beforehand, and ten quiet ones of 30,000 to 500,000 people,
@@ -658,9 +676,11 @@ It does worse there:
   Soledar, 21% in Volnovakha, 11% in Izium and 4% in Lysychansk. In the middle that is 24%. With the
   newest image alone it is 2%.
 - *Quiet:* 2 to 19 confirmed places a year on 10 km². In seven of the nine that could be judged, 1 to 8%
-  of the ground was marked at some time. In a town in the west of China, where frost lasts for months,
-  it was 21%, and in one in Senegal, after the rains, 25%. The method compares with the whole year
-  before, and knows no seasons.
+  of the ground was marked at some time. In one in the west of China it was 21%, and in one in Senegal
+  25%. Quiet only means that nobody fought there. On half or more of the marked ground in the first,
+  photographs show a village pulled down, a new park and new buildings, and on a third of it in the second
+  new houses. On the rest nothing is to be seen. Part of it comes and goes with frost or rain, because
+  the method compares with the whole year before, and knows no seasons.
 
 Whether a town was destroyed shows best in how much ground is marked: of the 63 pairs of a destroyed and
 a quiet town it is more in the destroyed one in 55, and with the newest image alone in 42.5. The number
@@ -748,6 +768,7 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | `SCHEDULE_INVALID` | The schedule cannot be read |
 | `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
 | `WHOLE_FOREST` | On three images in a row the forest of a site as a whole returned 1.5 dB less than usual. That is a drought or frost, or all of it has been felled at once, and radar cannot tell which (R2) |
+| `TOO_DARK_TO_TELL` | An error, though the site is being watched: it is darker, as a whole, than on any image that "Flooding" learned from. That is frost, a drought or a flood over most of the land, and no alert may come of it (R4) |
 | `METHOD_UPDATED`, `MASK_UNAVAILABLE` | Good to know |
 | `MISREGISTRATION`, `SATURATION`, `DETECTOR_ASSUMPTION`, `PROVENANCE_DISCONTINUITY`, `BASELINE_SPANS_CONSTELLATION_EVENT` | A result is less sure |
 

@@ -15,15 +15,16 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: 31 % of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
-| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about two thirds to four fifths where less than half of the site is under water. Where more is, and in rice fields ([10](#10-does-the-wind-on-open-water-pass-for-the-weather)), still only a quarter |
-| [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Site activity: nearly always a building site. Battle damage: at about half of the places something new was built or cleared, at the others photographs show nothing | Nothing was changed. The methods say so |
+| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less. Of what the method's own limits take for water, a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): two thirds to four fifths of that, as long as less than half of the site is under water. But those limits do not see all water: on photographs it is less ([16](#16-how-much-of-a-flood-is-marked-elsewhere-and-what-if-it-covers-everything)) |
+| [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Roughly, at half of the places something had really changed, such as a new hall or a cleared yard. For site activity it was nearly all of them in one year, and a quarter in another. At the others photographs show nothing | Nothing was changed. The methods say so |
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
-| [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 dB |
+| [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where more than half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB in VV and by 0.1 to 1.3 dB in VH. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 and 0.3 dB |
 | [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
-| [12](#12-does-vegetation-loss-tell-a-felling-from-the-seasons) | Does "Vegetation loss" tell a felling from the seasons? | Hardly: on places where nothing is known to have gone it marked 15 % of the ground on the average photograph. Rewritten, it marks 1.0 %, on places that had no part in it. There it finds 80 of 100 clearings instead of all of them | R1, version 2.0. Where it still fails is in its description |
-| [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real |
-| [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) | Does battle damage do elsewhere what it did in its own towns? | No. Of seven other destroyed towns it marks 4 to 94 % of the ground, 24 % in the middle. Of nine quiet towns, drawn at random, it marks 1 to 25 %, the most where frost lasts for months and after a rainy season | The app and the documents say so. The averages stay: without them it is 2 % in the middle |
+| [12](#12-does-vegetation-loss-tell-a-felling-from-the-seasons) | Does "Vegetation loss" tell a felling from the seasons? | Hardly: on places where nothing is known to have gone it marked 15 % of the ground on the average photograph. Rewritten, it marks 1.0 %, on places that had no part in it. The price: in two plantations there it finds 80 of 100 clearings instead of all of them. In the squares of forest on which the rule was chosen it is 99 | R1, version 2.0. Where it still fails is in its description |
+| [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real, as two AI agents saw it |
+| [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) | Does battle damage do elsewhere what it did in its own towns? | No. Of seven other destroyed towns it marks 4 to 94 % of the ground, 24 % in the middle. Of nine towns without a war, drawn at random, it marks 1 to 25 %. In the two with the most some of that was real, such as a village pulled down | The app and the documents say so. The averages stay: without them it is 2 % in the middle |
 | [15](#15-how-much-of-a-clearing-does-vegetation-loss-outline) | How much of a clearing does "Vegetation loss" outline? | 91 % in 14 squares, but a fifth or a third in some places. To draw the outline on over what nearly reaches the limit takes in 172 ha more of the clearings and 771 ha of something else | Left out. The alert says how much ground right next to the outline lost nearly as much |
+| [16](#16-how-much-of-a-flood-is-marked-elsewhere-and-what-if-it-covers-everything) | How much of a flood is marked elsewhere, and what if it covers everything? | Of the new water on photographs 61, 43, 22 and 18 % in four floods. The largest share comes from a flood that stood for two months. If nearly all land in sight is under water, the method cannot tell it from frost | The app says how little it may mark, and sends a message when a site is darker than ever before (R4, version 2.2). In two of the four floods it would have come |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -40,15 +41,16 @@ So this says for each what its numbers are worth:
 | 4 Dating | five towns, with changes put in by calculation; for felled forest all squares | several limits | *none* |
 | 5 Images in place | two of the towns and two forests | four ways to move an image, several to find out how far | shifts of a known size, on other pieces of the same images |
 | 6 A damaged image | that one image | | 1,280 images of seven places by the water |
-| 7 Floods | the Dnipro and the Platte River | limits from 1.5 to 4 dB, three ways to tell what is dry | *none here.* Valencia came later (section 10), and much less is marked there |
+| 7 Floods | the Dnipro and the Platte River | limits from 1.5 to 4 dB, three ways to tell what is dry | *none here.* Valencia came later (section 10), and four other floods (section 16) |
 | 8 Quiet towns | nothing was chosen | | |
 | 9 Displaced images | windows in the middle of 27 places | four rules | windows in the corners, so other ground, but the same images |
 | 10 Open water | eight places | seven rules | Luleå and IJmuiden |
 | 11 White ground | all six places | seven rules | *none* |
 | 12 Vegetation loss | 36 places | a dozen variants | 15 places |
-| 13 A spread by season | twelve of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand: missed |
+| 13 A spread by season | thirteen of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand: missed |
 | 14 Battle damage elsewhere | nothing was chosen | | seven destroyed towns named beforehand, ten quiet ones drawn at random, marks set beforehand: it does worse there |
 | 15 Outlines | D2, P3 and a live site | three ways | 14 squares, one rule, a mark set beforehand: missed |
+| 16 Floods elsewhere | the Dnipro and the Platte River | one rule for the message. How floods are marked was left alone | four floods named beforehand and 22 places without one, two marks set beforehand: met, but one of them was badly set |
 
 - *The places were picked by hand,* except in sections 13 and 14: because something is known to have happened
   there, or because they are of a kind that gives trouble. "Of 100 clearings" means of those in these squares.
@@ -740,19 +742,20 @@ published rule marks if nothing is taken for weather. On the other days nothing 
 photograph shows the height of the flood below the dam: on 8 June there is nothing but cloud, and by
 the 18th most of the water had gone.
 
-**Result.** The share of the water that is marked ([results/floods.json](results/floods.json)), with open
-water told apart as in section 10 ("2.1 both"):
+**Result.** How much is marked of the ground that the published rule would take for water if nothing counted
+as weather ([results/floods.json](results/floods.json)). That is no share of the flood itself, see "Against
+photographs" below. Open water is told apart as in section 10 ("2.1 both"):
 
-| Of the square under water | Squares | Kakhovka, 2.0 | 2.1 | Squares | Platte, 2.0 | 2.1 |
+| Of the square, water by that rule | Squares | Kakhovka, 2.0 | 2.1 | Squares | Platte, 2.0 | 2.1 |
 |---|---|---|---|---|---|---|
 | 2 to 20 % | 42 | 66 % | 85 % | 116 | 74 % | 80 % |
 | 20 to 35 % | 36 | 31 % | 69 % | 40 | 31 % | 76 % |
 | 35 to 50 % | 18 | 13 % | 63 % | | | |
 | over 50 % | 15 | 1 % | 27 % | | | |
 
-On 12,484 squares without a flood, from eight towns and from the time before the two floods, something
-was marked on 208 with 2.0 and on 187 with 2.1, more than 1 % on 61 and 62. Two thirds of them are at
-Suceava, the worst in March 2022.
+On 12,484 squares without a flood, from eight towns, from the winter before the one flood and the weeks after
+the other, something was marked on 208 with 2.0 and on 187 with 2.1, more than 1 % on 61 and 62. Two thirds
+of them are at Suceava, in March 2022. The worst is one at Marinka on 21 April 2022: 10 %, with 2.0 it was 4.
 
 What follows was tried before section 10. The numbers then were within 3 of those above.
 
@@ -774,9 +777,19 @@ What follows was tried before section 10. The numbers then were within 3 of thos
   are floods in winter as well.
 - *Taking the brightest quarter of the site for dry.* Ends at the same value.
 
-**Against photographs.** On the Platte River the water of three dates in April and May 2019 can be seen.
-With the flooded ground left out of the median, 44, 61 and 61 % of the new water is marked, instead of
-42, 54 and 58 %. Of what is marked, 13, 25 and 23 % looks dry there, instead of 12, 22 and 22 %.
+**Against photographs.** On the Platte River six photographs show water within 60 hours of a radar image, over
+the whole 8 km (`flood.py platte --wet 2019-03-14 2019-06-30 --photographs --edges`, "photographs platte"):
+
+| Radar image of 2019 | 18 March | 30 March | 16 April | 23 April | 5 May | 27 June |
+|---|---|---|---|---|---|---|
+| Of the new water marked, 2.0 | 0 % | 12 % | 21 % | 15 % | 33 % | 30 % |
+| 2.1 | 11 % | 30 % | 36 % | 16 % | 25 % | 37 % |
+| Of what 2.1 marks, dry | 6 % | 1 % | 32 % | 2 % | 6 % | 15 % |
+
+So the table above flatters the method. Most of what it misses here, the published limits do not see either.
+On 18 March it marked 3 % of what those limits take for water in the three squares that were mostly under
+water. (This paragraph used to say that 44, 61 and 61 % of the new water were marked on three dates. That came
+from a quick script that is not kept, and could not be repeated.)
 
 **Snitch as a whole.** `replay.py oleshky8 2023-05-20 50 --recipe flood_radar --orbit N` watches the middle
 4 km. Ground in a confirmed alert (`flood-as-they-lie` and `flood-2.1` in
@@ -796,8 +809,8 @@ was sent, about that image, and none about the 24 others that were judged.
 under water, and at most 2.5 dB. Since section 10 it is asked of the land and of all ground, and what takes
 out less counts.
 
-**Not settled.** Where more than half of a site is under water, three quarters of it are still missed.
-The result says so when much was taken for the weather.
+**Not settled.** Where more than half of a site is under water, most of it can be missed. Since version 2.2 a
+message says when the site is darker than ever before (section 16).
 
 ## 8. What do battle damage and site activity mark in a quiet town?
 
@@ -810,6 +823,8 @@ confirmed place is compared with 300 patches of the same town, of the same shape
 random. If the marks were chance, one in five would have changed more than 80 % of such patches. Radar
 marks tend to lie on large buildings and yards, though, which may change more than gardens in any
 year. So the same places were also compared between two photographs from before anything was marked.
+The last photograph is of 30 September 2026. Six of the 31 places of battle damage in 2026, and five of
+the 38 of site activity, were first reported after it.
 
 **Battle damage** ([results/photographs.json](results/photographs.json)). Places that changed more than
 80 % of like patches, and more than 95 %:
@@ -822,13 +837,15 @@ year. So the same places were also compared between two photographs from before 
 | together | 62 | 12 and 3 | 26 and 12 | 43 and 25 |
 
 - At about half of the places something had really changed. That is what it takes to get from 26 to 43,
-  if such a change always comes out above the 80 %.
+  if such a change always comes out above the 80 %. By the 95 % it is a quarter. Neither is an exact number.
+  In section 14 a village of 40 ha was pulled down, and that came out at only 50 %.
 - What it was can be seen in the pictures that the script writes: new blocks of flats, halls, a sports
   ground, a yard cleared next to a shopping centre.
 - The doubt was right. Held against chance alone, six in ten would have passed for real.
 - At the others nothing stands out in the photographs. Eight of the places in Uzhhorod in 2026 were first
   seen between 6 and 19 January. Four of those cover 6 to 36 ha each, in patches scattered over the whole
-  town, which is what winter weather does.
+  town, which is what winter weather does. Yet five of the eight lie above the 80 %, where chance would have
+  one or two.
 - With the images where the archive put them (experiment 5), Suceava had 7 confirmed places and 6 of them
   above 80 %. The 7 that came with moving them add only 2.
 
@@ -841,8 +858,11 @@ year. So the same places were also compared between two photographs from before 
 
 In 2026 something is to be seen at nearly every place: a sports field on which a building stands now, a
 large building site at the airfield, new halls. That there was already much to see there the year before
-fits: where people build, they build for years. In 2022–23 it is less clear. Its photographs are two
-years apart, and in two years every town changes a little everywhere.
+fits: where people build, they build for years. By the same sum as above, nine in ten of those that had
+not changed before changed then. In 2022–23 it was a quarter. Its photographs are two years apart, and in
+two years every town changes a little everywhere. So how much of it is real is not settled by one town and
+one orbit, and that "nearly always a building site" stands behind such a mark, as was said here before,
+was never measured.
 
 **Decision.** Both methods stay as they are. They say that they see change and not why, and what is behind
 their marks in a quiet town.
@@ -941,7 +961,8 @@ The last two were read when the rule had been chosen.
 **Method.** `water.py` asks what the weather did in overlapping squares of 2.5 km (Gaza and Ternopil: 1.5 km),
 once of all ground and once of what a rule leaves of it. The truth is what the land alone did, which is
 known from the yearly land cover map. So far off was the answer in VV, in decibels, from all ground → with
-the rule that Snitch uses now ([results/water.json](results/water.json)):
+the rule that Snitch uses now ([results/water.json](results/water.json)). In VH, by which floods are told, it
+was less: 0.4 to 1.3 where 50 to 60 % is water and 0.1 to 0.9 where 60 to 70 % is, now less than 0.3.
 
 | Of the square, water | 2 to 20 % | 20 to 40 % | 40 to 50 % | 50 to 60 % | 60 to 70 % | 70 to 80 % | 80 to 98 % |
 |---|---|---|---|---|---|---|---|
@@ -983,7 +1004,8 @@ by more than 1 dB. If less than 4 ha are left without it, all ground counts afte
 little about the weather. So the weather is asked for twice, of the land and of all ground, and the answer
 that takes out less counts. Around Valencia, five radar images of November and December 2024 were held
 against photographs of up to 60 hours before or after (`flood.py valencia8 --dry … --seen …`). So much of
-the new water was marked, and of the ground that had stayed dry:
+the new water was marked, and of the ground that had stayed dry (the hectares are added up over all dates, and
+over squares that overlap):
 
 | Of what is in sight, always water | New water | from all ground | from the land alone | what takes out less | Dry ground marked as well |
 |---|---|---|---|---|---|
@@ -1024,6 +1046,10 @@ more than 1 % ([results/floods.json](results/floods.json), "2.1 before", "2.1 wa
 | `oleshky8` | 539 | 14 and 0 | 14 and 0 | 14 and 0 |
 | `platte` | 245 | 13 and 5 | 11 and 3 | 15 and 5 |
 | `valencia8` | 588 | 166 and 107 | 117 and 68 | 229 and 150 |
+
+In section 7 something was marked on 1.5 % of the squares without a flood. Here it is 39 % at Valencia, 38 % at
+Ream, 22 % at Duqm, 18 % at Luleå, 13 % at Odesa and 7 % at IJmuiden. And the rule that was chosen marks more
+than the two others at Luleå and at Valencia.
 
 Not all of that is for nothing. At Ream about half of it is the harbour's building site, where some 20 ha were
 filled and levelled: smooth ground is as dark as water. The other half are bare plots inland, in the dry
@@ -1148,11 +1174,19 @@ not counted: much of its green was really destroyed, and it is not known here wh
 method learned from the two years before, or from up to four where they show too little. 36 of the squares
 were used to choose the new rule. 15 others were set apart and first looked at when it was committed
 (`881d4a3`). When forest was cleared is known from section 1, with the corrected dates. After a fire, what
-lacks half of its green a year later counts as gone. Everywhere else a confirmed place counts as one for
-nothing. That is too strict, some of them are real. Most of all in Pará, where the fires of autumn 2024 went
-through forest without felling it. In `P5` version 2.0 confirms 194 of 750 ha of standing forest in November
-2024, and eight months later that ground still had less green than the forest around it. It counts as for
-nothing here all the same.
+lacks half of its green a year later counts as gone. A clearing counts as found once a fifth of it is marked,
+or half a hectare where that is less (the average one has 5.9 ha). Everywhere else a confirmed place counts as
+one for nothing. That is too strict, some of them are real, and in three squares most of them:
+
+| | "Standing" forest | Confirmed as lost by 2.0 | Most of it on | What the photographs show |
+|---|---|---|---|---|
+| `C1`, Congo | 306 ha | 205 ha | 10 November 2025 to 9 January 2026 | felled, and green again in April. Section 1 had missed that |
+| `P5`, Pará | 750 ha | 217 ha | 18 November 2024 | a fire went through it. Eight months later it still had less green than the forest around it |
+| `V0`, Bolivia | 2,266 ha | 397 ha | 21 to 29 December 2026 | the clearing in the live site, too fresh for the rule by which section 1 dates |
+
+The blind look at photographs in section 1 also had 15 pieces of such ground among its places, five each from
+`P5`, `V0` and `G1`. Of those in `P5` four had burnt and one could not be told, of those in `V0` four had
+changed, but of those in `G1` only one. In the tables all of it counts as for nothing all the same.
 
 **The rule (version 2.0).** One wave a year for every pixel and no trend. The loss of NDVI and of the burn
 ratio is asked for in two ways, and both indices have to show it: how many times further from the curve than
@@ -1163,10 +1197,14 @@ without much green is not judged.
 **Result on the 15 places that had no part in choosing it**
 ([results/vegetation.json](results/vegetation.json), `vegetation.py table`):
 
-| | Of 86 clearings, found on the first image / within three / ever | Of 2,251 ha burnt, the same | Marked on the average image | On the worst | Places a year on 10 km², reported | Confirmed | Still so a year later | Ground ever confirmed |
+| | Of 86 clearings in two plantations, found on the first image / within three / ever | Of 2,251 ha burnt, the same | Marked on the average image | On the worst | Places a year on 10 km², reported | Confirmed | Still so a year later | Ground ever confirmed |
 |---|---|---|---|---|---|---|---|---|
 | Version 1.1 | 97 / 98 / 100 % | 100 / 100 / 100 % | 15 % (7.7 to 24 %) | 93 % | 95 | 81 (60 to 106) | 13 | 48 % (33 to 64 %) |
 | **Version 2.0** | 72 / 77 / 80 % | 99 / 99 / 100 % | 1.0 % (0.55 to 1.6 %) | 52 % | 33 | 21 (13 to 30) | 4.3 | 7.7 % (4.1 to 12 %) |
+
+In brackets is where 90 of 100 results lie when the 12 places without a fire are drawn again and again. *Still
+so a year later* is not known for a fifth of the confirmed places, because no photograph shows them then. Of
+the others it is 18 % with version 1.1 and 26 % with 2.0.
 
 One by one, version 1.1 → 2.0, where no fire had been. *Marked* is the share of the ground on the average
 image, *confirmed* are places a year on 10 km²:
@@ -1186,7 +1224,24 @@ image, *confirmed* are places a year on 10 km²:
 | `gippsland` | pasture and fields, Australia | 42 | 27 % → 2.6 % | 59 % → 9.7 % | 82 → 32 | 76 % → 15 % |
 | `almonds` | orchards and fields, California | 199 | 10 % → 1.5 % | 28 % → 6.0 % | 63 → 19 | 52 % → 10 % |
 
-It does worse there than where it was chosen, as was to be expected:
+All 86 clearings lie in two of these places. Of the 48 in the rubber of `K2` version 2.0 finds 92, 96 and 100
+%, of the 38 in the pulpwood of `R1` 47, 53 and 55. There was no natural forest with clearings among them.
+
+The burnt ground is one fire, more or less: 2,056 of the 2,251 ha are on Rhodes. One by one, on the first image
+/ within three / ever, with the four places that had a part in choosing the rule (*) and that this section had
+left out:
+
+| | | | Version 2.0 | General change | Fire and burnt ground |
+|---|---|---|---|---|---|
+| `rhodes` | pine wood, burnt | 2,056 ha | 99 / 99 / 100 % | 63 / 71 / 100 % | 100 / 100 / 100 % |
+| `jasper` | conifers, burnt | 192 ha | 97 / 98 / 100 % | 44 / 67 / 99 % | 91 / 97 / 98 % |
+| `palisades` | hills, burnt | 3 ha | 84 / 95 / 100 % | 28 / 54 / 100 % | 74 / 78 / 89 % |
+| `dadia` * | pine wood, burnt | 1,170 ha | 98 / 98 / 98 % | 10 / 32 / 93 % | 98 / 99 / 99 % |
+| `altadena` * | hills, burnt | 120 ha | 100 / 100 / 100 % | 68 / 87 / 100 % | 75 / 76 / 82 % |
+| `landiras` * | pine wood, burnt | 105 ha | 84 / 86 / 91 % | 4 / 20 / 88 % | 92 / 92 / 93 % |
+| `gruenheide` * | pine wood, felled in winter | 157 ha | 48 / 50 / 98 % | 50 / 52 / 99 % | 7 / 8 / 65 % |
+
+On the 12 places without a fire it does worse than where it was chosen, as was to be expected:
 
 | The places on which it was chosen | Clearings found | Marked on the average image | Confirmed places a year on 10 km² | Ground ever confirmed |
 |---|---|---|---|---|
@@ -1200,6 +1255,9 @@ It does worse there than where it was chosen, as was to be expected:
 | **all 32** | 99 / 99 / 100 % → 96 / 98 / 99 % | 26 % → 0.75 % | 89 → 18 | 69 % → 6.1 % |
 | **the 12 others** | 97 / 98 / 100 % → 72 / 77 / 80 % | 15 % → 1.0 % | 81 → 21 | 48 % → 7.7 % |
 
+Without the three squares in which most of it is real the others on which it was chosen come to 0.68 %, 16
+places and 4.7 %. The 7.5 % of "other rain forest" is `C1` alone, the five others have 1.1.
+
 The 30 squares of section 13 were drawn at random, and had no part in this either. There the average
 photograph marks 1.2 % of tropical forest instead of 14 %, 0.12 % instead of 14 % of forest elsewhere and 0.23
 % instead of 10 % of fields, real losses included. Confirmed are 19, 0.7 and 4.7 places a year on 10 km²
@@ -1209,19 +1267,26 @@ instead of 89, 64 and 82, and in the squares of forest about three quarters of t
 
 - *Trees that shed their leaves on another day each year.* In the rubber of `K2` it is hardly better than the
   former version. Nearly half of the ground is confirmed as a loss at some time. Section 13 is about that. It
-  is as bad in what is left of the dry forest of `G1`: 38 % of the ground is confirmed at some time.
-- *Few photographs to learn from.* `R1` in Sumatra had 22. Of its 38 clearings it finds 53 in 100 within three
-  images. The former version found every one, and marked a fifth of everything else.
-- *The outline.* A clearing counts as found once a fifth of it is marked, and this measure hid that much of
-  the rest may not be. Of the hectares cleared in the squares of forest it outlines 90 % of 5,660, but only 21
-  % in `R1`, 35 % in `V2`, 66 % in `V1`. In the live site in Velasco, at 10 m, it was 24, 63, 64 and 46 % on
-  four dates. So the size in a message can be half of the truth, or a fifth. Section 15 is about that.
+  is as bad in what is left of the dry forest of `G1`: 38 % of the ground is confirmed at some time, nearly all
+  of it in the dry months from July to October 2024.
+- *A plantation in Sumatra.* In `R1` it finds half of the clearings and outlines a fifth of their ground. The
+  former version found every one, and marked a fifth of everything else. Why is not known. There were 22
+  photographs to learn from, fewer than at any other place with clearings. But `C1` and `U1` had 36 and 39, and
+  all but two of their 200 clearings were found on the first image.
+- *The outline.* A clearing that counts as found can be outlined in a small part. Of the hectares cleared in the
+  squares of forest it outlines 90 % of 5,660 on the best of the first three images, but only 21 % in `R1`,
+  35 % in `V2`, 66 % in `V1`. In the live site in Velasco, at 10 m, it was 24, 63, 64 and 46 % on four dates.
+  So the size in a message can be half of the truth, or a fifth. Section 15 is about that.
 - *Farmland.* In pasture in Ireland and Australia and among the almonds of California 10 to 15 % of the ground
-  is confirmed at some time. 21 of those places were looked at. Nearly all are what farmers and summers do: a
-  meadow mown or ploughed, grass that dried up, a harvest earlier than in the years before, orchards without
-  leaves. That is a change, but no lasting loss: a year later a fifth of them is still so.
+  is confirmed at some time, in 538 places. An AI agent looked at 21 of them, seven from each square, drawn at
+  random. 19 are what farmers and seasons do: a meadow mown or ploughed, grass that dried up, a field left bare,
+  orchards without leaves. Two could not be told. It is a change, but seldom a lasting one: of the 409 of which
+  that is known 107 were still so a year later (13 % in Ireland, 30 in Australia, 41 among the almonds).
 - *Grass that burns.* In the Cerrado of Brazil it confirms 33 places a year on 10 km² and in the Serengeti 13.
   Hardly any of them is still bare a year later.
+
+(Section 13 asks something else, namely whether green was really gone, for whatever reason and however briefly.
+There grass that burnt or dried up counts as real.)
 
 **Tried when choosing it,** all of them on the 36 places, and here also on those that had no part. (Without
 the places after a fire or a felling, in both halves of the table.)
@@ -1251,7 +1316,8 @@ the places after a fire or a felling, in both halves of the table.)
 | Water extent | 0 / 0 / 0 % | 0.19 % | 6.0 | 0 / 0 / 0 % | 0.05 % | 8.3 | 0 / 1 / 3 % |
 | Construction | 40 / 52 / 73 % | 0.42 % | 1.8 | 52 / 60 / 74 % | 0.40 % | 4.2 | 17 / 18 / 98 % |
 
-- *General change* sees a fire late. The first suspicion was its rule for shadows, as burnt ground is darker.
+- *General change* sees a fire late, later still in the four places left out of this column (table above). The
+  first suspicion was its rule for shadows, as burnt ground is darker.
   That was wrong: the rule hides about a tenth of it. A fire changes two of the six colours a lot and the
   others hardly at all, and the method asks how far off all six are on average. For fires there is *Fire and
   burnt ground*.
@@ -1259,13 +1325,17 @@ the places after a fire or a felling, in both halves of the table.)
   and Peru are left out, where forest burnt in 2024) it confirms 12 places a year on 10 km², 49 in the pasture
   of `limerick`, 46 in the rubber of `K2` and 40 around the clearings in `C1`.
 - *Water extent* confirms nothing in 24 of the 44 places without a fire, but 64 places a year on 10 km² in the
-  fields of `punjab` and 56 in `vindeln` in northern Sweden. *Construction* confirms 3 a year, most of them
-  around the clearings in `C1` (54 a year).
+  fields of `punjab` and 56 in `vindeln` in northern Sweden. *Construction* confirms 3 a year, 484 places in
+  all: 91 in the pasture of `limerick`, 42 in `gippsland`, 40 in `V0`, 35 in `C1`. There the rate is highest,
+  54 a year on what little forest was left between the clearings.
 - What lies behind that was not looked at. The descriptions of the four methods have these numbers now.
+- Of what *General change* confirms, 35 % of the places that could be seen again a year later still looked
+  different then, of *Construction* 21 %, of *Fire and burnt ground* 9 %.
 
 **How sure this is.** What burnt was found with the method's own curve, a year later. So the numbers for fires
 say how soon it saw them, and not whether. Clearings were dated with the same photographs that the method
-reads, though by another rule. Only for radar are they an independent check.
+reads, though by another rule. Only for radar are they an independent check. And where that rule missed a
+felling, as in `C1`, a method that saw it was blamed for it.
 
 **Decision.** Version 2.0 is in use. Nothing about the rule was changed after the 15 places had been looked
 at. What the method cannot do is in its description.
@@ -1274,9 +1344,10 @@ at. What the method cannot do is in its description.
 
 **Why.** In a plantation that sheds its leaves (`K2`, section 12) version 2.0 of "Vegetation loss" fails:
 46 % of the ground that still stands was at some time confirmed as a loss. So 33 variants of the rule were
-tried, on `K2` itself and eleven of the old places, and some of them take nearly all of that away. That says
-little. Out of 33 rules one always does well on the places they are tried on. Hence this test, on squares that
-nobody picked, of one rule, with a mark that was set beforehand.
+tried on `K2` itself, 31 of them on five of the other old places as well and eight on another seven
+([results/seasonal_trial.json](results/seasonal_trial.json)), and some of them take nearly all of that away.
+That says little. Out of 33 rules one always does well on the places they are tried on. Hence this test, on
+squares that nobody picked, of one rule, with a mark that was set beforehand.
 
 **The plan.** Written and committed before any of the squares was drawn (`drawn.py`).
 
@@ -1341,9 +1412,10 @@ dry forest and fields in Brazil, where 84 of the 156 places lie that the new rul
 are AI agents, and may be wrong in the same way. Nobody trained in reading satellite images has looked.
 
 **What else this tells about version 2.0.** It is the first look at places that nobody picked. Of what it
-confirms in ordinary forest 75 % is real (55 to 96 %; by the second reader 77 %). In 9 of the 24 squares of
-forest it confirmed nothing in two and a half years. And it marks far less than its predecessor there too
-(real losses are in these numbers):
+confirms in ordinary forest 75 % is real (55 to 96 %; by the second reader 77 %). Much of what is not lies in
+one square: without `T15` it is 90 % (79 to 98). Without the 8 verdicts of which the first reader was not sure
+it is 68 % (43 to 93). In 9 of the 24 squares of forest it confirmed nothing in two and a half years. And it
+marks far less than its predecessor there too (real losses are in these numbers):
 
 | Squares drawn at random | Rule | Ground marked on the average photograph | on the worst | Confirmed places a year on 10 km² | Ground ever confirmed |
 |---|---|---|---|---|---|
@@ -1431,15 +1503,24 @@ where the archive put it.
   Lysychansk.
 - *Quiet.* In the middle of the nine there are 9 confirmed places a year on 10 km², so not above 15. The most
   are 19, in Tiébo.
-- *Much marked ground does not prove that a town was destroyed.* In Tiébo and Qiaotou 25 and 21 % of the
-  ground was confirmed at some time, though nothing is known to have happened there. That is more than in
-  Soledar, Volnovakha, Izium or Lysychansk. Of the 63 pairs of a destroyed and a quiet town more is marked in
-  the destroyed one in 55.
+- *Much marked ground does not prove that a town was destroyed.* In Tiébo and Qiaotou, where there was no war,
+  25 and 21 % of the ground was confirmed at some time. That is more than in Soledar, Volnovakha, Izium or
+  Lysychansk. Of the 63 pairs of a destroyed and a quiet town more is marked in the destroyed one in 55.
 - *Seasons.* (Looked at when the result was known.) In Qiaotou, high up in the west of China, the marked
   ground grew to 15 % by March and fell to 5.0 % in April. In both winters the town as a whole returned up to
   1 dB less than usual, which looks like frost. In Tiébo, in the Sahel, marks come after the rains: 20 % in
   October 2026, none in February. The method holds every image against the whole year before, and knows no
-  seasons.
+  seasons. But most of what is marked in the end does not come from that, see next.
+- *What was there?* An extra look at these two towns, also made when the result was known: not planned, not
+  blind, by an AI agent on photographs with pixels of 10 m. Quiet had only meant that nobody fought there. In
+  Qiaotou 84 of the 166 ha had clearly changed. A village was pulled down (40 ha), cleared ground became a park
+  and houses (39 ha), and a large building went up (4 ha). 57 ha had changed probably or in part, 5 could not be
+  told, and on 21 nothing was to be seen. In Tiébo new houses had gone up between the older ones at the edges of
+  the town, on 67 of the 216 ha, and a pond was partly filled (8 ha). 11 ha could not be told. On the other
+  130, in the middle of the town, nothing was to be seen, and why radar marked that is not known. So half or
+  more was real in the one, a third at most in the other. The seven other quiet towns were not looked at. The
+  measure of section 8 says less: 5 of 15 places in Qiaotou above the 80 % (chance: 3) and 10 of 21 in Tiébo
+  (4), where in the two years before it was 8 and 4.
 - *Slow.* The fighting over Mariupol ended in May 2022. On the images of May 24 % was marked, in July 38 %, in
   December 44 % and in March 2023 62 %. Over Siverskodonetsk it ended in June 2022, with 0.5 % marked. In
   August it was 11 %, in December 20 % and in March 2023 30 %. What is added so late may as well be the
@@ -1465,10 +1546,10 @@ about as many messages as a destroyed one.
 
 **What follows,** as planned. The middle of the seven lies below 37 %. So the app, the README and BUILD.md now
 say that the method can find nearly all of a destroyed town or next to nothing, and that it can mark up to a
-quarter of a quiet one where winters are long or a rainy season follows a dry one. 3.0 marks 13 times as much
-as 2.0 in the middle of the seven, more than the two that were asked for. So the averages stay. But whoever
-gets an alert has to know that quiet towns bring them too. So its text says that now, and not only the
-description of the method.
+quarter of a town in which nobody fought. (For a few hours they gave frost and the rainy season as the reason.
+Nobody had looked at a photograph then.) 3.0 marks 13 times as much as 2.0 in the middle of the seven, more
+than the two that were asked for. So the averages stay. But whoever gets an alert has to know that quiet towns
+bring them too. So its text says that now, and not only the description of the method.
 
 **Not settled.** Why so much is found in one town and so little in another. How much of each lies in ruins is
 not known here, and the squares lie around the middle of the towns, not around the fighting. And whether it
@@ -1494,8 +1575,8 @@ below it. The message says "199 hectares".
   of the live clearing outlined, instead of 82 to 95 %. This one: D2 81 → 93 % outlined, but also 2.9 → 6.5 %
   of the ground where nothing went, and P3 100 % as before, with 9 instead of 4 % beyond the edge.
 - *Squares.* The 14 others with known clearings: P1, P2, P4 to P6, L1, M1, C1, K1, U1, U2, G1, K2 and R1, at
-  20 m as in section 12. And G1 and C1 at 10 m, as Snitch works. V0 to V2 lie beside the live site and do not
-  count.
+  20 m as in section 12. And G1 and C1 at 10 m, as Snitch works. V0 is the live site itself, V1 and V2 lie
+  beside it. They do not count.
 - *Measure.* In hectares, `vegetation.py outlines`. *Gained* is what is outlined more of the clearings, each
   on the best of its first three clear images. *Wrong* is what the outlines take in more beyond the edge of a
   clearing (20 m), and more in the outlines of confirmed places where nothing went.
@@ -1516,8 +1597,12 @@ against 39 in `G1`, 23 against 29 in `C1`.
 | `C1`, 10 m | 1,380 ha | 1,336 ha, 97 % | 1,359 ha, 98 % | 147 → 166 ha | 252 → 262 ha |
 
 What the plan had not expected: at 20 m version 2.0 already outlines 91 % of what was cleared in these
-squares. It fails in some places, not everywhere: 21 % in `R1`, where it had few photographs to learn from,
-and 35 and 66 % in `V2` and `V1` beside the live site.
+squares. It fails in some places, not everywhere: 21 % in `R1`, and 35 and 66 % in `V2` and `V1` beside the
+live site.
+
+(Found later: most of "where nothing went" in `C1` had been felled after all, see section 1. That concerns 13
+of the 771 ha, and 10 of the 29 in `C1` at 10 m. Without them the new rule would gain more there than it takes
+in wrongly, but not in `G1`, and over the 14 squares it would still be 172 against 758.)
 
 **Decision.** The outline stays as it is. The description of the method says that it can leave out half of a
 clearing. And where ground connected with the outline reaches 0.7 of the limit and is at least a quarter as
@@ -1619,6 +1704,9 @@ when it cannot tell.
 .venv/bin/python experiments/flood.py oleshky8 --wet 2023-06-06 2023-06-20
 .venv/bin/python experiments/flood.py valencia8 --dry 2024-09-16 2024-09-26 \
     --seen 2024-11-10 2024-11-30 2024-12-15 2024-12-20                 # against photographs
+.venv/bin/python experiments/fetch.py palamas 22.083 39.467 2023-09-06 2023-10-01 --km 8
+.venv/bin/python experiments/flood.py palamas --wet 2023-09-06 2023-09-30 --photographs --edges --tag elsewhere
+.venv/bin/python experiments/flood.py --table                          # section 16
 .venv/bin/python experiments/water.py try lulea ijmuiden
 .venv/bin/python experiments/water.py table
 .venv/bin/python experiments/white_ground.py fetch gruenheide 13.800 52.395 2018-01-01 2022-10-01

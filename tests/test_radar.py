@@ -283,9 +283,11 @@ def test_a_calm_sea_does_not_hide_a_flood(bay):
     base = _fitted(det, stack)
     for wind in (-4.0, 0.0, 4.0):
         now = _coast(np.random.default_rng(8), land, wind, moved=np.where(wet, -5.0, 0.0))
-        marked = det.score(400.0, now, base, {"threshold": 1.25}).score >= 1.25
+        r = det.score(400.0, now, base, {"threshold": 1.25})
+        marked = r.score >= 1.25
         assert marked[56:104, 16:54].mean() > 0.85, wind
         assert marked[:44].mean() < 0.01 and marked[:, 72:].mean() < 0.01, wind
+        assert not r.aux["too_dark_to_tell"], wind
 
 
 def test_a_river_tells_that_a_large_flood_is_no_frost():
@@ -299,6 +301,25 @@ def test_a_river_tells_that_a_large_flood_is_no_frost():
     r = det.score(400.0, _coast(rng, land, moved=np.where(wet, -5.0, 0.0)), base,
                   {"threshold": 1.25})
     assert (r.score >= 1.25)[:, 6:60].mean() > 0.85 and not r.notes
+
+
+@pytest.mark.parametrize("fallen, dark", [(-1.0, False), (-3.2, False), (-5.0, True)])
+def test_darker_than_ever_may_be_a_flood_or_not(fallen, dark):
+    """Khairpur Nathan Shah, August 2022, and the valley of the Platte in March 2019: nearly all the
+    land in sight was under water, which looks like frost. The year before tells how dark frost
+    gets there. Anything darker cannot be told, and that has to be said."""
+    det, stack = S1RatioFlood(), _stack(20, shape=(80, 80))
+    for pol in ("VV", "VH"):
+        stack[5][1][pol] *= _db(-3.5)            # one frozen day
+    base = _fitted(det, stack)
+    assert base["darkest"] == pytest.approx(-3.5, abs=0.15)
+    now = {pol: v * _db(fallen) for pol, v in _stack(1, shape=(80, 80))[0][1].items()}
+    r = det.score(400.0, now, base, {"threshold": 1.25})
+    assert r.aux["too_dark_to_tell"] is dark
+    assert r.aux["darker_by_db"] == pytest.approx(-fallen, abs=0.15)
+    assert any("cannot tell which it is" in n for n in r.notes) is dark
+    del base["darkest"]                          # learned before this was asked
+    assert not det.score(400.0, now, base, {"threshold": 1.25}).aux["too_dark_to_tell"]
 
 
 def test_waves_are_no_activity_in_a_harbour(bay):

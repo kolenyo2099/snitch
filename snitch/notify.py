@@ -765,6 +765,9 @@ def _trouble(con, rows) -> Message:
     only = names.get(next(iter(sites))) if len(sites) == 1 else None
     title = (f"{only['name']} is not being watched properly" if only else
              "Snitch needs attention")
+    if only and {r["code"] for r in rows} == {"TOO_DARK_TO_TELL"}:      # it may be the flood
+        what = explain.problem_title("TOO_DARK_TO_TELL")
+        title = f"{only['name']}: {what[:1].lower()}{what[1:]}"
     text = items[0] if len(items) == 1 else "\n".join(f"• {i}" for i in items)
     return Message(
         id="problem-" + _digest(f"{r['id']} {r['notified_at']}" for r in rows),

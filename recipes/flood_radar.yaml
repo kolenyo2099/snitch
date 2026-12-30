@@ -1,12 +1,13 @@
 id: flood_radar
-version: "2.1"
+version: "2.2"
 display_name: "Flooding"
 plain_question: "Is this area flooded?"
 how: >-
   Open water throws a radar beam away from the satellite, so flooded ground turns dark on a radar
   image. Every new image is compared with the ground's own past. Ground that is much darker than
   usual, by more than it normally varies, counts as flooded. What gets darker everywhere, here and
-  two kilometres around, is taken for frost or drought.
+  two kilometres around, is taken for frost or drought. If all of it is darker than it ever was in
+  the year that Snitch learned from, a message says that this may be a flood as well.
 sensor: S1
 detector: s1_ratio_flood
 resolution_m: 10
@@ -34,6 +35,8 @@ upgrade:
     reset: [threshold, exit_ratio]
   - to: "2.1"
     note: "Part of a large flood used to be taken for the weather. Where water covered a quarter of a site, up to two thirds of it were not marked, and where it covered most of a small site, hardly any was. Now the land around tells what the weather did, and what is under water does not count for that. The archive also does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared, so that river banks and the edges of fields no longer look like water because of that. And the wind on open water no longer passes for the weather: by the sea, a flood on a calm day could stay unseen."
+  - to: "2.2"
+    note: "A flood over most of the land in sight looks like frost or drought, and next to nothing of it is marked. Nobody was told then. Now a message is sent when the site and the land around it are darker than on any image of the year that Snitch learned from. What is marked has not changed."
 default_provenance:
   threshold: literature
   threshold_mode: literature
@@ -49,11 +52,12 @@ reference:
   url: "https://doi.org/10.1109/TSMC.1979.4310076"
   note: "1.25 is the UN-SPIDER recommended ratio of backscatter after to before, both in decibels and averaged over 50 m. Ground must also lie two of its own normal spreads below its history, after DeVries et al. (2020), doi:10.1016/j.rse.2020.111664. In otsu mode the per-scene threshold is recorded on the run."
 limitations:
-  - "It sees the site every six to twelve days. A flood that comes and goes in between leaves no trace."
+  - "It marks only a part of a flood, and that nothing is marked does not prove that the ground is dry. Of the new water that photographs show, it marked 61% in a flood in Pakistan, 43% in one in Italy, 22% in Greece and 18% in Poland, and 11 to 37% on six days in a flood in Nebraska."
+  - "It sees the site every six to twelve days. A flood that comes and goes in between leaves no trace. For some regions the archive has far fewer images: of Eldorado do Sul in Brazil it has none from the first week of the flood of May 2024, and too few before it to learn from."
   - "Water under trees and crops and between houses mostly stays hidden."
   - "Wind roughens open water, which then looks like land. On a stormy day a real flood can be missed."
   - "Fields that are under water for a part of every year, such as rice, are often dark. New water stands out less there: near Valencia, in the last months of 2024, a quarter of it was marked."
   - "Wet snow, freshly smoothed fields and ground that is levelled for building turn dark as water does, and can be reported as flooded."
-  - "When the site and the two kilometres around it get darker at once, that is taken for frost or drought. A flood over most of that ground therefore shows smaller than it is. On small sites below the broken Kakhovka dam, in June 2023, 63 to 85% of the water was marked where up to half of the site was flooded, and 27% where more was."
+  - "When the site and the two kilometres around it get darker at once, that is taken for frost or drought. A flood over most of that ground shows smaller than it is, or not at all. If the ground is darker than on any image of the year before, a message says that it cannot be told what it is. In two of the four floods in Pakistan, Italy, Greece and Poland it would have come."
   - "Slopes and ground high above the river are left out. In a narrow valley that includes the foot of the hillsides."
   - "The archive places its radar images only roughly. Snitch puts them on top of each other, but the outline of a change can still lie some tens of metres beside it."

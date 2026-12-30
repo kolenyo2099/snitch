@@ -105,6 +105,59 @@ def test_smoke_that_lingers_is_not_taken_for_ground(sky):
     assert hidden(smoky, sky, earlier=[clearsky.planes(smoky)])[PATCH].all()
 
 
+def dried(data):
+    """What four months without rain did to the forest of Velasco in 2024."""
+    for band, rise in (("B02", 0.015), ("B04", 0.055), ("B08", -0.03), ("B11", 0.06)):
+        data[band] = data[band] + rise
+    return data
+
+
+def test_smoke_is_found_above_ground_that_a_drought_has_turned_red(sky):
+    data = dried(scene())
+    assert not hidden(data, sky).any()
+    for band, rise in (("B02", 0.05), ("B04", 0.03)):
+        data[band][PATCH] += rise
+    out = hidden(data, sky)
+    assert out[PATCH].all()
+    assert out.mean() < 0.35
+
+
+def test_a_clearing_in_a_drought_is_not_smoke(sky):
+    data = paint(dried(scene()), PATCH, B02=0.09, B04=0.19, B08=0.24, B11=0.34)
+    assert not hidden(data, sky).any()
+    most = paint(dried(scene()), (slice(0, 50), slice(0, 60)), B02=0.09, B04=0.19, B08=0.24,
+                 B11=0.34)
+    assert not hidden(most, sky).any(), "even when it is most of the site"
+
+
+def test_white_ground_on_a_dry_building_site_is_not_smoke(sky):
+    """Crushed stone is as white as smoke, but bright in shortwave infrared too, or the day is
+    known to be cloudless."""
+    stone = paint(dried(scene()), PATCH, B02=0.105, B04=0.155, B08=0.27, B11=0.38)
+    assert not hidden(stone, sky).any()
+    large = (slice(10, 50), slice(10, 46))
+    like_smoke = paint(dried(scene()), large, B02=0.105, B04=0.155, B08=0.27, B11=0.25)
+    assert hidden(like_smoke, sky)[large].all()
+    assert not hidden(like_smoke, sky, cover=0.1).any()
+
+
+def test_a_plume_over_most_of_a_dry_site_is_found_nearly_to_its_edge(sky):
+    """It is part of what the site did as a whole, until it is left out of that."""
+    data = dried(scene())
+    plume = np.linspace(0, 0.09, SHAPE[1])
+    data["B02"] += plume.astype("float32")
+    data["B04"] += (0.6 * plume).astype("float32")
+    assert hidden(data, sky)[:, plume > 0.05].mean() > 0.99
+
+
+def test_what_a_fire_left_standing_is_not_smoke(sky):
+    data = scene()
+    for band, fall in (("B02", 0.035), ("B04", 0.04), ("B08", 0.2), ("B11", 0.02)):
+        data[band] -= fall
+    paint(data, PATCH, **GROUND)
+    assert not hidden(data, sky)[PATCH].any()
+
+
 def test_only_the_far_side_of_a_cloud_can_be_its_shadow(sky):
     data = cloud(scene(), (slice(28, 34), slice(20, 40)))
     north, south = (slice(8, 20), slice(22, 38)), (slice(44, 56), slice(22, 38))
@@ -119,6 +172,35 @@ def test_on_a_cloudless_day_bright_ground_is_ground(sky):
     data = cloud(scene(), PATCH)
     assert hidden(data, sky, cover=30.0)[PATCH].all()
     assert not hidden(data, sky, cover=0.1).any()
+
+
+def test_haze_over_the_site_is_haze_however_clear_the_rest_of_the_tile(sky):
+    """On two days in July 2026 less than half a percent of the tile was cloud. It lay over the
+    site, and passed for 298 hectares of lost forest."""
+    most = (slice(2, 38), slice(2, 38))
+    data = scene()
+    for band, rise in (("B02", 0.06), ("B04", 0.04)):       # infrared sees through it
+        data[band][most] += rise
+    assert hidden(data, sky, cover=0.38)[most].all()
+
+
+def test_ground_without_any_blue_in_the_light_of_day_was_not_seen(sky):
+    """On 4 August 2024 the smoke over Velasco was so dense that the archive, which takes the
+    haze off every image, took off more blue than there was on two thirds of the site."""
+    out = hidden(paint(scene(), PATCH, B02=-0.02, B04=0.02), sky, cover=0.1)
+    assert out[PATCH].all() and not out[:8, :8].any()
+    assert out[30, 12], "eighty metres away too much was taken off as well"
+    lake = paint(scene(), PATCH, B02=0.0, B04=0.01, B08=0.02, B11=0.01)
+    assert not hidden(lake, sky).any(), "clear water gives back hardly any light"
+    specks = paint(scene(), (slice(None, None, 4), slice(None, None, 4)), B02=0.0)
+    assert not hidden(specks, sky).any()
+    ever_dark = {**sky, "coef": {**sky["coef"], "blue": sky["coef"]["blue"] / 10}}
+    assert not hidden(paint(scene(), (...,), B02=0.0), ever_dark).any()
+    # The same goes for an image from which the 1,000 that ESA adds were taken off twice.
+    twice = scene()
+    for band in GROUND:
+        twice[band] = twice[band] - 0.1
+    assert hidden(twice, sky, cover=0.1).all()
 
 
 def test_the_test_steps_aside_when_a_band_is_missing(sky):

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from snitch import baseline, masks
-from snitch.detectors import REGISTRY, S1RatioFlood, WishartOmnibus, _otsu
+from snitch.detectors import REGISTRY, S1RatioFlood, WishartOmnibus, _open_water, _otsu
 
 ENL = 4.4
 SEED = 20260822
@@ -164,11 +164,57 @@ def test_frozen_fields_are_not_a_flood():
     frozen = {k: v * _db(-3.5) for k, v in target.items()}
     r = det.score(0.0, frozen, base, {"threshold": 1.25})
     assert not (r.score >= 1.25).any()
-    assert r.aux["scene_shift_db"] == pytest.approx(-3.5, abs=0.4)
-    assert r.notes
+    assert r.aux["darker_by_db"] == pytest.approx(3.5, abs=0.4)
+    assert r.aux["scene_shift_db"] == -det.WEATHER       # so much of it was taken for the weather
+    assert "2.5 dB were left out" in r.notes[0]
     frozen["VH"][20:50, 20:50] *= _db(-8)        # and a flood on such a day still shows
     r = det.score(0.0, frozen, base, {"threshold": 1.25})
     assert (r.score >= 1.25)[25:45, 25:45].mean() > 0.95
+
+
+def test_rain_on_the_fields_makes_no_flood_of_the_rest():
+    """Wet soil returns more. What only stays as it was, or loses a little, is not under water
+    because everything around it got brighter."""
+    det = S1RatioFlood()
+    base = _fitted(det, _stack(12, shape=(80, 80)))
+    _, target = _stack(1, shape=(80, 80))[0]
+    target["VH"][:] *= _db(3)
+    target["VH"][20:50, 20:50] *= _db(-5.5)
+    r = det.score(0.0, target, base, {"threshold": 1.25})
+    assert not (r.score >= 1.25).any()
+
+
+@pytest.mark.parametrize("share, swing, found, said", [
+    (0.2, 1.3, 0.90, False), (0.4, 1.3, 0.90, False), (0.45, 1.8, 0.85, False),
+    (0.7, 1.3, 0.40, True), (1.0, 1.3, 0.40, True)])
+def test_a_large_flood_does_not_hide_itself(share, swing, found, said):
+    """Oleshky below the Kakhovka dam, 9 June 2023: a quarter of the site was under water. That
+    pulled the site's median down, a part of it was taken for weather, and a third of the flood
+    was not marked. Where more than half of a site was flooded, nothing was."""
+    det, rng = S1RatioFlood(), np.random.default_rng(3)
+
+    def scene():
+        """No field returns the same on two dates, whatever the weather."""
+        mood = _smooth(rng.normal(0, 1, (160, 160)))
+        return {pol: _speckle(level, (160, 160)) * _db(swing * mood)
+                for pol, level in (("VV", 0.10), ("VH", 0.025))}
+    base = _fitted(det, [(i * 12.0, scene()) for i in range(20)])
+    now, wet = scene(), np.zeros((160, 160), bool)
+    wet[:, :round(160 * share)] = True
+    now["VH"][wet] *= _db(-6.5)
+    r = det.score(400.0, now, base, {"threshold": 1.25})
+    marked = r.score >= 1.25
+    assert marked[wet].mean() > found
+    assert not wet.all() or r.aux["darker_by_db"] > 4
+    assert share == 1.0 or marked[:, round(160 * share) + 6:].mean() < 0.02
+    assert bool(r.notes) == said
+
+
+def _smooth(noise, reach=8):
+    """The same noise at the size of fields, varying by 1."""
+    from scipy.ndimage import gaussian_filter
+    field = gaussian_filter(noise, reach)
+    return field / field.std()
 
 
 def test_a_field_whose_return_always_swings_is_not_a_flood():
@@ -207,6 +253,106 @@ def test_flood_baseline_ignores_one_flooded_reference_date():
     stack[4][1]["VH"][:] *= 0.05                 # one flooded date in the reference
     flooded, clean = _fitted(det, stack), _fitted(det, _stack(10))
     assert abs(np.nanmedian(flooded["coef"]["VH"][0] - clean["coef"]["VH"][0])) < 1.0
+
+
+# --- open water, for every method that takes the weather out ---------------
+
+def _coast(rng, land, wind=0.0, weather=0.0, moved=0.0):
+    """One image of land and water. The wind roughens or smooths the water and nothing else."""
+    out = {}
+    for pol, field, sea in (("VV", -10.0, -19.0), ("VH", -16.0, -26.0)):
+        level = np.where(land, field + weather, sea + wind) + moved
+        out[pol] = (_db(level) * rng.gamma(ENL, 1 / ENL, land.shape)).astype("float32")
+    return out
+
+
+@pytest.fixture(scope="module")
+def bay():
+    """Land on the left, and more sea than land. No two days are as windy."""
+    rng, land = np.random.default_rng(5), np.ones((160, 160), bool)
+    land[:, 72:] = False
+    return land, [(i * 12.0, _coast(rng, land, rng.normal(0, 2.5), rng.normal(0, 0.5)))
+                  for i in range(20)]
+
+
+def test_a_calm_sea_does_not_hide_a_flood(bay):
+    """When the wind dies down the sea gets darker, all of it. That passed for a frost over the
+    whole site, and most of the flood beside it for a part of that."""
+    land, stack = bay
+    det, wet = S1RatioFlood(), np.zeros(land.shape, bool)
+    wet[50:110, 10:60] = True
+    base = _fitted(det, stack)
+    for wind in (-4.0, 0.0, 4.0):
+        now = _coast(np.random.default_rng(8), land, wind, moved=np.where(wet, -5.0, 0.0))
+        r = det.score(400.0, now, base, {"threshold": 1.25})
+        marked = r.score >= 1.25
+        assert marked[56:104, 16:54].mean() > 0.85, wind
+        assert marked[:44].mean() < 0.01 and marked[:, 72:].mean() < 0.01, wind
+        assert not r.aux["too_dark_to_tell"], wind
+
+
+def test_a_river_tells_that_a_large_flood_is_no_frost():
+    """Two thirds of the land are under water. Asked alone it would say that everything has got
+    darker. But the river returns what it always does."""
+    rng, land = np.random.default_rng(6), np.ones((160, 160), bool)
+    land[:, 96:] = False
+    det, wet = S1RatioFlood(), np.zeros(land.shape, bool)
+    wet[:, :66] = True
+    base = _fitted(det, [(i * 12.0, _coast(rng, land, rng.normal(0, 1.5))) for i in range(20)])
+    r = det.score(400.0, _coast(rng, land, moved=np.where(wet, -5.0, 0.0)), base,
+                  {"threshold": 1.25})
+    assert (r.score >= 1.25)[:, 6:60].mean() > 0.85 and not r.notes
+
+
+@pytest.mark.parametrize("fallen, dark", [(-1.0, False), (-3.2, False), (-5.0, True)])
+def test_darker_than_ever_may_be_a_flood_or_not(fallen, dark):
+    """Khairpur Nathan Shah, August 2022, and the valley of the Platte in March 2019: nearly all the
+    land in sight was under water, which looks like frost. The year before tells how dark frost
+    gets there. Anything darker cannot be told, and that has to be said."""
+    det, stack = S1RatioFlood(), _stack(20, shape=(80, 80))
+    for pol in ("VV", "VH"):
+        stack[5][1][pol] *= _db(-3.5)            # one frozen day
+    base = _fitted(det, stack)
+    assert base["darkest"] == pytest.approx(-3.5, abs=0.15)
+    now = {pol: v * _db(fallen) for pol, v in _stack(1, shape=(80, 80))[0][1].items()}
+    r = det.score(400.0, now, base, {"threshold": 1.25})
+    assert r.aux["too_dark_to_tell"] is dark
+    assert r.aux["darker_by_db"] == pytest.approx(-fallen, abs=0.15)
+    assert any("cannot tell which it is" in n for n in r.notes) is dark
+    del base["darkest"]                          # learned before this was asked
+    assert not det.score(400.0, now, base, {"threshold": 1.25}).aux["too_dark_to_tell"]
+
+
+def test_waves_are_no_activity_in_a_harbour(bay):
+    """The wind moved the middle of the site up and down, and the quay lay the other way."""
+    land, stack = bay
+    det, yard = WishartOmnibus(), np.s_[60:80, 20:40]
+    base = _fitted(det, stack)
+    for wind in (-4.0, 4.0):
+        now = _coast(np.random.default_rng(9), land, wind)
+        for pol in now:
+            now[pol][yard] *= _db(6.0)
+        busy = det.score(0.0, now, base, {"threshold": 0.01, "enl": ENL}).score <= 0.01
+        assert busy[yard].mean() > 0.6, wind
+        busy[yard] = False
+        assert busy[land].mean() < 0.04 and busy[~land].mean() < 0.04, wind
+
+
+def test_sand_is_as_dark_as_water_but_no_wind_moves_it():
+    shape = (40, 40)
+    water, sand = (_open_water(np.full(shape, vh), np.full(shape, spread))
+                   for vh, spread in ((-26.0, 2.5), (-26.0, 0.6)))
+    fields = _open_water(np.full(shape, -16.0), np.full(shape, 2.5))
+    assert water.all() and not sand.any() and not fields.any()
+
+
+def test_what_was_learned_before_water_was_told_apart_still_serves(bay):
+    land, stack = bay
+    det = WishartOmnibus()
+    base = _fitted(det, stack)
+    del base["coef"]["WATER"]
+    r = det.score(0.0, _coast(np.random.default_rng(9), land), base, {"enl": ENL})
+    assert r.valid.all() and (r.score <= 0.01).mean() < 0.04
 
 
 def test_otsu_mode_derives_and_records_a_threshold():

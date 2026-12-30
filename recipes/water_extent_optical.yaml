@@ -1,5 +1,5 @@
 id: water_extent_optical
-version: "2.0"
+version: "2.1"
 display_name: "Water extent"
 plain_question: "Is this lake, reservoir, river, or pond changing size?"
 how: >-
@@ -24,8 +24,11 @@ defaults:
   consecutive_confirmations: 1
   exit_ratio: 0.7
 upgrade:
-  note: "Water is told from land by the published cut instead of one drawn anew from every image, which made lakes appear to double and halve. Shores that always move no longer count."
-  reset: [threshold]
+  - to: "2.0"
+    note: "Water is told from land by the published cut instead of one drawn anew from every image, which made lakes appear to double and halve. Shores that always move no longer count."
+    reset: [threshold]
+  - to: "2.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
 default_provenance:
   threshold: heuristic
   water_index: literature
@@ -40,3 +43,4 @@ limitations:
   - "It sees how far the water reaches, not how deep it is. Between steep banks the level can fall a long way before the area changes."
   - "Deep shadow and some dark roofs can look like water."
   - "Mud and floating plants change the look of water, which can then be taken for land."
+  - "On 44 places around the world it confirmed nothing in more than half of them in two and a half years. But in wheat and rice fields in India and in a forest in northern Sweden it was about 60 places a year for every 10 km²."

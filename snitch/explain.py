@@ -17,6 +17,9 @@ DIAGNOSTICS = {
     "MISREGISTRATION": ("Image slightly out of place",
                         "Look at the edges of the change first. The image was shifted back "
                         "into place where that improved the match."),
+    "NOT_WATCHED": ("Not watched for a while",
+                    "To see what happened then, look back at earlier years in the settings of "
+                    "this site."),
     "ORBIT_MISMATCH": ("No radar images from the chosen orbit",
                        "The satellite may no longer pass here on this orbit. Choose another "
                        "orbit in the settings of this site."),
@@ -58,6 +61,14 @@ DIAGNOSTICS = {
                     "the README."),
     "SCHEDULE_INVALID": ("The schedule cannot be read",
                          "Set the schedule of this site again."),
+    "WHOLE_FOREST": ("The whole forest looks different",
+                     "Look at a photograph of the site, for example with \"Vegetation loss\". If "
+                     "the trees are gone, this method has nothing left to watch there. If they "
+                     "still stand, this note goes away by itself."),
+    "TOO_DARK_TO_TELL": ("Frost, drought or a large flood",
+                         "Look at the weather there, at a photograph or at the news. In a flood "
+                         "much of the water may not be marked, and an alert can stay away. This "
+                         "note goes away by itself once an image looks normal again."),
     "AREA_EXCLUDED": ("Part of the site is left out",
                       "Changes on that ground are never reported. Raise the slope or height "
                       "limit of the method, or use a method without a terrain rule."),
@@ -67,8 +78,8 @@ DIAGNOSTICS = {
     "MASK_UNAVAILABLE": ("A cloud mask is missing",
                          "Look at the image itself before relying on a change near clouds."),
     "METHOD_UPDATED": ("Method improved",
-                       "Nothing to do. To compare old dates with new ones, use \"Score past "
-                       "images again\" in the settings of this site."),
+                       "Nothing to do. To have past images judged the new way as well, use "
+                       "\"Score past images again\" in the settings of this site."),
 }
 
 
@@ -82,8 +93,8 @@ CAVEATS = {
     "PERSISTENT_OCCLUSION": ("Hidden before", "The site was hidden on several images in a row "
                              "before this one, so the change may have begun earlier than the "
                              "date shown."),
-    "MISREGISTRATION": ("Image out of place", "This image lay slightly out of place. The edges "
-                        "of fields and roofs can then look like changes."),
+    "MISREGISTRATION": ("Image out of place", "This image did not lie exactly where the others "
+                        "do. The edges of fields and roofs can then look like changes."),
     "BASELINE_TOO_SHORT": ("Short history", "There were fewer past images to learn from than "
                            "this method needs, so it is less certain what is normal here."),
     "BASELINE_SPANS_CONSTELLATION_EVENT": (
@@ -98,6 +109,9 @@ CAVEATS = {
                    "recorded, so the numbers understate the change."),
     "DETECTOR_ASSUMPTION": ("Less sure than usual", "The method itself had doubts about this "
                             "result."),
+    "METHOD_UPDATED": ("New version of the method", "A new version of this method has judged "
+                       "this ground for the first time, and it sees things that the earlier one "
+                       "did not. What it reports may have been there for longer."),
     "ORBIT_MISMATCH": ("Different radar angle", "The radar looked from another angle than "
                        "before, which makes this comparison unreliable."),
     "CLOUD_NEARBY": ("Cloud nearby", "There was cloud or cloud shadow within 200 m of this "
@@ -120,7 +134,7 @@ def caveats(codes: list[str]) -> list[dict]:
 
 DIRECTION_READINGS = [
     (lambda d: d.get("ndvi", 0) < -0.05 and d.get("nbr", 0) < -0.05,
-     "vegetation that was cleared or burnt"),
+     "vegetation that was cut down, burnt or dried up"),
     (lambda d: d.get("ndvi", 0) < -0.05, "less green vegetation"),
     (lambda d: d.get("ndvi", 0) > 0.05, "more green vegetation"),
     (lambda d: d.get("mndwi", 0) > 0.05, "water that has spread"),
@@ -174,6 +188,16 @@ _INDEX_LABEL = {"ndvi": "NDVI", "nbr": "NBR", "ndbi": "NDBI", "mndwi": "MNDWI",
                 "brightness": "visible brightness"}
 
 
+def _by(echoes: dict[str, float]) -> str:
+    """How the echo changed in each polarisation: "fell by 2.2 dB (VV) and 2.4 dB (VH)"."""
+    out, last = [], None
+    for band, v in echoes.items():
+        verb = "fell" if v < 0 else "rose"
+        out.append(f"{'' if verb == last else f'{verb} by '}{abs(v):.1f} dB ({band})")
+        last = verb
+    return " and ".join(out)
+
+
 def _direction(direction: dict) -> str:
     """What it looks like, and the numbers that say so. Detectors report different kinds of
     thing here (an index difference, decibels, a named trend), and each needs its own words; a
@@ -187,6 +211,8 @@ def _direction(direction: dict) -> str:
     if deltas:
         text = ", ".join(f"{_INDEX_LABEL[k]} {'fell' if v < 0 else 'rose'} by {abs(v):.2f}"
                          for k, v in deltas.items())
+        if isinstance(direction.get("green"), (int, float)):
+            text = f"{min(-direction['green'], 1):.0%} of its usual green is gone, {text}"
         parts.append(reads(text, next((looks for fits, looks in DIRECTION_READINGS
                                        if fits(deltas)), None)))
     for key in ("vh_db", "vv_db"):
@@ -198,12 +224,21 @@ def _direction(direction: dict) -> str:
                 "open water, or ground that has turned smooth" if v < -1 else None))
     town = {k[:2].upper(): direction[k] for k in ("vv_town_db", "vh_town_db")
             if isinstance(direction.get(k), (int, float))}
-    if town:
-        parts.append("The radar echo " + " and ".join(
-            f"{'fell' if v < 0 else 'rose'} by {abs(v):.1f} dB ({band})"
-            for band, v in town.items()) + ". Destruction can do either: rubble throws more "
-            "of the beam back, missing walls throw back less.")
-    if direction.get("backscatter") == "decrease":
+    if town and max(map(abs, town.values())) < 1:       # half of it up, and half of it down
+        parts.append("In some spots the radar echo rose, in others it fell. Destruction can do "
+                     "both: rubble throws more of the beam back, missing walls throw back less.")
+    elif town:
+        parts.append(f"The radar echo {_by(town)}. Destruction can do either: rubble throws more "
+                     "of the beam back, missing walls throw back less.")
+    if town:                                            # experiments/README.md, section 14
+        parts.append("So can building work, frost or a rainy season. In a test, quiet towns "
+                     "brought about as many alerts as destroyed ones, so this alone is no proof.")
+    forest = {k[:2].upper(): direction[k] for k in ("vv_forest_db", "vh_forest_db")
+              if isinstance(direction.get(k), (int, float))}
+    if forest:
+        parts.append(reads(f"the radar echo {_by(forest)}",
+                           "felled trees" if sum(forest.values()) <= -2 else None))
+    elif direction.get("backscatter") == "decrease":        # on results of the first version
         parts.append(reads("the radar echo fell to what this method expects of disturbed "
                            "ground", "felled trees"))
     water = {"increase": "larger than", "decrease": "smaller than"}.get(
@@ -236,14 +271,21 @@ def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_comp
             largest_component_m2: float, direction: dict, score: float, history: list[float],
             valid_fraction: float, caveats: list[str],
             polarity: str = "higher_is_more_change", lead: str | None = None,
-            notes: list[str] | None = None, scoreable: float = 1.0) -> str:
+            notes: list[str] | None = None, scoreable: float = 1.0,
+            beside_m2: float = 0.0) -> str:
     """The text of an alert, which is most of what a message says. What has changed comes
-    first, then what it looks like, then what that rests on and how sure it is."""
+    first, then what it looks like, then what that rests on and how sure it is. ``beside_m2`` is
+    ground next to the change that falls just short of it. The reader hears of it where it is a
+    good part of the whole, because the size alone would then be taken for all there is."""
     where = ("in a single patch" if n_components == 1 else
              f"in {n_components} patches, the largest {area(largest_component_m2)}")
     parts = [lead] if lead else []
     parts.append(f"{area(changed_area_m2)} ({share_of(changed_area_m2, aoi_area_m2)} of the "
                  f"site) changed, {where}.")
+    if beside_m2 >= changed_area_m2 / 4:
+        them = "it" if n_components == 1 else "them"
+        parts.append(f"Another {area(beside_m2)} right next to {them} lost nearly as much, so all "
+                     "of it may be larger than the outline.")
     if direction:
         parts.append(_direction(direction))
     parts.append(f"Compared: {compared}.")
@@ -270,12 +312,20 @@ NO_ALERT_REASONS = {
     "hysteresis": "The change that was known already is still faintly visible, below the "
                   "threshold.",
     "gated": "Not scored: too much of the site was hidden on this date.",
+    "misplaced": "Left out: this image does not show the site.",
     "baseline_missing": "Not scored: this method had not learned yet what is normal here.",
 }
 
 
 def no_alert_reason(reason: str) -> str:
     return NO_ALERT_REASONS.get(reason, reason)
+
+
+def other_ground(metres: float) -> str:
+    """Why a radar image that shows the wrong place was left out."""
+    return (f"This image shows ground {metres / 1000:.1f} km away from the site. Moved back by "
+            "that much it fits the images before it, and as it is it does not. That happens when "
+            "the clock of a satellite is wrong.")
 
 
 def judged(summary: dict) -> bool:

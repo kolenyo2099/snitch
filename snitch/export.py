@@ -10,7 +10,7 @@ import zipfile
 
 from . import artifacts, config, db
 from .detectors import REGISTRY as DETECTORS
-from .recipes import PARAMS, REGISTRY as RECIPES
+from .recipes import PARAMS, REGISTRY as RECIPES, changes_since
 
 SCHEMA_VERSION = "2.0"
 MAX_RASTER_BYTES = 200 * 1024 * 1024
@@ -32,6 +32,8 @@ MASK_SOURCES = {
                 "the land cover map of Impact Observatory, Esri and Microsoft (CC BY 4.0).",
     "reference": "Ground that too few images from before the fighting show from the same angle "
                  "is left out.",
+    "trees": "Only ground with trees on it the year before is judged, by the land cover map of "
+             "Impact Observatory, Esri and Microsoft (CC BY 4.0).",
 }
 
 SOURCES = {"calibrated": "chosen by looking at what it would have reported on past images "
@@ -47,7 +49,8 @@ measured, how the threshold was chosen, and what the method cannot tell.
 
 - `method.md`: the claim and the method, in plain language, with citations.
 - `site.json`, `runs.json`, `alerts.json`, `events.json`: settings and results as recorded.
-  A run with `replaced_by` was scored again later; the newer result is the one that counts.
+  Of a run with `replaced_by`, the image was scored more than once, and the run named there is
+  the one that counts.
 - `observations.json`, `sources.json`: the satellite images, with catalogue entries and
   addresses.
 - `recipes.json`: the full definition of each method.
@@ -83,7 +86,8 @@ def _value(key: str, value) -> str:
 
 def _method(recipe: dict, params: dict, detector: str, version: str) -> list[str]:
     spec = DETECTORS[recipe["detector"]].spec
-    note = recipe.get("upgrade", {}).get("note")
+    note = " ".join(step["note"] for step in changes_since(
+        recipe, version if detector == recipe["detector"] else "0", of="detector"))
     earlier = [] if version == spec.version else [
         f"**This result was made by version {version}. What follows describes version "
         f"{spec.version}.**" + (f" What changed since: {note}" if note else ""), ""]
@@ -162,9 +166,7 @@ def _collect(con, project_uuid, run_uuid, alert_uuid) -> tuple:
         "SELECT * FROM run WHERE project_id=? ORDER BY COALESCE(sensed_at, started_at), id",
         (pid,))]
     for r in runs:
-        newer = con.execute("SELECT uuid FROM run WHERE methodology_id=? AND scene_id=? AND"
-                            " id>? AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                            (r["methodology_id"], r["scene_id"], r["id"])).fetchone()
+        newer = db.replacement(con, r["id"])
         r["replaced_by"] = newer["uuid"] if newer else None
     alerts = [dict(a) for a in con.execute(
         "SELECT * FROM alert WHERE " + ("id=?" if alert else "run_id=?" if run else

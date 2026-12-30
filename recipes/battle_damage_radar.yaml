@@ -1,12 +1,15 @@
 id: battle_damage_radar
-version: "2.0"
+version: "3.0"
 display_name: "Battle damage"
 plain_question: "Which parts of this town have been destroyed since the fighting started?"
 how: >-
   Every new radar image is compared with the images taken from the same angle in the months before
   the fighting. For every built-up square of 10 m it works out how far the echo has moved, measured
-  by how much it varied before, together with the squares around it. Where that is far, the ground
-  is marked, and another image, at least three days apart, has to show the same.
+  by how much it varied before, together with the squares around it. It does so for the image by
+  itself, which shows a destroyed street within days, and for the average of the last images from
+  every angle, which can show a shelled neighbourhood after some weeks or months. Where one of the
+  two is far off, the ground is marked, and another image, at least three days apart, has to show
+  the same.
 sensor: S1
 detector: pwtt_damage
 resolution_m: 10
@@ -23,8 +26,11 @@ defaults:
   consecutive_confirmations: 2
   exit_ratio: 0.85
 upgrade:
-  note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
-  reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
+  - to: "2.0"
+    note: "Snitch now does the calculation itself, on images that need no account, instead of leaving it to Google Earth Engine. It judges every new image on its own instead of the images of two months together. So it reports new damage after days and not after weeks, and marks far less by chance."
+    reset: [min_mapping_unit_m2, consecutive_confirmations, min_scenes_per_orbit]
+  - to: "3.0"
+    note: "Shelling destroys a town house by house, and no single image shows that. Now the average of the last images counts as well, and Snitch says between which days a change most likely happened. The archive also does not always put its images in the same place: for months at a time they lie up to 60 m beside the earlier ones, and every wall looked damaged. Now every image is moved to where the others lie before it is compared."
 default_provenance:
   war_start: heuristic
   pre_interval: literature
@@ -36,12 +42,15 @@ default_provenance:
 reference:
   citation: "Ballinger, O. (2025). Open access battle damage detection via Pixel-Wise T-Test on Sentinel-1 imagery. Remote Sensing of Environment, 331, 115025."
   url: "https://doi.org/10.1016/j.rse.2025.115025"
-  note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far; here every image is tested by itself, and another one has to confirm. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are close to those of the author's own application, but not the same."
+  note: "The published test, adapted for monitoring. Its author compares the images of two months at once and maps all the damage so far. Here every new image is tested by itself, and so is the average of the last 3, 5 and 8 images from every angle, without what the whole town has in common; the larger result counts, and another image has to confirm it. The part with the averages is Snitch's own. It was chosen on five destroyed and nine quiet towns, and does worse in others. The radar images are prepared differently and the map of built-up ground is another one: the land cover map by Impact Observatory, Esri and Microsoft (CC BY 4.0). So the numbers are not those of the author's own application."
 limitations:
-  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it confirmed 6 of 7 destroyed areas above 10 hectares, 7 of 8 of 2 to 10 hectares, and 3 of 22 smaller ones. A single destroyed house does not show."
-  - "It also reports what is no damage: in four American cities where nothing had happened, 6 to 13 confirmed places a year for every 10 km² of town. Building sites are among them."
+  - "It finds destroyed streets and neighbourhoods. In two towns after wildfires it confirmed 6 of 7 destroyed areas above 10 hectares, 7 of 8 of 2 to 10 hectares, and 9 of 22 smaller ones. A single destroyed house does not show, and the outline takes in some ground around the damage."
+  - "Of a town under fire it can find nearly everything or next to nothing, and that takes weeks to months. In seven destroyed towns that had no part in making it, it marked 94% of the built-up ground in the end (Khan Yunis), 62% (Mariupol), 32%, 24%, 21%, 11% and 4% (Lysychansk). So ground that is not marked is not proof that nothing was hit."
+  - "An alert is no proof of damage either. In nine quiet towns, drawn at random, it confirmed 2 to 19 places a year for every 10 km² of town, and there was news about as often as in the destroyed ones. How much ground is marked says more, but in 8 of 63 comparisons it was more in the quiet town. Photographs of four such towns show something built or cleared on a third to a half of what was marked, and nothing on the rest. What changes in a town adds up over the years."
+  - "How much is marked can mislead too. In two of the nine quiet towns it was a fifth and a quarter of the ground in the end. Some of that was a village pulled down and new houses, and on the rest photographs show nothing. It compares with the whole year before the fighting and knows no seasons, so frost and rain can mark a town as well."
   - "It sees that something changed, not why. Rubble, clearing up and new buildings look alike."
   - "Radar looks at a town from the side. What shows from one side only is confirmed by the third image from there, up to a month later."
   - "Rain, frost or wet snow can mark a large part of a town for a day or two. So only images at least three days apart confirm each other."
   - "Only ground that was built up in the year before is judged. Farms and hamlets can be missing from the map of it."
-  - "The first image shows all the damage since the start of the fighting, and at most eight places of it as events of their own."
+  - "The first image that Snitch looks at shows the damage since the start of the fighting, and at most eight places of it as events of their own."
+  - "The archive places its radar images only roughly. Snitch puts them on top of each other, but the outline of a change can still lie some tens of metres beside it."

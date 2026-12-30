@@ -1,0 +1,272 @@
+{
+ "F01": {
+  "centre": [
+   84.8175,
+   25.6751
+  ],
+  "kind": "fields",
+  "share": 0.78,
+  "point": 39
+ },
+ "F02": {
+  "centre": [
+   127.4656,
+   46.4396
+  ],
+  "kind": "fields",
+  "share": 0.85,
+  "point": 119
+ },
+ "F03": {
+  "centre": [
+   2.742,
+   47.4441
+  ],
+  "kind": "fields",
+  "share": 0.82,
+  "point": 128
+ },
+ "F04": {
+  "centre": [
+   -90.6549,
+   39.6065
+  ],
+  "kind": "fields",
+  "share": 0.58,
+  "point": 133
+ },
+ "F05": {
+  "centre": [
+   17.5615,
+   45.8185
+  ],
+  "kind": "fields",
+  "share": 0.88,
+  "point": 139
+ },
+ "F06": {
+  "centre": [
+   77.7991,
+   23.6442
+  ],
+  "kind": "fields",
+  "share": 0.98,
+  "point": 171
+ },
+ "N01": {
+  "centre": [
+   122.1574,
+   60.9462
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.88,
+  "point": 7
+ },
+ "N02": {
+  "centre": [
+   140.6282,
+   52.6786
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.86,
+  "point": 10
+ },
+ "N03": {
+  "centre": [
+   134.9739,
+   47.3955
+  ],
+  "kind": "forest elsewhere",
+  "share": 1.0,
+  "point": 62
+ },
+ "N04": {
+  "centre": [
+   149.7053,
+   -33.2003
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.57,
+  "point": 74
+ },
+ "N05": {
+  "centre": [
+   -56.9831,
+   52.8503
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.69,
+  "point": 80
+ },
+ "N06": {
+  "centre": [
+   -71.6693,
+   51.4079
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.64,
+  "point": 127
+ },
+ "N07": {
+  "centre": [
+   -90.774,
+   51.6905
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.9,
+  "point": 136
+ },
+ "N08": {
+  "centre": [
+   -63.7004,
+   -26.0101
+  ],
+  "kind": "forest elsewhere",
+  "share": 0.62,
+  "point": 138
+ },
+ "T01": {
+  "centre": [
+   98.0045,
+   4.2361
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.94,
+  "point": 27
+ },
+ "T02": {
+  "centre": [
+   23.96,
+   0.0324
+  ],
+  "kind": "forest in the tropics",
+  "share": 1.0,
+  "point": 30
+ },
+ "T03": {
+  "centre": [
+   21.654,
+   -12.822
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.56,
+  "point": 31
+ },
+ "T04": {
+  "centre": [
+   -71.729,
+   -6.0838
+  ],
+  "kind": "forest in the tropics",
+  "share": 1.0,
+  "point": 35
+ },
+ "T05": {
+  "centre": [
+   31.3679,
+   7.6391
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.91,
+  "point": 66
+ },
+ "T06": {
+  "centre": [
+   49.2322,
+   -17.2526
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.98,
+  "point": 77
+ },
+ "T07": {
+  "centre": [
+   38.8354,
+   -9.7681
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.79,
+  "point": 93
+ },
+ "T08": {
+  "centre": [
+   103.0731,
+   19.6071
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.63,
+  "point": 96
+ },
+ "T09": {
+  "centre": [
+   18.7333,
+   -18.5523
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.9,
+  "point": 101
+ },
+ "T10": {
+  "centre": [
+   -73.9547,
+   -7.7232
+  ],
+  "kind": "forest in the tropics",
+  "share": 1.0,
+  "point": 116
+ },
+ "T11": {
+  "centre": [
+   111.2755,
+   21.7607
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.52,
+  "point": 128
+ },
+ "T12": {
+  "centre": [
+   -50.9475,
+   -6.5277
+  ],
+  "kind": "forest in the tropics",
+  "share": 1.0,
+  "point": 133
+ },
+ "T13": {
+  "centre": [
+   19.6169,
+   8.6294
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.91,
+  "point": 142
+ },
+ "T14": {
+  "centre": [
+   122.3519,
+   14.1715
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.53,
+  "point": 143
+ },
+ "T15": {
+  "centre": [
+   -46.7047,
+   -2.3316
+  ],
+  "kind": "forest in the tropics",
+  "share": 0.79,
+  "point": 144
+ },
+ "T16": {
+  "centre": [
+   112.9556,
+   -0.0474
+  ],
+  "kind": "forest in the tropics",
+  "share": 1.0,
+  "point": 150
+ }
+}

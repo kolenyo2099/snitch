@@ -1,0 +1,574 @@
+{
+ "_about": "Trials of ways to find shelling, before one was built into Snitch. Quiet towns: places marked on two images in a row, a year per 10 km2 of built-up ground, and the share of that ground ever marked so. Destroyed towns: the share marked on the median image after the date in 'after'. Patches under 2,000 m2 do not count.",
+ "after": {
+  "bakhmut": "2023-08-01",
+  "popasna": "2022-08-01",
+  "marinka": "2022-08-01",
+  "rubizhne": "2022-08-01",
+  "gaza": "2024-02-01"
+ },
+ "windows: mean of the last 1 image, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    0.0,
+    0.0
+   ],
+   "ternopil": [
+    1.5,
+    0.8
+   ],
+   "chernivtsi": [
+    4.0,
+    8.6
+   ],
+   "suceava": [
+    0.0,
+    0.0
+   ],
+   "amman": [
+    0.5,
+    40.5
+   ],
+   "denver": [
+    2.4,
+    3.7
+   ],
+   "louisville": [
+    0.7,
+    1.4
+   ],
+   "minneapolis": [
+    2.0,
+    3.0
+   ],
+   "phoenix": [
+    2.8,
+    0.3
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 5.8,
+   "popasna": 0.6,
+   "marinka": 8.8,
+   "rubizhne": 1.0,
+   "gaza": 3.0
+  }
+ },
+ "windows: mean of the last 2 images, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    1.3,
+    0.7
+   ],
+   "ternopil": [
+    2.5,
+    1.5
+   ],
+   "chernivtsi": [
+    0.9,
+    0.6
+   ],
+   "suceava": [
+    1.8,
+    0.5
+   ],
+   "amman": [
+    1.0,
+    42.1
+   ],
+   "denver": [
+    4.4,
+    5.8
+   ],
+   "louisville": [
+    0.7,
+    1.7
+   ],
+   "minneapolis": [
+    1.6,
+    1.3
+   ],
+   "phoenix": [
+    9.2,
+    5.1
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 29.8,
+   "popasna": 2.4,
+   "marinka": 28.5,
+   "rubizhne": 4.6,
+   "gaza": 26.9
+  }
+ },
+ "windows: mean of the last 3 images, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    1.3,
+    1.3
+   ],
+   "ternopil": [
+    3.0,
+    1.6
+   ],
+   "chernivtsi": [
+    1.3,
+    0.6
+   ],
+   "suceava": [
+    2.4,
+    1.0
+   ],
+   "amman": [
+    0.5,
+    43.4
+   ],
+   "denver": [
+    5.0,
+    7.9
+   ],
+   "louisville": [
+    0.7,
+    1.8
+   ],
+   "minneapolis": [
+    2.3,
+    1.5
+   ],
+   "phoenix": [
+    9.2,
+    9.7
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 46.8,
+   "popasna": 7.0,
+   "marinka": 41.1,
+   "rubizhne": 8.9,
+   "gaza": 52.8
+  }
+ },
+ "windows: mean of the last 5 images, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    1.8,
+    2.0
+   ],
+   "ternopil": [
+    3.5,
+    2.0
+   ],
+   "chernivtsi": [
+    1.3,
+    1.2
+   ],
+   "suceava": [
+    1.8,
+    2.4
+   ],
+   "amman": [
+    0.5,
+    38.8
+   ],
+   "denver": [
+    5.0,
+    9.5
+   ],
+   "louisville": [
+    0.7,
+    1.5
+   ],
+   "minneapolis": [
+    2.6,
+    1.8
+   ],
+   "phoenix": [
+    7.8,
+    16.1
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 63.8,
+   "popasna": 16.7,
+   "marinka": 50.9,
+   "rubizhne": 16.8,
+   "gaza": 76.8
+  }
+ },
+ "windows: mean of the last 8 images, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    2.2,
+    2.7
+   ],
+   "ternopil": [
+    3.5,
+    2.2
+   ],
+   "chernivtsi": [
+    1.8,
+    1.2
+   ],
+   "suceava": [
+    2.4,
+    3.0
+   ],
+   "amman": [
+    0.5,
+    37.1
+   ],
+   "denver": [
+    5.4,
+    9.5
+   ],
+   "louisville": [
+    1.0,
+    1.0
+   ],
+   "minneapolis": [
+    2.6,
+    1.9
+   ],
+   "phoenix": [
+    7.1,
+    18.1
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 75.0,
+   "popasna": 25.4,
+   "marinka": 57.2,
+   "rubizhne": 22.5,
+   "gaza": 85.7
+  }
+ },
+ "windows: the largest of 1, 2, 3, 5, 8, circle of 150 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    2.2,
+    2.7
+   ],
+   "ternopil": [
+    3.5,
+    2.3
+   ],
+   "chernivtsi": [
+    4.0,
+    9.4
+   ],
+   "suceava": [
+    1.8,
+    3.1
+   ],
+   "amman": [
+    0.5,
+    86.0
+   ],
+   "denver": [
+    4.7,
+    11.1
+   ],
+   "louisville": [
+    0.7,
+    2.3
+   ],
+   "minneapolis": [
+    3.0,
+    4.0
+   ],
+   "phoenix": [
+    3.5,
+    20.4
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 75.3,
+   "popasna": 25.8,
+   "marinka": 58.0,
+   "rubizhne": 22.6,
+   "gaza": 85.9
+  }
+ },
+ "windows: the largest of 1, 2, 3, 5, 8, circle of 100 m, limit 2.2": {
+  "quiet": {
+   "uzhhorod": [
+    6.3,
+    3.9
+   ],
+   "ternopil": [
+    9.4,
+    3.9
+   ],
+   "chernivtsi": [
+    5.3,
+    12.5
+   ],
+   "suceava": [
+    6.6,
+    4.3
+   ],
+   "amman": [
+    0.5,
+    87.4
+   ],
+   "denver": [
+    4.0,
+    17.2
+   ],
+   "louisville": [
+    3.8,
+    3.7
+   ],
+   "minneapolis": [
+    3.0,
+    5.8
+   ],
+   "phoenix": [
+    0.7,
+    26.5
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 70.9,
+   "popasna": 26.8,
+   "marinka": 57.0,
+   "rubizhne": 23.4,
+   "gaza": 80.8
+  }
+ },
+ "weather: not taken out, mean of 3, 5, 8 images, limit 1.9": {
+  "quiet": {
+   "uzhhorod": [
+    2.7,
+    3.3
+   ],
+   "ternopil": [
+    4.0,
+    1.8
+   ],
+   "chernivtsi": [
+    1.8,
+    1.2
+   ],
+   "suceava": [
+    3.0,
+    3.2
+   ],
+   "amman": [
+    2.4,
+    35.3
+   ],
+   "denver": [
+    4.4,
+    13.5
+   ],
+   "louisville": [
+    0.7,
+    33.0
+   ],
+   "minneapolis": [
+    0.7,
+    52.1
+   ],
+   "phoenix": [
+    2.8,
+    30.7
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 84.2,
+   "popasna": 33.9,
+   "marinka": 60.0,
+   "rubizhne": 30.3,
+   "gaza": 95.3
+  }
+ },
+ "weather: taken out, mean of 3, 5, 8 images, limit 1.9": {
+  "quiet": {
+   "uzhhorod": [
+    1.3,
+    2.1
+   ],
+   "ternopil": [
+    3.5,
+    1.2
+   ],
+   "chernivtsi": [
+    1.8,
+    1.1
+   ],
+   "suceava": [
+    2.4,
+    3.0
+   ],
+   "amman": [
+    1.9,
+    1.5
+   ],
+   "denver": [
+    3.7,
+    10.0
+   ],
+   "louisville": [
+    3.8,
+    12.2
+   ],
+   "minneapolis": [
+    3.4,
+    9.9
+   ],
+   "phoenix": [
+    10.6,
+    6.4
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 75.4,
+   "popasna": 29.6,
+   "marinka": 51.4,
+   "rubizhne": 27.2,
+   "gaza": 95.5
+  }
+ },
+ "weather: at most one usual spread taken out, mean of 3, 5, 8 images, limit 1.9": {
+  "quiet": {
+   "uzhhorod": [
+    1.3,
+    2.1
+   ],
+   "ternopil": [
+    3.5,
+    1.2
+   ],
+   "chernivtsi": [
+    1.8,
+    1.1
+   ],
+   "suceava": [
+    2.4,
+    3.0
+   ],
+   "amman": [
+    2.4,
+    2.0
+   ],
+   "denver": [
+    3.7,
+    10.0
+   ],
+   "louisville": [
+    3.8,
+    12.3
+   ],
+   "minneapolis": [
+    3.7,
+    10.0
+   ],
+   "phoenix": [
+    10.6,
+    6.4
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 75.3,
+   "popasna": 29.6,
+   "marinka": 51.4,
+   "rubizhne": 27.1,
+   "gaza": 95.5
+  }
+ },
+ "one image as in version 2.0: weather not taken out, limit 3.3": {
+  "quiet": {
+   "uzhhorod": [
+    1.3,
+    0.1
+   ],
+   "ternopil": [
+    2.5,
+    0.5
+   ],
+   "chernivtsi": [
+    2.6,
+    0.3
+   ],
+   "suceava": [
+    1.8,
+    0.1
+   ],
+   "amman": [
+    1.4,
+    0.2
+   ],
+   "denver": [
+    5.0,
+    1.7
+   ],
+   "louisville": [
+    5.1,
+    3.0
+   ],
+   "minneapolis": [
+    7.0,
+    2.6
+   ],
+   "phoenix": [
+    10.6,
+    0.9
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 1.1,
+   "popasna": 0.4,
+   "marinka": 1.8,
+   "rubizhne": 0.4,
+   "gaza": 0.7
+  }
+ },
+ "one image as in version 2.0: weather at most one usual spread taken out, limit 3.3": {
+  "quiet": {
+   "uzhhorod": [
+    0.9,
+    0.0
+   ],
+   "ternopil": [
+    2.5,
+    0.5
+   ],
+   "chernivtsi": [
+    0.9,
+    0.3
+   ],
+   "suceava": [
+    0.6,
+    0.1
+   ],
+   "amman": [
+    1.4,
+    0.2
+   ],
+   "denver": [
+    4.7,
+    1.5
+   ],
+   "louisville": [
+    4.4,
+    3.1
+   ],
+   "minneapolis": [
+    7.7,
+    2.4
+   ],
+   "phoenix": [
+    9.9,
+    0.7
+   ]
+  },
+  "destroyed": {
+   "bakhmut": 1.0,
+   "popasna": 0.3,
+   "marinka": 1.4,
+   "rubizhne": 0.4,
+   "gaza": 0.7
+  }
+ }
+}

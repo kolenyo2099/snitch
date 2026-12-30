@@ -1,0 +1,272 @@
+{
+ "C1": {
+  "images": 132,
+  "fit_in_place": 0.75,
+  "worst_percent": 0.67,
+  "further_than_70_m": []
+ },
+ "D2": {
+  "images": 129,
+  "fit_in_place": 0.68,
+  "worst_percent": 0.45,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    1220,
+    -250,
+    0.28,
+    0.22
+   ]
+  ]
+ },
+ "G1": {
+  "images": 129,
+  "fit_in_place": 0.6,
+  "worst_percent": 0.22,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    1200,
+    -300,
+    0.37,
+    0.06
+   ]
+  ]
+ },
+ "K1": {
+  "images": 170,
+  "fit_in_place": 0.7,
+  "worst_percent": 0.44,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    -1200,
+    -230,
+    0.62,
+    0.05
+   ]
+  ]
+ },
+ "K2": {
+  "images": 170,
+  "fit_in_place": 0.84,
+  "worst_percent": 0.63,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    -1210,
+    -240,
+    0.58,
+    0.11
+   ]
+  ]
+ },
+ "L1": {
+  "images": 133,
+  "fit_in_place": 0.73,
+  "worst_percent": 0.55,
+  "further_than_70_m": []
+ },
+ "M1": {
+  "images": 132,
+  "fit_in_place": 0.76,
+  "worst_percent": 0.54,
+  "further_than_70_m": []
+ },
+ "P1": {
+  "images": 80,
+  "fit_in_place": 0.8,
+  "worst_percent": 0.58,
+  "further_than_70_m": []
+ },
+ "P2": {
+  "images": 102,
+  "fit_in_place": 0.79,
+  "worst_percent": 0.57,
+  "further_than_70_m": []
+ },
+ "P3": {
+  "images": 102,
+  "fit_in_place": 0.71,
+  "worst_percent": 0.62,
+  "further_than_70_m": []
+ },
+ "P4": {
+  "images": 102,
+  "fit_in_place": 0.81,
+  "worst_percent": 0.68,
+  "further_than_70_m": []
+ },
+ "P5": {
+  "images": 68,
+  "fit_in_place": 0.82,
+  "worst_percent": 0.65,
+  "further_than_70_m": []
+ },
+ "P6": {
+  "images": 102,
+  "fit_in_place": 0.9,
+  "worst_percent": 0.72,
+  "further_than_70_m": []
+ },
+ "R1": {
+  "images": 129,
+  "fit_in_place": 0.58,
+  "worst_percent": 0.44,
+  "further_than_70_m": []
+ },
+ "U1": {
+  "images": 173,
+  "fit_in_place": 0.74,
+  "worst_percent": 0.49,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    1230,
+    -270,
+    0.34,
+    0.21
+   ]
+  ]
+ },
+ "U2": {
+  "images": 173,
+  "fit_in_place": 0.65,
+  "worst_percent": 0.42,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    1230,
+    -280,
+    0.33,
+    0.25
+   ]
+  ]
+ },
+ "V0": {
+  "images": 155,
+  "fit_in_place": 0.49,
+  "worst_percent": 0.42,
+  "further_than_70_m": []
+ },
+ "V1": {
+  "images": 155,
+  "fit_in_place": 0.75,
+  "worst_percent": 0.46,
+  "further_than_70_m": []
+ },
+ "V2": {
+  "images": 155,
+  "fit_in_place": 0.66,
+  "worst_percent": 0.6,
+  "further_than_70_m": []
+ },
+ "amman": {
+  "images": 184,
+  "fit_in_place": 0.95,
+  "worst_percent": 0.93,
+  "further_than_70_m": []
+ },
+ "bakhmut": {
+  "images": 331,
+  "fit_in_place": 0.95,
+  "worst_percent": 0.88,
+  "further_than_70_m": []
+ },
+ "chernivtsi": {
+  "images": 399,
+  "fit_in_place": 0.97,
+  "worst_percent": 0.86,
+  "further_than_70_m": []
+ },
+ "gaza": {
+  "images": 195,
+  "fit_in_place": 0.95,
+  "worst_percent": 0.85,
+  "further_than_70_m": []
+ },
+ "marinka": {
+  "images": 201,
+  "fit_in_place": 0.93,
+  "worst_percent": 0.83,
+  "further_than_70_m": []
+ },
+ "oleshky8": {
+  "images": 134,
+  "fit_in_place": 0.92,
+  "worst_percent": 0.64,
+  "further_than_70_m": []
+ },
+ "platte": {
+  "images": 83,
+  "fit_in_place": 0.77,
+  "worst_percent": 0.38,
+  "further_than_70_m": [
+   [
+    "S1A",
+    "2018-01-22 00:13",
+    90,
+    -90,
+    0.42,
+    0.41
+   ]
+  ]
+ },
+ "popasna": {
+  "images": 377,
+  "fit_in_place": 0.93,
+  "worst_percent": 0.85,
+  "further_than_70_m": []
+ },
+ "rubizhne": {
+  "images": 378,
+  "fit_in_place": 0.94,
+  "worst_percent": 0.87,
+  "further_than_70_m": []
+ },
+ "suceava": {
+  "images": 399,
+  "fit_in_place": 0.96,
+  "worst_percent": 0.88,
+  "further_than_70_m": []
+ },
+ "ternopil": {
+  "images": 297,
+  "fit_in_place": 0.97,
+  "worst_percent": 0.89,
+  "further_than_70_m": []
+ },
+ "uzh6": {
+  "images": 606,
+  "fit_in_place": 0.97,
+  "worst_percent": 0.94,
+  "further_than_70_m": []
+ },
+ "uzhhorod": {
+  "images": 398,
+  "fit_in_place": 0.98,
+  "worst_percent": 0.95,
+  "further_than_70_m": []
+ },
+ "uzhnow": {
+  "images": 446,
+  "fit_in_place": 0.97,
+  "worst_percent": 0.91,
+  "further_than_70_m": [
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    -1200,
+    -240,
+    0.54,
+    0.08
+   ]
+  ]
+ }
+}

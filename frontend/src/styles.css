@@ -398,7 +398,8 @@ tr:not(.news) td { color: var(--dim); }
 .line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
 .column, .spark rect { fill: var(--blue); }
 .column.hit, .spark .hit { fill: var(--orange); }
-.column.on { fill: var(--text); }
+.older { opacity: .38; }
+.column.on { fill: var(--text); opacity: 1; }
 circle.dot { fill: var(--blue); stroke: var(--panel); stroke-width: 2; }
 circle.dot.hit { fill: var(--orange); }
 circle.dot.on { stroke: var(--text); }

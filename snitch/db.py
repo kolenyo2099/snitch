@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS job (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
 -- What each scored date showed at the place of each open event: seen, faint (below the
--- threshold but not gone), hidden (that ground was under cloud) or gone. Confirmation and
+-- threshold but not gone), hidden (that ground was under cloud), gone, or unjudged (the method
+-- has stopped looking at that ground, so the event ends). Confirmation and
 -- closing are decided from these rows, so "not seen again" is never confused with "could
 -- not look".
 CREATE TABLE IF NOT EXISTS sighting (
@@ -163,24 +164,48 @@ def judged_run(alias: str = "run") -> str:
             f" json_extract({alias}.summary_json, '$.valid_pixels') IS NOT 0)")
 
 
-def live_run(alias: str = "run") -> str:
+def live_run(alias: str = "run", of_version: bool = False, alike: bool = False) -> str:
     """SQL condition: this is the result that counts for its scene.
 
     Nothing is ever overwritten, so a scene that was re-scored has several runs. The one
-    that counts is the newest that finished, per methodology and scene; every reader that
-    ranks, counts, plots or alerts must say so, or old results are counted twice."""
+    that counts is the newest that finished, per methodology and scene, but a look back never
+    takes the place of what monitoring found. Every reader that ranks, counts, plots or alerts
+    must say so, or old results are counted twice. Readers that compare scores ask for the one
+    that counts among those whose scores mean the same (``alike``, see :func:`comparable`), or
+    among those by the very same version of the method (``of_version``)."""
+    same = (f" AND newer.detector_version={alias}.detector_version" if of_version else
+            f" AND {comparable('newer', alias)}" if alike else "")
     return ("NOT EXISTS (SELECT 1 FROM run newer"
             f" WHERE newer.methodology_id={alias}.methodology_id"
-            f" AND newer.scene_id={alias}.scene_id AND newer.id>{alias}.id"
-            " AND newer.status IN ('ok','skipped'))")
+            f" AND newer.scene_id={alias}.scene_id AND {_replaces('newer', alias)}{same})")
 
 
 def live_alert(alias: str = "alert") -> str:
     """SQL condition: the run that raised this alert has not been replaced since."""
     return ("NOT EXISTS (SELECT 1 FROM run mine JOIN run newer"
-            " ON newer.methodology_id=mine.methodology_id"
-            " AND newer.scene_id=mine.scene_id AND newer.id>mine.id"
-            f" WHERE mine.id={alias}.run_id AND newer.status IN ('ok','skipped'))")
+            " ON newer.methodology_id=mine.methodology_id AND newer.scene_id=mine.scene_id"
+            f" WHERE mine.id={alias}.run_id AND {_replaces('newer', 'mine')})")
+
+
+def comparable(a: str, b: str) -> str:
+    """SQL condition: the scores of these two results mean the same. When they come to mean
+    something else, the first number of a method's version goes up."""
+    return (f"({a}.detector_id={b}.detector_id AND CAST({a}.detector_version AS INTEGER)"
+            f"=CAST({b}.detector_version AS INTEGER))")
+
+
+def replacement(con, run_id: int):
+    """The result that counts for the same scene instead of this one, or None."""
+    return con.execute(
+        "SELECT newer.id, newer.uuid FROM run mine JOIN run newer"
+        " ON newer.methodology_id=mine.methodology_id AND newer.scene_id=mine.scene_id"
+        f" WHERE mine.id=? AND {_replaces('newer', 'mine')}"
+        " ORDER BY newer.kind!='backtest' DESC, newer.id DESC LIMIT 1", (run_id,)).fetchone()
+
+
+def _replaces(newer: str, older: str) -> str:
+    return (f"{newer}.status IN ('ok','skipped') AND ({newer}.kind!='backtest', {newer}.id)"
+            f">({older}.kind!='backtest', {older}.id)")
 
 
 def now() -> str:
@@ -490,12 +515,14 @@ LIVE_KINDS = ("notify", "run", "poll", "baseline")
 SOON_KINDS = (*LIVE_KINDS, "photographs")
 
 
-def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None):
+def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None = None,
+          within=None):
     """Atomically claim one due job. Returns a Row or None.
 
     A project's jobs run one at a time, in order. Confirmation, hysteresis and incident
     grouping all read the previous date's result, so two workers scoring two dates of one
-    site at once would each decide without the other."""
+    site at once would each decide without the other. Only a job that pauses for this one
+    (``within``) does not stand in its way."""
     t = now()
     expires = _lease_expires(lease_seconds)
     only = f" AND j.kind IN ({','.join('?' * len(kinds))})" if kinds else ""
@@ -508,12 +535,14 @@ def lease(con, lease_seconds: int = LEASE_SECONDS, kinds: tuple[str, ...] | None
             "    j.status='queued' OR (j.status='leased' AND j.lease_expires_at<?"
             "                          AND j.attempts<j.max_attempts))"
             "  AND NOT EXISTS (SELECT 1 FROM job busy WHERE busy.project_id=j.project_id"
-            "    AND busy.id!=j.id AND busy.status='leased' AND busy.lease_expires_at>=?)"
+            "    AND busy.id NOT IN (j.id, ?) AND busy.status='leased'"
+            "    AND busy.lease_expires_at>=?)"
             + only +
             f"  ORDER BY j.kind NOT IN ({','.join('?' * len(LIVE_KINDS))}),"
             f"  j.kind NOT IN ({','.join('?' * len(SOON_KINDS))}),"
             "  j.available_at, j.id LIMIT 1) RETURNING *",
-            (expires, t, t, t, t, *(kinds or ()), *LIVE_KINDS, *SOON_KINDS)).fetchone()
+            (expires, t, t, t, within["id"] if within else 0, t, *(kinds or ()), *LIVE_KINDS,
+             *SOON_KINDS)).fetchone()
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")

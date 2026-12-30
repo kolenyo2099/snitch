@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from snitch import db, recipes, status
+from snitch import baseline, db, recipes, status
 from test_monitoring import method, night, problems, runs, site  # noqa: F401
 from test_pipeline import _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
@@ -44,9 +44,27 @@ def test_old_settings_are_kept_unless_their_meaning_changed(env):
                .fetchall()) == 1
 
 
-def test_an_update_that_changes_no_numbers_is_not_announced(env):
+def test_only_what_is_new_to_a_monitor_is_said_and_changed(env):
+    """Its threshold was chosen after the version that gave thresholds another meaning."""
     con, _, _ = env
     p = _project(con)
+    first, second = recipes.REGISTRY["general_change_optical"]["upgrade"]
+    chosen = {"threshold": 4.5, "threshold_provenance": {"source": "user"}}
+    for version, told in (("2.0", [second]), ("1.0", [first, second])):
+        con.execute("DELETE FROM diagnostic")
+        _set(con, method(con, p), "general_change_optical", version, chosen)
+        assert recipes.upgrade(con) == 1
+        now = json.loads(method(con, p)["params_json"])
+        assert now["threshold"] == (4.5 if version == "2.0" else 3.0)
+        said = problems(con)["METHOD_UPDATED"]["message"]
+        assert [s for s in (first, second) if s["note"] in said] == told
+        assert ("not comparable" in said) == (version == "1.0"), "as the chart tells them apart"
+
+
+def test_an_update_that_changes_no_numbers_is_not_announced(env, monkeypatch):
+    con, _, _ = env
+    p = _project(con)
+    monkeypatch.setitem(recipes.REGISTRY["vegetation_loss_optical"], "upgrade", [])
     chosen = {"threshold": 4.5, "threshold_provenance": {"source": "user"}}
     _set(con, method(con, p), "vegetation_loss_optical", "1.0", chosen)
     assert recipes.upgrade(con) == 1
@@ -235,15 +253,14 @@ def test_normal_is_learned_again_before_the_next_image_is_scored(newer_method):
     night(con, p)
     m = method(con, p)
     assert m["baseline_artifact_id"] != before
-    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["detector_version"] == "9.0"
+    assert baseline.meta(con, m["baseline_artifact_id"])["detector_version"] == "9.0"
     now = runs(con)
     assert len(now) == scored
     assert json.loads(now[-1]["summary_json"])["baseline_artifact_id"] == \
         m["baseline_artifact_id"]
     assert not con.execute("SELECT 1 FROM run WHERE status='failed'").fetchone()
     # It learns from the same years as before, not from whatever has happened since.
-    old, new = (pipeline._baseline_meta(con, i)
-                for i in (before, m["baseline_artifact_id"]))
+    old, new = (baseline.meta(con, i) for i in (before, m["baseline_artifact_id"]))
     assert new["fitted_to"][:7] == old["fitted_to"][:7]
 
 
@@ -268,7 +285,7 @@ def test_a_rehearsal_after_the_update_does_not_reuse_the_old_normal(site, monkey
         db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
         _drain(con)
         kept.append(method(con, p)["backtest_baseline_id"])
-        assert pipeline._baseline_meta(con, kept[-1])["detector_version"] == version
+        assert baseline.meta(con, kept[-1])["detector_version"] == version
     assert kept[0] == kept[1] != kept[2]
 
 
@@ -283,6 +300,7 @@ def test_recipes_with_mistakes_are_refused(tmp_path, monkeypatch):
         return recipes.load()
     assert check()
     for wrong in ({"mask_chain": ["clowds"]}, {"display_bands": ["B04", "B99", "B02"]},
-                  {"upgrade": {"reset": ["no_such_setting"]}}):
+                  {"upgrade": [{"to": "2.0", "note": "", "reset": ["no_such_setting"]}]},
+                  {"upgrade": [{"to": "9.0", "note": "Not made yet."}]}):
         with pytest.raises(ValueError):
             check(**wrong)

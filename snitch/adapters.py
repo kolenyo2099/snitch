@@ -36,9 +36,9 @@ RETIRED = {"cdse": "Copernicus Data Space", "gee": "Google Earth Engine"}
 #: not wrong, as long as the computer has the memory for it.
 MAX_GRID_PIXELS = 50_000_000
 
-#: The memory that the worker needs, most of it while it learns what is normal. Measured from 50 to
-#: 400 km² with photographs. Battle damage takes about three.
-GB_PER_1000_KM2 = 5.0
+#: The memory that the worker needs for what it reads, most of it while it learns what is normal.
+#: Measured from 50 to 400 km².
+GB_PER_1000_KM2 = {"S2": 5.0, "S1": 3.3}
 
 
 #: A search that reaches this many items is cut off, and says so. Three years over the
@@ -81,13 +81,29 @@ class SceneRef:
 
     @property
     def at(self) -> datetime:
-        d = datetime.fromisoformat(self.datetime.replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return _moment(self.datetime)
+
+    @property
+    def tiles(self) -> list[dict]:
+        """The entries of the catalogue that this look at the ground is assembled from."""
+        return [self.item, *self.item.get(MOSAIC, [])]
 
     @property
     def footprints(self) -> list[dict]:
-        """Outlines of every tile this look at the ground is assembled from."""
-        return [i.get("geometry") for i in (self.item, *self.item.get(MOSAIC, []))]
+        """Outlines of all of them."""
+        return [i.get("geometry") for i in self.tiles]
+
+    @property
+    def listed(self) -> datetime:
+        """When the archive had the first of them, or, where it does not say, when the image was
+        taken."""
+        said = [i["properties"].get("created") for i in self.tiles]
+        return min((_moment(t) for t in said if t), default=self.at)
+
+
+def _moment(iso: str) -> datetime:
+    d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def scene_ref(item: dict, adapter: str, scene_id: str | None = None,
@@ -146,10 +162,11 @@ def acquisitions(scenes: list[SceneRef], aoi: dict) -> list[SceneRef]:
             groups.append([s])
     out = []
     for group in groups:
-        # Newest processing first, then the tile that shows most; the id settles ties so
-        # that every date is read from the same tile wherever there is a choice.
+        # What anybody can read, then the newest processing, then the tile that shows most; the
+        # id settles ties so that every date is read from the same tile wherever there is a
+        # choice.
         ranked = sorted(group, key=lambda s: (
-            -_processing(s.item),
+            _billed(s.item), -_processing(s.item),
             -round(geo.coverage([s.item.get("geometry")], aoi), 2), s.scene_id))
         chosen, covered = [ranked[0]], geo.coverage([ranked[0].item.get("geometry")], aoi)
         for s in ranked[1:]:
@@ -249,6 +266,10 @@ class StacAdapter:
         scenes = [scenes] if isinstance(scenes, SceneRef) else list(scenes)
         if not scenes:
             raise ValueError("load requires at least one scene")
+        if any(_billed(t) for s in scenes for t in (s.item, *s.item.get(MOSAIC, []))):
+            found = [elsewhere(s, aoi) for s in scenes]
+            return found[0][0].load([s for _, s in found], aoi, bands, resolution, target_crs,
+                                    buffer_px)
         if not (target_crs and resolution):
             import rasterio
             with rasterio.Env(**GDAL_OPTIONS), \
@@ -284,7 +305,8 @@ class StacAdapter:
                 coords={"time": [np.datetime64(scene.at.replace(tzinfo=None))],
                         "y": ys, "x": xs})
             ds.attrs.update({"crs": crs, "transform": transform, "resolution_m": res,
-                             "scene_id": scene.scene_id, "solar_azimuth": azimuth,
+                             "scene_id": scene.scene_id, "source": self.name,
+                             "solar_azimuth": azimuth,
                              "solar_zenith": zenith})
             datasets.append(ds)
         return xr.concat(datasets, dim="time") if len(datasets) > 1 else datasets[0]
@@ -311,7 +333,7 @@ class StacAdapter:
 
         out = twice(read, f"{band} of {item['id']} from {title(self.name)}")
         if sar:
-            out[~np.isfinite(out) | (out <= 0)] = np.nan
+            out[~np.isfinite(out) | (out < FAINTEST)] = np.nan
         elif band not in CATEGORICAL:
             out = out / 10000.0 + _boa_offset(item)
         return out
@@ -356,9 +378,9 @@ def frame(aoi: dict, res: float = 10.0, crs: str | None = None) -> tuple[int, in
             max(1, int(np.ceil(east / res)) - left))
 
 
-def frame_km2(aoi: dict) -> float:
+def frame_km2(aoi: dict, around_px: int = 0) -> float:
     *_, height, width = frame(aoi)
-    return height * width / 1e4
+    return (height + 2 * around_px) * (width + 2 * around_px) / 1e4
 
 
 def too_large(km2: float, res: float = 10.0) -> str | None:
@@ -398,6 +420,14 @@ def _asset(item: dict, band: str) -> str:
     return item["assets"][key]["href"]
 
 
+def _billed(item: dict) -> bool:
+    """Whether an entry leads to ESA's own files, in a store that bills whoever reads them. Two
+    in a thousand of Earth Search's do, and near the date line one in six."""
+    assets = item.get("assets") or {}
+    key = _key(assets, "B04")
+    return key is not None and assets[key]["href"].startswith("s3://")
+
+
 def carries(scene: SceneRef, bands: list[str]) -> bool:
     """Whether an image has all of these bands, as far as the catalogue says. Radar was sent out
     in one polarisation only for some of the early images, and in another one near the poles."""
@@ -405,13 +435,53 @@ def carries(scene: SceneRef, bands: list[str]) -> bool:
     return not assets or all(_key(assets, b) for b in bands)
 
 
+#: Sentinel-1 cannot measure an echo below some -30 dB. What lies below -40 comes from a damaged
+#: file: on 17 December 2024 all of Gaza City was at -51 in one polarisation, and would have been
+#: reported as destroyed in one go.
+FAINTEST = 1e-4
+
+#: Until this pass Earth Search handed most images on as ESA sends them, and since then none.
+_AS_SENT_UNTIL = "2022-02-27T15:00"
+
+
 def _boa_offset(item: dict) -> float:
-    """Since processing baseline 04.00 (January 2022) ESA stores surface reflectance with
-    1000 added, so that dark pixels do not clip at zero. Left in, every ratio index drops
-    on the day the format changed. Earth Search already removes it, and says so."""
-    if item.get("properties", {}).get("earthsearch:boa_offset_applied"):
+    """Since processing baseline 04.00 (January 2022) ESA stores surface reflectance with 1000
+    added, so that dark pixels do not clip at zero. Left in, every ratio index drops on the
+    day the format changed. Taken out twice, a forest is greener than anything can be, and all
+    of a site has changed.
+
+    Earth Search takes it out itself, and notes whether it did. "Yes" is right. "No" stands on
+    a million images and is right only for some of the first five weeks. Those are looked at."""
+    p = item.get("properties", {})
+    note, processing = p.get("earthsearch:boa_offset_applied"), _processing(item)
+    if note or processing < 4.0:
         return 0.0
-    return -0.1 if _processing(item) >= 4.0 else 0.0
+    if note is False and not (processing == 4.0 and p["datetime"] < _AS_SENT_UNTIL
+                              and _as_sent(_asset(item, "B04"), _asset(item, "B12"))):
+        return 0.0
+    return -0.1
+
+
+@lru_cache(maxsize=256)
+def _darkest(href: str) -> float:
+    """The darkest hundredth of a whole tile, from its smallest overview."""
+    import rasterio
+
+    def read() -> np.ndarray:
+        with rasterio.Env(**GDAL_OPTIONS), rasterio.open(href) as src:
+            return src.read(1, out_shape=(min(343, src.height), min(343, src.width)))
+    values = twice(read, href.rsplit("/", 1)[-1])
+    return float(np.percentile(values[values > 0], 1)) if (values > 0).any() else 0.0
+
+
+_LOOKING = threading.Lock()
+
+
+def _as_sent(*hrefs: str) -> bool:
+    """Whether the 1000 are still in these bands. Water, shadow and forest then lie just above
+    it, and otherwise far below."""
+    with _LOOKING:          # the bands of an image are read side by side, and all of them ask
+        return all(_darkest(href) > 750 for href in hrefs)
 
 
 def _sun(item: dict) -> tuple[float | None, float | None]:
@@ -464,6 +534,7 @@ def as_array_dict(data) -> dict:
     out["_crs"] = data.attrs["crs"]
     out["_transform"] = data.attrs["transform"]
     out["_resolution_m"] = data.attrs.get("resolution_m")
+    out["_source"] = data.attrs.get("source")
     out["_solar_azimuth"] = data.attrs.get("solar_azimuth")
     out["_solar_zenith"] = data.attrs.get("solar_zenith")
     return out
@@ -513,8 +584,9 @@ def first_healthy(preference: list[str], sensor: str) -> StacAdapter:
 
 
 def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
-    """An image that was found through a source which is no longer asked, from one that is. It
-    is the same overpass at another address, and keeps the name and time it has on record."""
+    """An image whose files are out of reach where it was found, from a source that anybody can
+    read: the first one is no longer asked, or bills for them. It is the same overpass at another
+    address, and keeps the name and time it has on record."""
     trouble = None
     for name in usable(SOURCES["S2"], "S2"):
         source = get_adapter(name)
@@ -526,10 +598,11 @@ def elsewhere(scene: SceneRef, aoi: dict) -> tuple[StacAdapter, SceneRef]:
             continue
         # Whoever asks gets whole days. And two satellites can pass within that time close to
         # the poles.
-        near = [s for s in acquisitions(near, aoi) if abs(s.at - scene.at) <= SAME_PASS]
+        near = [s for s in acquisitions([s for s in near if not _billed(s.item)], aoi)
+                if abs(s.at - scene.at) <= SAME_PASS]
         if near:
             found = min(near, key=lambda s: abs(s.at - scene.at))
             return source, replace(found, scene_id=scene.scene_id, datetime=scene.datetime)
     raise LookupError(f"The image of {scene.datetime[:10]} came from {title(scene.adapter)}, "
-                      "which is no longer asked, and no other source has it"
+                      "where it cannot be read without an account, and no other source has it"
                       + (f" ({why(trouble)})" if trouble else "") + ".") from trouble

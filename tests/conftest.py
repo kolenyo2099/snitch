@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -45,6 +46,19 @@ def visitor(server):
     with TestClient(server, base_url="http://snitch.example.org",
                     client=("203.0.113.7", 50000)) as c:
         yield c
+
+
+@pytest.fixture
+def shaping(monkeypatch):
+    """Lends "Vegetation loss" a setting that shapes what is learned: ``enl``, which is 4.4 by
+    default. Only radar methods have such settings, and most tests watch with photographs."""
+    from snitch.detectors import REGISTRY as DETECTORS
+    from snitch.recipes import REGISTRY as RECIPES
+    det, radar = DETECTORS["harmonic_residual"], DETECTORS["wishart_omnibus"]
+    enl = {"enl": radar.spec.param_schema["enl"]}
+    monkeypatch.setattr(type(det), "spec", replace(
+        det.spec, param_schema=det.spec.param_schema | enl))
+    monkeypatch.setitem(RECIPES["vegetation_loss_optical"]["defaults"], "enl", 4.4)
 
 
 class Records:

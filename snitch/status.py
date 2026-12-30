@@ -5,9 +5,9 @@ second needs an answer that is worked out, not assumed: a site nobody can see an
 where nothing happens look the same until something says which it is."""
 from __future__ import annotations
 import json
-import os
 
-from . import alerting, artifacts, config, db, explain, geo, notify, scheduler
+from . import (
+    alerting, artifacts, baseline, config, dating, db, explain, geo, notify, scheduler)
 from .detectors import REGISTRY as DETECTORS
 from .recipes import REGISTRY as RECIPES, NoRecipe
 from .worker import doing, in_a_line
@@ -37,7 +37,7 @@ def problems(con, project_id: int | None = None) -> list[dict]:
         key = detail.get("key")
         title = (f"{doing(key.partition(':')[0], {})} failed"
                  if r["code"] == "RUN_FAILED" and key
-                 else explain.problem_title(r["code"]))
+                 else detail.get("title") or explain.problem_title(r["code"]))
         g = groups.setdefault((r["project_id"], r["code"], key), {
             "code": r["code"], "title": title, "ids": [],
             "since": r["occurred_at"], "severity": r["severity"], "n": 0,
@@ -100,6 +100,11 @@ def methods(con, project_id: int) -> list[dict]:
         det = DETECTORS.get(recipe.get("detector"))
         params = json.loads(m["params_json"])
         learned = bool(m["baseline_artifact_id"]) or not (det and det.spec.needs_baseline)
+        # After an update new images wait until the method has learned in its new terms.
+        if m["baseline_artifact_id"] and det and (m["baseline_error"] or db.pending(
+                con, "baseline", project_id, methodology_id=m["id"])):
+            learned = not baseline.outdated(
+                det.spec, baseline.meta(con, m["baseline_artifact_id"]) or {})
         out.append({
             "id": m["id"], "recipe_id": m["recipe_id"], "recipe_version": m["recipe_version"],
             "name": recipe.get("display_name", m["recipe_id"]),
@@ -187,28 +192,38 @@ def _state(p, asked: list[dict], wrong: list[dict], busy: dict | None,
 
 
 def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
-    """How much of the site differed from normal on the latest scored dates."""
+    """How much of the site differed from normal on the latest scored dates, as far as that can be
+    compared with the last result."""
     rows = con.execute(
-        "SELECT sensed_at, summary_json, EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
-        f" FROM run WHERE methodology_id=? AND {db.judged_run()} AND kind!='backtest'"
-        f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT ?",
-        (methodology_id, limit)).fetchall()
+        "SELECT run.sensed_at, run.summary_json,"
+        " EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
+        " FROM run JOIN run latest ON latest.id=(SELECT MAX(id) FROM run WHERE methodology_id=:m"
+        f" AND status='ok') WHERE run.methodology_id=:m AND {db.judged_run()} AND"
+        f" run.kind!='backtest' AND {db.live_run()} AND {db.comparable('run', 'latest')}"
+        " ORDER BY run.sensed_at DESC LIMIT :limit",
+        {"m": methodology_id, "limit": limit}).fetchall()
     return [{"t": r["sensed_at"], "alert": bool(r["hit"]),
              "area": json.loads(r["summary_json"] or "{}").get("changed_area_m2") or 0.0}
             for r in reversed(rows)]
 
 
-def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
+def _results(con, condition: str, args: tuple, spec=None) -> dict[tuple, dict]:
     """(method, image) -> the result that counts, for runs that meet ``condition``. A failure
-    does not undo what an earlier attempt found out."""
+    does not undo what an earlier attempt found out. ``older`` are results whose numbers mean
+    something else than those of the method as it is now (``spec``)."""
     out: dict[tuple, dict] = {}
     for r in con.execute(
-            "SELECT run.*, o.valid_fraction, o.platform, o.scene_id seen_scene,"
+            "WITH now(detector_id, detector_version) AS (VALUES (?,?))"
+            " SELECT run.*, CASE WHEN o.status!='misplaced' THEN o.valid_fraction END seen,"
+            " o.platform, o.scene_id seen_scene,"
             " json_extract(o.picture_json, '$.artifact_id') picture,"
             " (SELECT json_group_array(uuid) FROM (SELECT uuid FROM alert WHERE"
-            "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts"
-            " FROM run LEFT JOIN observation o ON o.id=run.target_observation_id"
-            f" WHERE {db.live_run()} AND {condition} ORDER BY run.id", args):
+            "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts,"
+            " run.status='ok' AND now.detector_id NOT NULL"
+            f" AND NOT {db.comparable('run', 'now')} older"
+            " FROM run JOIN now LEFT JOIN observation o ON o.id=run.target_observation_id"
+            f" WHERE {db.live_run()} AND {condition} ORDER BY run.id",
+            (spec and spec.id, spec and spec.version, *args)):
         key = r["methodology_id"], r["scene_id"] or r["seen_scene"] or r["uuid"]
         if r["status"] == "failed" and out.get(key, {}).get("status") in ("ok", "skipped"):
             continue
@@ -219,21 +234,24 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
         out[key] = {
             "run": r["uuid"], "t": r["sensed_at"], "kind": r["kind"],
             "status": r["status"] if judged else "skipped",
-            "satellite": r["platform"], "visible": r["valid_fraction"],
+            "satellite": r["platform"], "visible": r["seen"],
             "area": s.get("changed_area_m2") if ok else None,
             "new_area": s.get("new_area_m2") if ok else None,
             "score": s.get("score_patch", s.get("score_headline")),
             "threshold": s.get("threshold"),
             "reason": s.get("no_alert_reason") if judged else "not_judged",
             "reason_text": explain.quiet(s), "picture": r["picture"],
-            "alert": alerts[0] if alerts else None, "alerts": alerts,
+            "alert": alerts[0] if alerts else None, "alerts": alerts, "older": bool(r["older"]),
         }
     return out
 
 
 def history(con, methodology_id: int) -> list[dict]:
     """Every image this method looked at, oldest first, with the result that counts."""
-    found = _results(con, "run.methodology_id=?", (methodology_id,)).values()
+    recipe = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
+                         (methodology_id,)).fetchone()["recipe_id"]
+    det = DETECTORS.get((RECIPES.get(recipe) or {}).get("detector"))
+    found = _results(con, "run.methodology_id=?", (methodology_id,), det and det.spec).values()
     return sorted((x for x in found if x["t"]), key=lambda x: x["t"])
 
 
@@ -285,7 +303,7 @@ def images(con, project_id: int, *, show: str | None = None, limit: int = 60,
         items.append({
             "scene_id": r["scene_id"], "t": r["t"],
             "satellite": o["platform"] if o else None, "source": o["adapter"] if o else None,
-            "visible": o["valid_fraction"] if o else None,
+            "visible": o["valid_fraction"] if o and o["status"] != "misplaced" else None,
             "status": o["status"] if o else "failed",
             "reason": o["rejection_reason"] if o else None,
             "picture": picture(o["picture_json"]) if o else None,
@@ -346,10 +364,13 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
     recipe = RECIPES.get(m["recipe_id"] if m else None) or {}
     det = DETECTORS.get(recipe.get("detector"))
     where = _place(alert)
-    last = con.execute(
-        "SELECT s.state, run.sensed_at, run.uuid FROM sighting s JOIN run ON run.id=s.run_id"
-        f" WHERE s.incident_id=? AND {db.live_run()} ORDER BY run.sensed_at DESC LIMIT 1",
-        (incident["id"],)).fetchone()
+    # Under cloud, or from the other side, an image says nothing about this ground.
+    images = [dict(r) for r in con.execute(
+        "SELECT s.state, run.sensed_at FROM sighting s JOIN run ON run.id=s.run_id"
+        f" WHERE s.incident_id=? AND {db.live_run()} ORDER BY run.sensed_at DESC",
+        (incident["id"],))]
+    blind = next((i for i, r in enumerate(images) if r["state"] != "hidden"), 0)
+    last = images[blind] if images else {"state": "seen", "sensed_at": alert["sensed_at"]}
     a = dict(alert)
     sure = con.execute("SELECT MAX(changed_area_m2) m2 FROM alert WHERE incident_id=? AND"
                        f" confidence='confirmed' AND {db.live_alert()}",
@@ -358,8 +379,7 @@ def _event(con, incident, alert, n_alerts: int, confirmed: bool,
         "id": incident["id"], "state": incident["state"],
         "opened_at": incident["opened_at"], "closed_at": incident["closed_at"],
         "last_seen_at": alerting.last_seen(con, incident["id"]) or alert["sensed_at"],
-        "now": last["state"] if last else "seen",
-        "now_at": last["sensed_at"] if last else alert["sensed_at"],
+        "now": last["state"], "now_at": last["sensed_at"], "blind_since": blind,
         "user_status": incident["user_status"], "user_note": incident["user_note"],
         "decided_at": incident["decided_at"],
         "confidence": "confirmed" if confirmed else "provisional",
@@ -391,7 +411,7 @@ _STANDS = (
     "SELECT * FROM (SELECT alert.id alert_id, incident_id, sensed_at, severity,"
     " changed_area_m2, COUNT(*) OVER event n, MAX(confidence='confirmed') OVER event"
     " confirmed, ROW_NUMBER() OVER (PARTITION BY incident_id ORDER BY"
-    f" {alerting.speaks_first()}) k FROM alert WHERE {db.live_alert()}"
+    f" {alerting.speaks_first()}) k FROM alert WHERE {db.live_alert()} {{}}"
     " WINDOW event AS (PARTITION BY incident_id)) WHERE k=1")
 #: What a list of events can be ordered by, most of it first.
 SORTS = {"newest": ("l.sensed_at", str), "largest": ("l.changed_area_m2", float)}
@@ -405,18 +425,18 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     """Events, the latest news first. One event is one entry, however many alerts it led
     to. ``review`` is a verdict, "decided" for any of them, "waiting" for what somebody
     should look at, or "early" for what is small and not confirmed yet."""
-    sql = (f" FROM ({_STANDS}) l JOIN incident i ON i.id=l.incident_id"
+    of_the_site = "" if project_id is None else "AND alert.project_id=?"
+    sql = (f" FROM ({_STANDS.format(of_the_site)}) l JOIN incident i ON i.id=l.incident_id"
            " JOIN project p ON p.id=i.project_id"
            " LEFT JOIN project_methodology m ON m.id=i.methodology_id"
            " WHERE p.status!='deleted' AND i.state!='superseded'")
-    args: list = []
+    args: list = [project_id] if of_the_site else []
 
     def only(condition: str, value) -> None:
         nonlocal sql
         if value not in (None, ""):
             sql += f" AND {condition}"
             args.append(value)
-    only("i.project_id=?", project_id)
     only("m.recipe_id=?", recipe_id)
     if review == "decided":
         sql += " AND i.user_status!='new'"
@@ -432,6 +452,8 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     only("l.sensed_at>=?", since)
     only("l.sensed_at<?", f"{until}T99" if until else None)     # the whole last day
     total = con.execute("SELECT COUNT(*) n" + sql, args).fetchone()["n"]
+    if not limit:                           # how many there are was all that was asked
+        return {"items": [], "total": total, "next_cursor": None}
     by, kind = SORTS[sort]
     if cursor:
         last, _, last_id = cursor.rpartition("|")
@@ -443,41 +465,10 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     items = [_event(con, r, con.execute("SELECT * FROM alert WHERE id=?",
                                         (r["alert_id"],)).fetchone(),
                     r["n"], r["confirmed"], geometry) for r in rows[:limit]]
-    more = 0 < limit < len(rows)
+    more = limit < len(rows)
     return {"items": items, "total": total,
             "next_cursor": (f"{rows[limit - 1]['position']}|{rows[limit - 1]['id']}"
                             if more else None)}
-
-
-def not_yet(con, incident, first) -> dict | None:
-    """The last image that showed this ground clearly, before the change was on it. The
-    change happened between then and the first sighting. None where that is not known, or
-    where the ground looked changed already."""
-    import numpy as np
-    import rasterio
-    m = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
-                    (incident["methodology_id"],)).fetchone()
-    recipe = RECIPES.get(m["recipe_id"] if m else None)
-    if not recipe:
-        return None
-    polarity = DETECTORS[recipe["detector"]].spec.score_polarity
-    changed_at = alerting.strength(first["threshold"], polarity)
-    ground = json.loads(first["geometry_geojson"])
-    for r in con.execute(
-            "SELECT uuid, sensed_at, score_raster_id FROM run WHERE methodology_id=? AND"
-            f" {db.judged_run()} AND score_raster_id NOT NULL AND sensed_at<?"
-            f" AND {db.live_run()} ORDER BY sensed_at DESC LIMIT 20",
-            (incident["methodology_id"], first["sensed_at"])).fetchall():
-        path = artifacts.local_path(con, r["score_raster_id"])
-        if not path or not os.path.exists(path):
-            continue
-        with rasterio.open(path) as src:
-            here = geo.rasterise(ground, src.crs, src.transform, src.shape)
-            score = src.read(1)[here]
-        if score.size and np.isfinite(score).mean() >= 0.5:
-            already = (alerting.strength(score, polarity) >= changed_at).mean() >= 0.5
-            return None if already else {"t": r["sensed_at"], "run": r["uuid"]}
-    return None
 
 
 def alerts_of(con, incident_id: int) -> list:
@@ -504,7 +495,8 @@ def event(con, incident_id: int) -> dict:
     stands = next(iter(alerting.alerts(con, incident_id)), alerts[-1])
     out = _event(con, incident, stands, len(alerts),
                  any(a["confidence"] == "confirmed" for a in alerts))
-    out["not_yet"] = not_yet(con, incident, alerts[0])
+    out["happened"] = dating.dated(
+        con, alerts[0], json.loads(stands["photographs_json"] or "{}").get("before"))
     if out["photographs"]:
         out["photographs"]["looking"] = any(
             db.pending(con, "photographs", incident["project_id"], alert_id=i)

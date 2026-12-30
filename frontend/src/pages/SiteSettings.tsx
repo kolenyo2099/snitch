@@ -220,8 +220,7 @@ function MethodCard({ s, m, recipe, reload }: {
         {note && !draft.changed && <span className="done" role="status">
           <Icon name="check" size={16} />{note}</span>}
       </div>
-      <LookBack s={s} m={m} reload={reload} fixed={fixed}
-                found={items.filter((i) => i.kind === "backtest").length} />
+      <LookBack s={s} m={m} reload={reload} fixed={fixed} />
       <Fold title="How it works and what it cannot do"><About recipe={recipe} /></Fold>
 
       {asking === "learn" && (
@@ -263,9 +262,14 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
   const limit = (draft.values.threshold as number | undefined) ?? m.threshold;
   const shown = useMemo(() => ({ ...m, threshold: limit }), [m, limit]);
   const scored = useMemo(() => items.filter((i) => i.status === "ok" && i.score !== null), [items]);
+  /** Those of an earlier version may mean something else by the same number. */
+  const alike = useMemo(() => scored.filter((i) => !i.older), [scored]);
   const { since, until, buttons } = usePeriod(items);
   if (!scored.length || limit === null) return null;
-  const over = scored.filter((i) => m.polarity === "lower_is_more_change"
+  if (!alike.length) return (
+    <p className="dim">This method works differently now and has not judged any image yet. What
+      other settings would have reported can be tried as soon as it has.</p>);
+  const over = alike.filter((i) => m.polarity === "lower_is_more_change"
     ? i.score! < limit : i.score! > limit).length;
   const key = keyOf(draft), got = tried?.key === key ? tried.result : undefined;
   const isNew = Object.keys(draft.values).length > 0;
@@ -273,11 +277,11 @@ function Rehearsal({ s, m, items, draft, tried, onTried }: {
     ? limit < m.threshold : limit > m.threshold);
   return (
     <div className="rehearsal">
-      <p>{over} of the {plural(scored.length, "image")} scored so far{" "}
+      <p>{over} of the {plural(alike.length, "image")} scored so far{" "}
         {over === 1 ? "shows" : "show"} a change stronger than {isNew ? "this" : "the"} threshold.</p>
       {buttons}
       <Chart method={shown} items={items} measure="score" since={since} until={until}
-             told={got?.then.told} />
+             tried={got && { images: got.images, told: got.then.told }} />
       <div className="row wrap">
         <button type="button" className="btn" disabled={!!busy || Object.keys(draft.errors).length > 0}
                 onClick={() => run("try", async () =>
@@ -295,12 +299,12 @@ function Verdict({ got, isNew, stricter }: {
   got: Rehearsed; isNew: boolean; stricter: boolean;
 }) {
   const { now, then } = got;
-  if (!got.from) return <>The scores of these images are no longer on the disk.</>;
+  if (!got.images.length) return <>The scores of these images are no longer on the disk.</>;
   return (
     <>
       <strong>{plural(then.events, "event")}</strong>
       {isNew && then.events !== now.events && ` instead of ${now.events}`} on the{" "}
-      {plural(got.images, "image")} since {day(got.from)}
+      {plural(got.images.length, "image")} since {day(got.images[0])}
       {isNew && then.events === now.events && ", as many as with the current settings"}.
       {then.events > 0 && ` ${then.confirmed === then.events ? "All" : then.confirmed || "None"
         } confirmed.`}
@@ -312,8 +316,8 @@ function Verdict({ got, isNew, stricter }: {
   );
 }
 
-function LookBack({ s, m, reload, fixed, found }: {
-  s: SiteDetail; m: Method; reload: () => void; fixed: boolean; found: number;
+function LookBack({ s, m, reload, fixed }: {
+  s: SiteDetail; m: Method; reload: () => void; fixed: boolean;
 }) {
   // 0 stands for all of it, where that has a beginning.
   const [years, setYears] = useState(fixed ? 0 : 2);
@@ -322,7 +326,7 @@ function LookBack({ s, m, reload, fixed, found }: {
   const at = s.work?.kind === "backtest" && s.work.methodology_id === m.id;
   const most = fixed ? (Date.now() - Date.parse(String(m.params.war_start))) / (365 * 864e5) : 9;
   return (
-    <Fold title="Look back at earlier years" count={found || undefined}>
+    <Fold title="Look back at earlier years">
       <p>Snitch scores the images of past years as if it had been watching then. The results show
         up in the chart above and count as images scored so far. Nobody is notified.</p>
       <div className="row wrap end">

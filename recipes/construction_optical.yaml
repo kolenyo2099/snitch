@@ -1,5 +1,5 @@
 id: construction_optical
-version: "2.0"
+version: "2.2"
 display_name: "Construction"
 plain_question: "Is something being built here?"
 how: >-
@@ -28,8 +28,13 @@ defaults:
   consecutive_confirmations: 3
   exit_ratio: 0.7
 upgrade:
-  note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
-  reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
+  - to: "2.0"
+    note: "Building work is compared with a seasonal curve for each pixel, which finds far more of it; patches under a quarter of a hectare are left out as noise."
+    reset: [threshold, optical_z_threshold, radar_z_threshold, min_mapping_unit_m2]
+  - to: "2.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
+  - to: "2.2"
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 60 m beside the earlier ones. Now each is moved to where the others lie before it is asked whether something solid has appeared. The wind on open water no longer passes for the weather there."
 default_provenance:
   threshold: heuristic
   optical_z_threshold: heuristic
@@ -46,3 +51,4 @@ limitations:
   - "Single houses are too small for it. It sees building sites: cleared ground, foundations, large halls, car parks."
   - "Bare soil looks like the start of a building site. That is why it has to show on three images, or on radar at the same time."
   - "On photographs it looks for ground that turns brighter. Asphalt and dark roofs can only be found by radar."
+  - "Cleared forest can pass for a building site. On 44 places around the world where nothing is known to have been built it confirmed about 3 places a year for every 10 km², but 54 where a plantation was being laid out in the Congo."

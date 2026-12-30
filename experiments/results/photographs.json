@@ -1,0 +1,1809 @@
+{
+ "activity-look uzhhorod-80 2019-09-12 2021-09-06": {
+  "places": 21,
+  "more_than_80_percent": 10,
+  "more_than_95_percent": 6,
+  "each": [
+   {
+    "first": "2022-03-15",
+    "ha": 0.69,
+    "outside_the_town": true,
+    "more_than_percent": 80
+   },
+   {
+    "first": "2022-05-14",
+    "ha": 1.54,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2022-07-13",
+    "ha": 1.0,
+    "outside_the_town": true,
+    "more_than_percent": 83
+   },
+   {
+    "first": "2022-07-13",
+    "ha": 2.4,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 1.42,
+    "more_than_percent": 84
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 0.29,
+    "more_than_percent": 35
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 0.26,
+    "more_than_percent": 5
+   },
+   {
+    "first": "2022-10-05",
+    "ha": 0.29,
+    "more_than_percent": 0
+   },
+   {
+    "first": "2022-10-05",
+    "ha": 0.36,
+    "more_than_percent": 74
+   },
+   {
+    "first": "2022-11-22",
+    "ha": 0.25,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2023-01-09",
+    "ha": 0.35,
+    "more_than_percent": 1
+   },
+   {
+    "first": "2023-01-21",
+    "ha": 2.57,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2023-02-14",
+    "ha": 0.58,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2023-03-22",
+    "ha": 0.92,
+    "more_than_percent": 83
+   },
+   {
+    "first": "2023-04-15",
+    "ha": 0.32,
+    "more_than_percent": 45
+   },
+   {
+    "first": "2023-04-27",
+    "ha": 0.36,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2023-06-02",
+    "ha": 0.31,
+    "more_than_percent": 79
+   },
+   {
+    "first": "2023-06-26",
+    "ha": 0.29,
+    "more_than_percent": 56
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.31,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.31,
+    "more_than_percent": 64
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.29,
+    "more_than_percent": 2
+   }
+  ]
+ },
+ "activity-look uzhhorod-80 2021-09-06 2023-09-08": {
+  "places": 21,
+  "more_than_80_percent": 13,
+  "more_than_95_percent": 9,
+  "each": [
+   {
+    "first": "2022-03-15",
+    "ha": 0.69,
+    "outside_the_town": true,
+    "more_than_percent": 80
+   },
+   {
+    "first": "2022-05-14",
+    "ha": 1.54,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2022-07-13",
+    "ha": 1.0,
+    "outside_the_town": true,
+    "more_than_percent": 63
+   },
+   {
+    "first": "2022-07-13",
+    "ha": 2.4,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 1.42,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 0.29,
+    "more_than_percent": 34
+   },
+   {
+    "first": "2022-09-11",
+    "ha": 0.26,
+    "more_than_percent": 31
+   },
+   {
+    "first": "2022-10-05",
+    "ha": 0.29,
+    "more_than_percent": 70
+   },
+   {
+    "first": "2022-10-05",
+    "ha": 0.36,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-11-22",
+    "ha": 0.25,
+    "more_than_percent": 86
+   },
+   {
+    "first": "2023-01-09",
+    "ha": 0.35,
+    "more_than_percent": 66
+   },
+   {
+    "first": "2023-01-21",
+    "ha": 2.57,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2023-02-14",
+    "ha": 0.58,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2023-03-22",
+    "ha": 0.92,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2023-04-15",
+    "ha": 0.32,
+    "more_than_percent": 38
+   },
+   {
+    "first": "2023-04-27",
+    "ha": 0.36,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2023-06-02",
+    "ha": 0.31,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2023-06-26",
+    "ha": 0.29,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.31,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.31,
+    "outside_the_town": true,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2023-07-08",
+    "ha": 0.29,
+    "more_than_percent": 29
+   }
+  ]
+ },
+ "activity-look uzhnow-80 2024-09-22 2025-09-20": {
+  "places": 38,
+  "more_than_80_percent": 27,
+  "more_than_95_percent": 15,
+  "each": [
+   {
+    "first": "2025-12-12",
+    "ha": 0.43,
+    "more_than_percent": 64
+   },
+   {
+    "first": "2025-12-18",
+    "ha": 0.36,
+    "more_than_percent": 86
+   },
+   {
+    "first": "2026-01-05",
+    "ha": 2.84,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-01-11",
+    "ha": 1.15,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-01-29",
+    "ha": 7.63,
+    "outside_the_town": true,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.9,
+    "more_than_percent": 57
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.76,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.3,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-03-12",
+    "ha": 0.33,
+    "outside_the_town": true,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-04-29",
+    "ha": 0.26,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-05-05",
+    "ha": 0.43,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2026-05-05",
+    "ha": 0.35,
+    "more_than_percent": 65
+   },
+   {
+    "first": "2026-05-11",
+    "ha": 0.36,
+    "more_than_percent": 80
+   },
+   {
+    "first": "2026-05-11",
+    "ha": 0.35,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2026-05-12",
+    "ha": 0.6,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-06-17",
+    "ha": 0.98,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2026-07-05",
+    "ha": 1.67,
+    "outside_the_town": true,
+    "more_than_percent": 42
+   },
+   {
+    "first": "2026-07-11",
+    "ha": 0.65,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-07-11",
+    "ha": 0.25,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 0.26,
+    "more_than_percent": 74
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 0.26,
+    "more_than_percent": 76
+   },
+   {
+    "first": "2026-08-04",
+    "ha": 1.56,
+    "outside_the_town": true,
+    "more_than_percent": 92
+   },
+   {
+    "first": "2026-08-04",
+    "ha": 1.42,
+    "more_than_percent": 74
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 0.93,
+    "outside_the_town": true,
+    "more_than_percent": 77
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 4.15,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 1.42,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-08-22",
+    "ha": 0.28,
+    "more_than_percent": 33
+   },
+   {
+    "first": "2026-08-22",
+    "ha": 1.75,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-09",
+    "ha": 0.26,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.47,
+    "more_than_percent": 65
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.6,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.26,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.28,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2026-10-03",
+    "ha": 2.9,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-11-08",
+    "ha": 0.35,
+    "more_than_percent": 89
+   },
+   {
+    "first": "2026-11-14",
+    "ha": 2.8,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-11-20",
+    "ha": 0.76,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-12-20",
+    "ha": 0.35,
+    "more_than_percent": 90
+   }
+  ]
+ },
+ "activity-look uzhnow-80 2025-09-20 2026-09-30": {
+  "places": 38,
+  "more_than_80_percent": 37,
+  "more_than_95_percent": 26,
+  "each": [
+   {
+    "first": "2025-12-12",
+    "ha": 0.43,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2025-12-18",
+    "ha": 0.36,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-01-05",
+    "ha": 2.84,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-01-11",
+    "ha": 1.15,
+    "more_than_percent": 84
+   },
+   {
+    "first": "2026-01-29",
+    "ha": 7.63,
+    "outside_the_town": true,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.9,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.76,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-02-04",
+    "ha": 0.3,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2026-03-12",
+    "ha": 0.33,
+    "outside_the_town": true,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-04-29",
+    "ha": 0.26,
+    "more_than_percent": 81
+   },
+   {
+    "first": "2026-05-05",
+    "ha": 0.43,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-05-05",
+    "ha": 0.35,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-05-11",
+    "ha": 0.36,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2026-05-11",
+    "ha": 0.35,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2026-05-12",
+    "ha": 0.6,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-06-17",
+    "ha": 0.98,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-07-05",
+    "ha": 1.67,
+    "outside_the_town": true,
+    "more_than_percent": 81
+   },
+   {
+    "first": "2026-07-11",
+    "ha": 0.65,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-07-11",
+    "ha": 0.25,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 0.26,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 0.26,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-08-04",
+    "ha": 1.56,
+    "outside_the_town": true,
+    "more_than_percent": 91
+   },
+   {
+    "first": "2026-08-04",
+    "ha": 1.42,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 0.93,
+    "outside_the_town": true,
+    "more_than_percent": 92
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 4.15,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-08-16",
+    "ha": 1.42,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-08-22",
+    "ha": 0.28,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-08-22",
+    "ha": 1.75,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-09",
+    "ha": 0.26,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.47,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.6,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 0.26,
+    "more_than_percent": 92
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.28,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-10-03",
+    "ha": 2.9,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-11-08",
+    "ha": 0.35,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-11-14",
+    "ha": 2.8,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-11-20",
+    "ha": 0.76,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-12-20",
+    "ha": 0.35,
+    "more_than_percent": 96
+   }
+  ]
+ },
+ "kept quiet-b1 2022-11-03 2024-10-23": {
+  "places": 15,
+  "more_than_80_percent": 8,
+  "more_than_95_percent": 2,
+  "each": [
+   {
+    "first": "2025-07-23",
+    "ha": 5.81,
+    "more_than_percent": 35
+   },
+   {
+    "first": "2025-08-11",
+    "ha": 39.37,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2025-08-16",
+    "ha": 21.57,
+    "more_than_percent": 87
+   },
+   {
+    "first": "2025-08-29",
+    "ha": 4.05,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 40.36,
+    "more_than_percent": 17
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 3.99,
+    "more_than_percent": 75
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 0.29,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2025-09-21",
+    "ha": 29.23,
+    "more_than_percent": 89
+   },
+   {
+    "first": "2025-10-10",
+    "ha": 0.21,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2025-10-10",
+    "ha": 1.23,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2025-12-02",
+    "ha": 4.26,
+    "more_than_percent": 81
+   },
+   {
+    "first": "2026-02-24",
+    "ha": 5.62,
+    "more_than_percent": 40
+   },
+   {
+    "first": "2026-03-08",
+    "ha": 9.18,
+    "more_than_percent": 1
+   },
+   {
+    "first": "2026-08-12",
+    "ha": 0.57,
+    "more_than_percent": 18
+   },
+   {
+    "first": "2026-08-24",
+    "ha": 0.2,
+    "more_than_percent": 41
+   }
+  ]
+ },
+ "kept quiet-b1 2024-10-23 2026-10-23": {
+  "places": 15,
+  "more_than_80_percent": 5,
+  "more_than_95_percent": 1,
+  "each": [
+   {
+    "first": "2025-07-23",
+    "ha": 5.81,
+    "more_than_percent": 74
+   },
+   {
+    "first": "2025-08-11",
+    "ha": 39.37,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2025-08-16",
+    "ha": 21.57,
+    "more_than_percent": 79
+   },
+   {
+    "first": "2025-08-29",
+    "ha": 4.05,
+    "more_than_percent": 79
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 40.36,
+    "more_than_percent": 50
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 3.99,
+    "more_than_percent": 32
+   },
+   {
+    "first": "2025-09-09",
+    "ha": 0.29,
+    "more_than_percent": 81
+   },
+   {
+    "first": "2025-09-21",
+    "ha": 29.23,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2025-10-10",
+    "ha": 0.21,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2025-10-10",
+    "ha": 1.23,
+    "more_than_percent": 22
+   },
+   {
+    "first": "2025-12-02",
+    "ha": 4.26,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-02-24",
+    "ha": 5.62,
+    "more_than_percent": 42
+   },
+   {
+    "first": "2026-03-08",
+    "ha": 9.18,
+    "more_than_percent": 2
+   },
+   {
+    "first": "2026-08-12",
+    "ha": 0.57,
+    "more_than_percent": 58
+   },
+   {
+    "first": "2026-08-24",
+    "ha": 0.2,
+    "more_than_percent": 58
+   }
+  ]
+ },
+ "kept quiet-b5 2022-11-18 2024-11-12": {
+  "places": 21,
+  "more_than_80_percent": 4,
+  "more_than_95_percent": 2,
+  "each": [
+   {
+    "first": "2025-08-29",
+    "ha": 11.09,
+    "more_than_percent": 76
+   },
+   {
+    "first": "2025-08-29",
+    "ha": 50.28,
+    "more_than_percent": 2
+   },
+   {
+    "first": "2025-09-22",
+    "ha": 17.71,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2025-09-22",
+    "ha": 2.33,
+    "more_than_percent": 35
+   },
+   {
+    "first": "2025-10-04",
+    "ha": 1.52,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2025-10-04",
+    "ha": 19.02,
+    "more_than_percent": 50
+   },
+   {
+    "first": "2025-10-16",
+    "ha": 3.05,
+    "more_than_percent": 46
+   },
+   {
+    "first": "2025-10-16",
+    "ha": 1.83,
+    "more_than_percent": 69
+   },
+   {
+    "first": "2025-10-28",
+    "ha": 1.45,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2026-04-26",
+    "ha": 0.73,
+    "more_than_percent": 11
+   },
+   {
+    "first": "2026-05-20",
+    "ha": 4.91,
+    "more_than_percent": 14
+   },
+   {
+    "first": "2026-07-14",
+    "ha": 0.63,
+    "more_than_percent": 32
+   },
+   {
+    "first": "2026-07-14",
+    "ha": 4.32,
+    "more_than_percent": 59
+   },
+   {
+    "first": "2026-08-07",
+    "ha": 42.08,
+    "more_than_percent": 1
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 1.17,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 7.64,
+    "more_than_percent": 4
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 11.81,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-24",
+    "ha": 30.33,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2026-10-06",
+    "ha": 1.01,
+    "more_than_percent": 2
+   },
+   {
+    "first": "2026-10-06",
+    "ha": 2.3,
+    "more_than_percent": 56
+   },
+   {
+    "first": "2026-10-18",
+    "ha": 0.52,
+    "more_than_percent": 60
+   }
+  ]
+ },
+ "kept quiet-b5 2024-11-12 2026-11-12": {
+  "places": 21,
+  "more_than_80_percent": 10,
+  "more_than_95_percent": 7,
+  "each": [
+   {
+    "first": "2025-08-29",
+    "ha": 11.09,
+    "more_than_percent": 61
+   },
+   {
+    "first": "2025-08-29",
+    "ha": 50.28,
+    "more_than_percent": 11
+   },
+   {
+    "first": "2025-09-22",
+    "ha": 17.71,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2025-09-22",
+    "ha": 2.33,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2025-10-04",
+    "ha": 1.52,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2025-10-04",
+    "ha": 19.02,
+    "more_than_percent": 67
+   },
+   {
+    "first": "2025-10-16",
+    "ha": 3.05,
+    "more_than_percent": 76
+   },
+   {
+    "first": "2025-10-16",
+    "ha": 1.83,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2025-10-28",
+    "ha": 1.45,
+    "more_than_percent": 74
+   },
+   {
+    "first": "2026-04-26",
+    "ha": 0.73,
+    "more_than_percent": 49
+   },
+   {
+    "first": "2026-05-20",
+    "ha": 4.91,
+    "more_than_percent": 76
+   },
+   {
+    "first": "2026-07-14",
+    "ha": 0.63,
+    "more_than_percent": 8
+   },
+   {
+    "first": "2026-07-14",
+    "ha": 4.32,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-08-07",
+    "ha": 42.08,
+    "more_than_percent": 2
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 1.17,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 7.64,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2026-09-12",
+    "ha": 11.81,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-09-24",
+    "ha": 30.33,
+    "more_than_percent": 91
+   },
+   {
+    "first": "2026-10-06",
+    "ha": 1.01,
+    "more_than_percent": 41
+   },
+   {
+    "first": "2026-10-06",
+    "ha": 2.3,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2026-10-18",
+    "ha": 0.52,
+    "more_than_percent": 62
+   }
+  ]
+ },
+ "look suceava 2019-09-16 2021-09-07": {
+  "places": 14,
+  "more_than_80_percent": 5,
+  "more_than_95_percent": 3,
+  "each": [
+   {
+    "first": "2022-02-26",
+    "ha": 9.63,
+    "more_than_percent": 45
+   },
+   {
+    "first": "2022-04-06",
+    "ha": 0.34,
+    "more_than_percent": 86
+   },
+   {
+    "first": "2022-04-18",
+    "ha": 0.24,
+    "more_than_percent": 51
+   },
+   {
+    "first": "2022-04-23",
+    "ha": 16.58,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-07-04",
+    "ha": 1.36,
+    "more_than_percent": 49
+   },
+   {
+    "first": "2022-10-27",
+    "ha": 6.96,
+    "more_than_percent": 47
+   },
+   {
+    "first": "2023-01-11",
+    "ha": 1.1,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2023-01-16",
+    "ha": 1.79,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2023-02-28",
+    "ha": 0.22,
+    "more_than_percent": 73
+   },
+   {
+    "first": "2023-02-28",
+    "ha": 0.2,
+    "more_than_percent": 69
+   },
+   {
+    "first": "2023-04-05",
+    "ha": 0.35,
+    "more_than_percent": 45
+   },
+   {
+    "first": "2023-06-04",
+    "ha": 0.21,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2023-06-17",
+    "ha": 0.21,
+    "more_than_percent": 27
+   },
+   {
+    "first": "2023-07-11",
+    "ha": 0.33,
+    "more_than_percent": 24
+   }
+  ]
+ },
+ "look suceava 2021-09-07 2023-09-12": {
+  "places": 14,
+  "more_than_80_percent": 8,
+  "more_than_95_percent": 4,
+  "each": [
+   {
+    "first": "2022-02-26",
+    "ha": 9.63,
+    "more_than_percent": 89
+   },
+   {
+    "first": "2022-04-06",
+    "ha": 0.34,
+    "more_than_percent": 79
+   },
+   {
+    "first": "2022-04-18",
+    "ha": 0.24,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2022-04-23",
+    "ha": 16.58,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-07-04",
+    "ha": 1.36,
+    "more_than_percent": 28
+   },
+   {
+    "first": "2022-10-27",
+    "ha": 6.96,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2023-01-11",
+    "ha": 1.1,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2023-01-16",
+    "ha": 1.79,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2023-02-28",
+    "ha": 0.22,
+    "more_than_percent": 19
+   },
+   {
+    "first": "2023-02-28",
+    "ha": 0.2,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2023-04-05",
+    "ha": 0.35,
+    "more_than_percent": 44
+   },
+   {
+    "first": "2023-06-04",
+    "ha": 0.21,
+    "more_than_percent": 79
+   },
+   {
+    "first": "2023-06-17",
+    "ha": 0.21,
+    "more_than_percent": 28
+   },
+   {
+    "first": "2023-07-11",
+    "ha": 0.33,
+    "more_than_percent": 95
+   }
+  ]
+ },
+ "look uzhhorod 2019-09-12 2021-09-06": {
+  "places": 17,
+  "more_than_80_percent": 6,
+  "more_than_95_percent": 3,
+  "each": [
+   {
+    "first": "2022-05-31",
+    "ha": 4.53,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-06-08",
+    "ha": 1.15,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2022-07-14",
+    "ha": 11.23,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2022-07-26",
+    "ha": 4.55,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2022-08-06",
+    "ha": 0.64,
+    "more_than_percent": 0
+   },
+   {
+    "first": "2022-08-18",
+    "ha": 8.03,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2022-10-06",
+    "ha": 0.27,
+    "more_than_percent": 73
+   },
+   {
+    "first": "2022-11-10",
+    "ha": 0.28,
+    "more_than_percent": 61
+   },
+   {
+    "first": "2022-12-17",
+    "ha": 0.4,
+    "more_than_percent": 18
+   },
+   {
+    "first": "2022-12-17",
+    "ha": 0.26,
+    "more_than_percent": 51
+   },
+   {
+    "first": "2022-12-24",
+    "ha": 0.3,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2023-01-21",
+    "ha": 1.45,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2023-02-26",
+    "ha": 0.24,
+    "more_than_percent": 2
+   },
+   {
+    "first": "2023-03-27",
+    "ha": 0.28,
+    "more_than_percent": 14
+   },
+   {
+    "first": "2023-06-02",
+    "ha": 0.63,
+    "more_than_percent": 61
+   },
+   {
+    "first": "2023-06-07",
+    "ha": 0.5,
+    "more_than_percent": 48
+   },
+   {
+    "first": "2023-06-22",
+    "ha": 0.26,
+    "more_than_percent": 17
+   }
+  ]
+ },
+ "look uzhhorod 2021-09-06 2023-09-08": {
+  "places": 17,
+  "more_than_80_percent": 12,
+  "more_than_95_percent": 9,
+  "each": [
+   {
+    "first": "2022-05-31",
+    "ha": 4.53,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-06-08",
+    "ha": 1.15,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-07-14",
+    "ha": 11.23,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-07-26",
+    "ha": 4.55,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2022-08-06",
+    "ha": 0.64,
+    "more_than_percent": 61
+   },
+   {
+    "first": "2022-08-18",
+    "ha": 8.03,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-10-06",
+    "ha": 0.27,
+    "more_than_percent": 65
+   },
+   {
+    "first": "2022-11-10",
+    "ha": 0.28,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-12-17",
+    "ha": 0.4,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2022-12-17",
+    "ha": 0.26,
+    "more_than_percent": 88
+   },
+   {
+    "first": "2022-12-24",
+    "ha": 0.3,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2023-01-21",
+    "ha": 1.45,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2023-02-26",
+    "ha": 0.24,
+    "more_than_percent": 67
+   },
+   {
+    "first": "2023-03-27",
+    "ha": 0.28,
+    "more_than_percent": 25
+   },
+   {
+    "first": "2023-06-02",
+    "ha": 0.63,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2023-06-07",
+    "ha": 0.5,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2023-06-22",
+    "ha": 0.26,
+    "more_than_percent": 68
+   }
+  ]
+ },
+ "look uzhnow 2024-09-22 2025-09-20": {
+  "places": 31,
+  "more_than_80_percent": 15,
+  "more_than_95_percent": 6,
+  "each": [
+   {
+    "first": "2026-01-06",
+    "ha": 6.35,
+    "more_than_percent": 30
+   },
+   {
+    "first": "2026-01-07",
+    "ha": 22.26,
+    "more_than_percent": 66
+   },
+   {
+    "first": "2026-01-10",
+    "ha": 0.24,
+    "more_than_percent": 73
+   },
+   {
+    "first": "2026-01-10",
+    "ha": 3.51,
+    "more_than_percent": 56
+   },
+   {
+    "first": "2026-01-11",
+    "ha": 2.15,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2026-01-12",
+    "ha": 35.77,
+    "more_than_percent": 64
+   },
+   {
+    "first": "2026-01-13",
+    "ha": 17.3,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2026-01-19",
+    "ha": 0.72,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2026-04-10",
+    "ha": 7.67,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-05-18",
+    "ha": 0.21,
+    "more_than_percent": 40
+   },
+   {
+    "first": "2026-05-25",
+    "ha": 18.72,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-05-31",
+    "ha": 3.76,
+    "more_than_percent": 87
+   },
+   {
+    "first": "2026-07-01",
+    "ha": 7.62,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 2.0,
+    "more_than_percent": 89
+   },
+   {
+    "first": "2026-08-03",
+    "ha": 9.19,
+    "more_than_percent": 66
+   },
+   {
+    "first": "2026-08-28",
+    "ha": 1.65,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-09-05",
+    "ha": 1.09,
+    "more_than_percent": 66
+   },
+   {
+    "first": "2026-09-11",
+    "ha": 0.4,
+    "more_than_percent": 80
+   },
+   {
+    "first": "2026-09-11",
+    "ha": 1.15,
+    "more_than_percent": 51
+   },
+   {
+    "first": "2026-09-14",
+    "ha": 8.02,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-14",
+    "ha": 0.83,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 3.23,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 2.06,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.52,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.22,
+    "more_than_percent": 92
+   },
+   {
+    "first": "2026-10-05",
+    "ha": 0.4,
+    "more_than_percent": 73
+   },
+   {
+    "first": "2026-10-11",
+    "ha": 0.21,
+    "more_than_percent": 39
+   },
+   {
+    "first": "2026-11-13",
+    "ha": 0.21,
+    "more_than_percent": 9
+   },
+   {
+    "first": "2026-11-13",
+    "ha": 0.32,
+    "more_than_percent": 89
+   },
+   {
+    "first": "2026-11-14",
+    "ha": 1.43,
+    "more_than_percent": 78
+   },
+   {
+    "first": "2026-12-10",
+    "ha": 1.97,
+    "more_than_percent": 36
+   }
+  ]
+ },
+ "look uzhnow 2025-09-20 2026-09-30": {
+  "places": 31,
+  "more_than_80_percent": 23,
+  "more_than_95_percent": 12,
+  "each": [
+   {
+    "first": "2026-01-06",
+    "ha": 6.35,
+    "more_than_percent": 4
+   },
+   {
+    "first": "2026-01-07",
+    "ha": 22.26,
+    "more_than_percent": 18
+   },
+   {
+    "first": "2026-01-10",
+    "ha": 0.24,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2026-01-10",
+    "ha": 3.51,
+    "more_than_percent": 5
+   },
+   {
+    "first": "2026-01-11",
+    "ha": 2.15,
+    "more_than_percent": 90
+   },
+   {
+    "first": "2026-01-12",
+    "ha": 35.77,
+    "more_than_percent": 84
+   },
+   {
+    "first": "2026-01-13",
+    "ha": 17.3,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-01-19",
+    "ha": 0.72,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2026-04-10",
+    "ha": 7.67,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-05-18",
+    "ha": 0.21,
+    "more_than_percent": 86
+   },
+   {
+    "first": "2026-05-25",
+    "ha": 18.72,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-05-31",
+    "ha": 3.76,
+    "more_than_percent": 94
+   },
+   {
+    "first": "2026-07-01",
+    "ha": 7.62,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-07-29",
+    "ha": 2.0,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-08-03",
+    "ha": 9.19,
+    "more_than_percent": 53
+   },
+   {
+    "first": "2026-08-28",
+    "ha": 1.65,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-09-05",
+    "ha": 1.09,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2026-09-11",
+    "ha": 0.4,
+    "more_than_percent": 76
+   },
+   {
+    "first": "2026-09-11",
+    "ha": 1.15,
+    "more_than_percent": 85
+   },
+   {
+    "first": "2026-09-14",
+    "ha": 8.02,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-09-14",
+    "ha": 0.83,
+    "more_than_percent": 88
+   },
+   {
+    "first": "2026-09-15",
+    "ha": 3.23,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 2.06,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.52,
+    "more_than_percent": 95
+   },
+   {
+    "first": "2026-09-21",
+    "ha": 0.22,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-10-05",
+    "ha": 0.4,
+    "more_than_percent": 82
+   },
+   {
+    "first": "2026-10-11",
+    "ha": 0.21,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2026-11-13",
+    "ha": 0.21,
+    "more_than_percent": 70
+   },
+   {
+    "first": "2026-11-13",
+    "ha": 0.32,
+    "more_than_percent": 93
+   },
+   {
+    "first": "2026-11-14",
+    "ha": 1.43,
+    "more_than_percent": 57
+   },
+   {
+    "first": "2026-12-10",
+    "ha": 1.97,
+    "more_than_percent": 54
+   }
+  ]
+ },
+ "look-unplaced suceava 2021-09-07 2023-09-12": {
+  "places": 7,
+  "more_than_80_percent": 6,
+  "more_than_95_percent": 3,
+  "each": [
+   {
+    "first": "2022-03-01",
+    "ha": 8.22,
+    "more_than_percent": 91
+   },
+   {
+    "first": "2022-04-06",
+    "ha": 0.34,
+    "more_than_percent": 80
+   },
+   {
+    "first": "2022-04-18",
+    "ha": 0.23,
+    "more_than_percent": 84
+   },
+   {
+    "first": "2022-06-29",
+    "ha": 13.77,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-10-27",
+    "ha": 3.08,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2023-01-11",
+    "ha": 1.76,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2023-01-24",
+    "ha": 0.75,
+    "more_than_percent": 95
+   }
+  ]
+ },
+ "look-unplaced uzhhorod 2021-09-06 2023-09-08": {
+  "places": 15,
+  "more_than_80_percent": 10,
+  "more_than_95_percent": 8,
+  "each": [
+   {
+    "first": "2022-07-14",
+    "ha": 7.84,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-08-06",
+    "ha": 0.47,
+    "more_than_percent": 46
+   },
+   {
+    "first": "2022-08-14",
+    "ha": 3.39,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2022-08-23",
+    "ha": 2.46,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2022-08-30",
+    "ha": 8.08,
+    "more_than_percent": 100
+   },
+   {
+    "first": "2022-10-06",
+    "ha": 0.23,
+    "more_than_percent": 69
+   },
+   {
+    "first": "2022-11-10",
+    "ha": 0.23,
+    "more_than_percent": 99
+   },
+   {
+    "first": "2022-12-09",
+    "ha": 0.2,
+    "more_than_percent": 97
+   },
+   {
+    "first": "2022-12-17",
+    "ha": 0.22,
+    "more_than_percent": 88
+   },
+   {
+    "first": "2022-12-24",
+    "ha": 0.28,
+    "more_than_percent": 86
+   },
+   {
+    "first": "2023-02-19",
+    "ha": 0.41,
+    "more_than_percent": 5
+   },
+   {
+    "first": "2023-03-27",
+    "ha": 0.25,
+    "more_than_percent": 18
+   },
+   {
+    "first": "2023-04-20",
+    "ha": 0.45,
+    "more_than_percent": 96
+   },
+   {
+    "first": "2023-06-07",
+    "ha": 0.24,
+    "more_than_percent": 98
+   },
+   {
+    "first": "2023-06-22",
+    "ha": 0.22,
+    "more_than_percent": 70
+   }
+  ]
+ }
+}

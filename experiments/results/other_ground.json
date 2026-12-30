@@ -1,0 +1,1476 @@
+{
+ "C1": {
+  "2 km, corners: all new": [
+   0,
+   118
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   160,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   40,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   26
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "D2": {
+  "2 km, corners: all new": [
+   1,
+   114
+  ],
+  "2 km, corners: as it is": [
+   0,
+   156
+  ],
+  "2 km, corners: moved": [
+   154,
+   156
+  ],
+  "2 km, middle: all new": [
+   0,
+   25
+  ],
+  "2 km, middle: as it is": [
+   0,
+   39
+  ],
+  "2 km, middle: moved": [
+   38,
+   39
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   25
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   39
+  ],
+  "3.5 km, middle: moved": [
+   39,
+   39
+  ],
+  "5 km: all new": [
+   0,
+   25
+  ],
+  "5 km: as it is": [
+   0,
+   39
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, middle",
+    1247
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    null
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    null
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    1252
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    null
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "3.5 km, middle",
+    1247
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "5 km",
+    1247
+   ]
+  ]
+ },
+ "G1": {
+  "2 km, corners: all new": [
+   0,
+   114
+  ],
+  "2 km, corners: as it is": [
+   0,
+   156
+  ],
+  "2 km, corners: moved": [
+   130,
+   156
+  ],
+  "2 km, middle: all new": [
+   0,
+   25
+  ],
+  "2 km, middle: as it is": [
+   0,
+   39
+  ],
+  "2 km, middle: moved": [
+   23,
+   39
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   25
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   39
+  ],
+  "3.5 km, middle: moved": [
+   38,
+   39
+  ],
+  "5 km: all new": [
+   0,
+   25
+  ],
+  "5 km: as it is": [
+   0,
+   39
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, middle",
+    1232
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    1237
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    1237
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    1237
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "2 km, corners",
+    1256
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "3.5 km, middle",
+    1237
+   ],
+   [
+    "S1D",
+    "2026-05-31 09:42",
+    "5 km",
+    1237
+   ]
+  ]
+ },
+ "K1": {
+  "2 km, corners: all new": [
+   0,
+   120
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   156,
+   160
+  ],
+  "2 km, middle: all new": [
+   1,
+   40
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   28,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   20
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   20
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, middle",
+    1224
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1220
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1220
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1224
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1220
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "3.5 km, middle",
+    1220
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "5 km",
+    1220
+   ]
+  ]
+ },
+ "K2": {
+  "2 km, corners: all new": [
+   0,
+   134
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   158,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   40
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   40,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   27
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, middle",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "2 km, corners",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "3.5 km, middle",
+    1243
+   ],
+   [
+    "S1D",
+    "2026-06-01 11:11",
+    "5 km",
+    1243
+   ]
+  ]
+ },
+ "L1": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   159,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   39,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "M1": {
+  "2 km, corners: all new": [
+   1,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   151,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   21,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "P1": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   160,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   39,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "P2": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   159,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   40,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "P4": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   160,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   40,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "P5": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   159,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   40,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "R1": {
+  "2 km, corners: all new": [
+   0,
+   132
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   140,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   40
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   18,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "U1": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   158,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   39,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, middle",
+    1271
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1252
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1271
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1256
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1252
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "3.5 km, middle",
+    1271
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "5 km",
+    1271
+   ]
+  ]
+ },
+ "U2": {
+  "2 km, corners: all new": [
+   0,
+   118
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   159,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   39,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   26
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, middle",
+    null
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1271
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    null
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1252
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "2 km, corners",
+    1247
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "3.5 km, middle",
+    1271
+   ],
+   [
+    "S1D",
+    "2026-05-30 10:37",
+    "5 km",
+    1271
+   ]
+  ]
+ },
+ "V0": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   153,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   32,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "V1": {
+  "2 km, corners: all new": [
+   0,
+   92
+  ],
+  "2 km, corners: as it is": [
+   0,
+   160
+  ],
+  "2 km, corners: moved": [
+   150,
+   160
+  ],
+  "2 km, middle: all new": [
+   0,
+   26
+  ],
+  "2 km, middle: as it is": [
+   0,
+   40
+  ],
+  "2 km, middle: moved": [
+   37,
+   40
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   26
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   40
+  ],
+  "3.5 km, middle: moved": [
+   40,
+   40
+  ],
+  "5 km: all new": [
+   0,
+   13
+  ],
+  "5 km: as it is": [
+   0,
+   40
+  ],
+  "wrong_clock": []
+ },
+ "amman": {
+  "2 km, corners: all new": [
+   0,
+   362
+  ],
+  "2 km, corners: as it is": [
+   0,
+   384
+  ],
+  "2 km, corners: moved": [
+   380,
+   384
+  ],
+  "2 km, middle: all new": [
+   0,
+   96
+  ],
+  "2 km, middle: as it is": [
+   0,
+   96
+  ],
+  "2 km, middle: moved": [
+   96,
+   96
+  ],
+  "5 km: all new": [
+   0,
+   63
+  ],
+  "5 km: as it is": [
+   0,
+   96
+  ],
+  "wrong_clock": []
+ },
+ "bakhmut": {
+  "2 km, corners: all new": [
+   0,
+   480
+  ],
+  "2 km, corners: as it is": [
+   0,
+   480
+  ],
+  "2 km, corners: moved": [
+   480,
+   480
+  ],
+  "2 km, middle: all new": [
+   0,
+   120
+  ],
+  "2 km, middle: as it is": [
+   0,
+   120
+  ],
+  "2 km, middle: moved": [
+   120,
+   120
+  ],
+  "5 km: all new": [
+   0,
+   120
+  ],
+  "5 km: as it is": [
+   0,
+   120
+  ],
+  "wrong_clock": []
+ },
+ "gaza": {
+  "2 km, corners: all new": [
+   0,
+   416
+  ],
+  "2 km, corners: as it is": [
+   0,
+   416
+  ],
+  "2 km, corners: moved": [
+   412,
+   416
+  ],
+  "2 km, middle: all new": [
+   0,
+   104
+  ],
+  "2 km, middle: as it is": [
+   0,
+   104
+  ],
+  "2 km, middle: moved": [
+   103,
+   104
+  ],
+  "5 km: all new": [
+   0,
+   104
+  ],
+  "5 km: as it is": [
+   0,
+   104
+  ],
+  "wrong_clock": []
+ },
+ "marinka": {
+  "2 km, corners: all new": [
+   0,
+   292
+  ],
+  "2 km, corners: as it is": [
+   0,
+   320
+  ],
+  "2 km, corners: moved": [
+   318,
+   320
+  ],
+  "2 km, middle: all new": [
+   0,
+   80
+  ],
+  "2 km, middle: as it is": [
+   0,
+   80
+  ],
+  "2 km, middle: moved": [
+   80,
+   80
+  ],
+  "5 km: all new": [
+   0,
+   52
+  ],
+  "5 km: as it is": [
+   0,
+   80
+  ],
+  "wrong_clock": []
+ },
+ "oleshky8": {
+  "2 km, corners: all new": [
+   0,
+   144
+  ],
+  "2 km, corners: as it is": [
+   0,
+   288
+  ],
+  "2 km, corners: moved": [
+   203,
+   288
+  ],
+  "2 km, middle: all new": [
+   0,
+   36
+  ],
+  "2 km, middle: as it is": [
+   0,
+   72
+  ],
+  "2 km, middle: moved": [
+   72,
+   72
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   24
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   72
+  ],
+  "3.5 km, middle: moved": [
+   72,
+   72
+  ],
+  "5 km: all new": [
+   0,
+   24
+  ],
+  "5 km: as it is": [
+   0,
+   72
+  ],
+  "wrong_clock": []
+ },
+ "platte": {
+  "2 km, corners: all new": [
+   0,
+   36
+  ],
+  "2 km, corners: as it is": [
+   0,
+   144
+  ],
+  "2 km, corners: moved": [
+   87,
+   144
+  ],
+  "2 km, middle: as it is": [
+   0,
+   36
+  ],
+  "2 km, middle: moved": [
+   17,
+   36
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   36
+  ],
+  "3.5 km, middle: moved": [
+   18,
+   36
+  ],
+  "5 km: as it is": [
+   0,
+   36
+  ],
+  "wrong_clock": []
+ },
+ "popasna": {
+  "2 km, corners: all new": [
+   0,
+   640
+  ],
+  "2 km, corners: as it is": [
+   0,
+   640
+  ],
+  "2 km, corners: moved": [
+   640,
+   640
+  ],
+  "2 km, middle: all new": [
+   0,
+   160
+  ],
+  "2 km, middle: as it is": [
+   0,
+   160
+  ],
+  "2 km, middle: moved": [
+   160,
+   160
+  ],
+  "5 km: all new": [
+   0,
+   160
+  ],
+  "5 km: as it is": [
+   0,
+   160
+  ],
+  "wrong_clock": []
+ },
+ "rubizhne": {
+  "2 km, corners: all new": [
+   0,
+   640
+  ],
+  "2 km, corners: as it is": [
+   0,
+   640
+  ],
+  "2 km, corners: moved": [
+   640,
+   640
+  ],
+  "2 km, middle: all new": [
+   0,
+   160
+  ],
+  "2 km, middle: as it is": [
+   0,
+   160
+  ],
+  "2 km, middle: moved": [
+   160,
+   160
+  ],
+  "5 km: all new": [
+   0,
+   160
+  ],
+  "5 km: as it is": [
+   0,
+   160
+  ],
+  "wrong_clock": []
+ },
+ "suceava": {
+  "2 km, corners: all new": [
+   0,
+   640
+  ],
+  "2 km, corners: as it is": [
+   0,
+   640
+  ],
+  "2 km, corners: moved": [
+   640,
+   640
+  ],
+  "2 km, middle: all new": [
+   0,
+   160
+  ],
+  "2 km, middle: as it is": [
+   0,
+   160
+  ],
+  "2 km, middle: moved": [
+   160,
+   160
+  ],
+  "5 km: all new": [
+   0,
+   160
+  ],
+  "5 km: as it is": [
+   0,
+   160
+  ],
+  "wrong_clock": []
+ },
+ "uzh6": {
+  "2 km, corners: all new": [
+   0,
+   448
+  ],
+  "2 km, corners: as it is": [
+   0,
+   640
+  ],
+  "2 km, corners: moved": [
+   640,
+   640
+  ],
+  "2 km, middle: all new": [
+   0,
+   132
+  ],
+  "2 km, middle: as it is": [
+   0,
+   160
+  ],
+  "2 km, middle: moved": [
+   160,
+   160
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   104
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   160
+  ],
+  "3.5 km, middle: moved": [
+   160,
+   160
+  ],
+  "5 km: all new": [
+   0,
+   52
+  ],
+  "5 km: as it is": [
+   0,
+   160
+  ],
+  "wrong_clock": []
+ },
+ "uzhnow": {
+  "2 km, corners: all new": [
+   0,
+   450
+  ],
+  "2 km, corners: as it is": [
+   0,
+   640
+  ],
+  "2 km, corners: moved": [
+   640,
+   640
+  ],
+  "2 km, middle: all new": [
+   0,
+   132
+  ],
+  "2 km, middle: as it is": [
+   0,
+   160
+  ],
+  "2 km, middle: moved": [
+   160,
+   160
+  ],
+  "3.5 km, middle: all new": [
+   0,
+   105
+  ],
+  "3.5 km, middle: as it is": [
+   0,
+   160
+  ],
+  "3.5 km, middle: moved": [
+   160,
+   160
+  ],
+  "5 km: all new": [
+   0,
+   52
+  ],
+  "5 km: as it is": [
+   0,
+   160
+  ],
+  "wrong_clock": [
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "2 km, middle",
+    1236
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "2 km, corners",
+    1224
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "2 km, corners",
+    1217
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "2 km, corners",
+    1224
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "2 km, corners",
+    1224
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "3.5 km, middle",
+    1220
+   ],
+   [
+    "S1D",
+    "2026-06-01 16:17",
+    "5 km",
+    1224
+   ]
+  ]
+ }
+}

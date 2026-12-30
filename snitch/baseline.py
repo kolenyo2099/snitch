@@ -78,10 +78,11 @@ class Stack:
         planes = {b: self._unpack(self._open(b)[:, rows]) for b in only or self._files}
         return [(self.days[i], {b: v[i] for b, v in planes.items()}) for i in self.order()]
 
-    def sample(self, block: int = 5, most: int = 40_000) -> list[tuple[float, dict]]:
+    def sample(self, where: np.ndarray | None = None, block: int = 5,
+               most: int = 40_000) -> list[tuple[float, dict]]:
         """Every scene in coarse, as the means of blocks of pixels: enough to judge scenes
         as a whole. Blocks and not single pixels, which are mostly noise in a radar image. On
-        a large site only every n-th block is used."""
+        a large site only every n-th block is used. ``where`` leaves all other ground out."""
         rows, cols = (max(1, n // block) for n in self.shape)
         high, wide = min(block, self.shape[0]), min(block, self.shape[1])
         step = max(1, int(np.ceil(np.sqrt(rows * cols / most))))
@@ -89,6 +90,8 @@ class Stack:
         for i in self.order():
             coarse = {}
             for band, plane in self.scene(i).items():
+                if where is not None:
+                    plane = np.where(where, plane, np.nan)
                 blocks = plane[:rows * high, :cols * wide].reshape(rows, high, cols, wide)
                 blocks = blocks[::step, :, ::step]
                 seen = np.isfinite(blocks)
@@ -147,13 +150,14 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
         for idx in sorted(part["sigma"]):
             names.append(f"{prefix}{idx}:sigma")
             planes.append(part["sigma"][idx])
-    meta = {"bands": names, "harmonics": baseline["harmonics"],
-            "n_obs": baseline["n_obs"], "day0": baseline["day0"],
+    meta = {"bands": names, "n_obs": baseline["n_obs"], "day0": baseline["day0"],
             "observation_ids": observation_ids,
             "fitted_from": date_range[0], "fitted_to": date_range[1],
             "detector_id": detector_id, "detector_version": detector_version,
             # Those that shaped it. Whatever is compared with it has to use the same.
             "settings": settings or {},
+            # What the method knows about whole images, and not of each place.
+            "darkest": baseline.get("darkest"),
             # The serving adapter: compared against each run's adapter so a run fed
             # by a different source than its baseline is flagged
             # (PROVENANCE_DISCONTINUITY). Baselines fitted before this field existed
@@ -162,13 +166,26 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
     return artifacts.put_cog(con, planes, crs, transform, meta=meta)
 
 
+def meta(con, artifact_id: int | None) -> dict | None:
+    """What is known about a baseline, without the numbers themselves."""
+    row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (artifact_id,)).fetchone()
+    return json.loads(row["meta_json"]) if row else None
+
+
+def outdated(spec, about: dict) -> bool:
+    """Learned by an earlier version of the method, which described normal in other terms."""
+    return (about.get("detector_id"), about.get("detector_version")) != (spec.id, spec.version)
+
+
 def load(con, artifact_id: int) -> dict:
     import rasterio
     row = con.execute("SELECT meta_json FROM artifact WHERE id=?",
                       (artifact_id,)).fetchone()
     meta = json.loads(row["meta_json"])
-    out = {"harmonics": meta["harmonics"], "n_obs": meta["n_obs"],
-           "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None, "meta": meta}
+    out = {"n_obs": meta["n_obs"], "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None,
+           "meta": meta}
+    if meta.get("darkest") is not None:
+        out["darkest"] = meta["darkest"]
     sky = {"coef": {}, "sigma": {}}
     coefs: dict[str, list[int]] = {}
     with rasterio.open(artifacts.local_path(con, artifact_id)) as src:

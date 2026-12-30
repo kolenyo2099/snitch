@@ -47,9 +47,9 @@ function Inside({ r }: { r: RunDetail }) {
         </nav>
       </header>
       {r.replaced_by && (
-        <Notice tone="warn" title="This result has been replaced">
-          <p>The image was scored again with other settings.{" "}
-            <Link to={`/runs/${r.replaced_by}`}>See the result that counts now</Link></p>
+        <Notice tone="warn" title="Another result counts for this image">
+          <p>It was scored more than once.{" "}
+            <Link to={`/runs/${r.replaced_by}`}>See the result that counts</Link></p>
         </Notice>)}
       <Outcome r={r} />
       <div className="split">
@@ -75,8 +75,9 @@ function Outcome({ r }: { r: RunDetail }) {
       </Notice>);
   if (r.status === "skipped" || s?.valid_pixels === 0)
     return (
-      <Notice tone="warn" icon="hidden" title={r.status === "skipped" ? "Too little could be seen"
-        : "This image was not judged"}>
+      <Notice tone="warn" icon="hidden" title={s?.no_alert_reason === "misplaced"
+        ? "This image does not show the site"
+        : r.status === "skipped" ? "Too little could be seen" : "This image was not judged"}>
         <p>{dates(s?.no_alert_reason_text ?? r.image?.rejection_reason)}</p>
         <p>A change on this day would have gone unnoticed.</p>
       </Notice>);

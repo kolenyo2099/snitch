@@ -4,7 +4,7 @@ Draw an area on a map and say what kind of change you care about. Snitch looks a
 satellite image of it and sends you a message when the ground has changed. It also tells you when
 it could not see anything for a while, so that you never mistake silence for "all is well".
 
-<img src="docs/event.jpg" width="330" align="right" alt="An event in Snitch: a clearing of 446 hectares in a forest in Bolivia, before and after">
+<img src="docs/event.jpg" width="330" align="right" alt="An event in Snitch: forest cleared in Bolivia in December 2026, before and after. The outline does not take in all of it">
 
 It runs on your own computer or server, and uses the free images of the European satellites
 Sentinel-1 (radar, sees through cloud) and Sentinel-2 (photographs). You need no account for it: the
@@ -23,10 +23,12 @@ images come from archives that are open to everybody, and alerts reach your phon
 | General change | Has anything at all changed here? |
 
 **What it cannot do.** One pixel is 10 metres wide: a new road or a large building shows, a car or a
-fence does not, and of battle damage it finds destroyed streets, not single houses. There is a new
-photograph every two to five days, clouds permitting, and a new radar image every six to twelve days,
-each published some hours to a day later. So this is for things that last, not for watching live. An
-alert means "somebody should look at this", and every one of them comes with the pictures to do that.
+fence does not. Of battle damage it finds streets that burnt down within days. Of a shelled town it
+finds nearly everything or next to nothing, after weeks or months, and single houses not at all. There
+is a new photograph every two to five days, clouds permitting, and a new radar image every six to
+twelve days, each published some hours to a day later. So this is for things that last, not for
+watching live. An alert means "somebody should look at this", and every one of them comes with the
+pictures to do that.
 
 ## Start
 
@@ -134,15 +136,17 @@ until it is started with `OLLAMA_HOST=0.0.0.0`, and then it answers your whole n
 ```
 
 [BUILD.md](BUILD.md) is the specification: how it decides, and why. [AUDIT.md](AUDIT.md) is the last
-critical review, with what is still open.
+critical review, with what is still open. [experiments/](experiments/README.md) is the log of what was
+tried on real images, with numbers, results and the scripts to repeat it.
 
 | Path | What |
 |---|---|
 | `snitch/pipeline.py` | From a new image to a result, and the jobs around it |
 | `snitch/adapters.py`, `fetch.py` | Where images come from, and asking again when they do not |
+| `snitch/registration.py` | Putting radar images on top of each other |
 | `snitch/masks.py`, `clearsky.py`, `dem.py`, `landcover.py` | What could not be seen, and ground that cannot be judged |
 | `snitch/detectors.py`, `seasons.py`, `baseline.py`, `pwtt.py`, `recipes/*.yaml` | The methods and what they know as normal |
-| `snitch/alerting.py` | When a change is news |
+| `snitch/alerting.py`, `dating.py` | When a change is news, and when it happened |
 | `snitch/notify.py`, `watchdog.py`, `scheduler.py` | Telling people, watching the monitor itself, the clock |
 | `snitch/chips.py`, `photographs.py`, `explain.py`, `export.py` | Pictures, sentences, evidence |
 | `snitch/api.py`, `status.py`, `auth.py` | What the page asks for, and who may ask |

@@ -45,9 +45,6 @@ PARAMS: dict[str, Param] = {
     "exit_ratio": Param(
         "Closing level", "An event stays open while its ground still scores above this share "
         "of the threshold. Lower keeps events open longer.", least=0.05, most=1),
-    "harmonics": Param(
-        "Seasonal detail", "How closely the seasonal curve follows the ground: 1 is a plain "
-        "yearly wave, 3 follows two harvests a year.", "integer", least=1, most=3),
     "water_index": Param(
         "Water cutoff", "Pixels with a water index (MNDWI) above this count as water.",
         least=-1, most=1),
@@ -76,12 +73,10 @@ PARAMS: dict[str, Param] = {
     "hand_drainage_area_m2": Param(
         "Smallest stream", "Land that must drain through a point before it counts as a "
         "stream.", unit="m²", least=10_000),
-    "flag_probability": Param(
-        "First sign", "Probability of disturbance at which ground is flagged.", least=0.5,
-        most=0.999),
     "confirmation_probability": Param(
-        "Certainty to confirm", "Probability of disturbance at which it counts as confirmed.",
-        least=0.5, most=0.9999),
+        "Certainty to confirm", "How likely it has to be that the trees are gone before it counts "
+        "as confirmed. One image alone never makes it likelier than 0.84.", least=0.5,
+        most=0.999, everyday=True),
     "war_start": Param(
         "Start of the fighting", "Images from before this date show the undamaged town. After an "
         "earthquake, a fire or an explosion: the day it happened.", "date", everyday=True),
@@ -193,6 +188,28 @@ class _Registry(dict):
                        "switch the method off.")
 
 
+def needs_orbit(recipe: dict) -> bool:
+    """Whether it compares radar images of the one orbit that was chosen for the site."""
+    from .detectors import REGISTRY as DETECTORS
+    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
+        not DETECTORS[recipe["detector"]].spec.every_orbit
+
+
+def margin(recipe: dict, project) -> int:
+    """How many pixels are read around this site. A method may look at the surroundings too, and
+    a radar image may have to be moved."""
+    from . import adapters, registration
+    from .detectors import REGISTRY as DETECTORS
+    spec = DETECTORS[recipe["detector"]].spec
+    around = max(spec.kernel_radius_px, spec.surroundings_px)
+    if "S1" not in (recipe["sensor"], recipe.get("secondary_sensor")):
+        return around
+    _, height, width = adapters.analysis_grid(
+        json.loads(project["aoi_geojson"]), project["analysis_crs"],
+        float(recipe.get("resolution_m") or 10))
+    return registration.margin(height, width, around)
+
+
 def load() -> dict:
     out = _Registry()
     for path in sorted(glob.glob(os.path.join(ROOT, "*.yaml"))):
@@ -216,15 +233,29 @@ def load() -> dict:
         shown = r.get("display_bands", r["bands"][:3])
         if "display_bands" in r and (len(shown) != 3 or set(shown) - set(r["bands"])):
             raise ValueError(f"{path}: display_bands must be three of the recipe's bands")
-        unknown = set(r.get("upgrade", {}).get("reset", ())) - set(r["defaults"])
-        if unknown:
-            raise ValueError(f"{path}: upgrade resets unknown settings {sorted(unknown)}")
+        for step in r.get("upgrade", []):
+            unknown = set(step.get("reset", ())) - set(r["defaults"])
+            if unknown or _number(step["to"]) > _number(r["version"]):
+                raise ValueError(f"{path}: upgrade to {step['to']} is to a version that does not "
+                                 f"exist, or resets unknown settings {sorted(unknown)}")
         if any(v not in {"literature", "statistical", "heuristic"}
                for v in provenance.values()):
             raise ValueError(f"{path}: default provenance must be literature, "
                              "statistical, or heuristic")
         out[r["id"]] = r
     return out
+
+
+def _number(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in str(version).split("."))
+
+
+def changes_since(recipe: dict, version: str, of: str = "to") -> list[dict]:
+    """What is different from an earlier version of a recipe, oldest first. Or, with ``of`` set
+    to "detector", from what an earlier version of its detector made: the two are not counted
+    alike."""
+    return [step for step in recipe.get("upgrade", [])
+            if _number(step.get(of, step["to"])) > _number(version)]
 
 
 REGISTRY = load()
@@ -234,8 +265,9 @@ def upgrade(con) -> int:
     """Move monitors that were set up with another version of a recipe to this one.
 
     Settings that somebody chose are kept, except those that are gone, and those whose numbers
-    mean something else now (``upgrade: reset`` in the recipe). Scores already on record stay
-    as they are, with the version that produced them. Returns how many monitors moved."""
+    mean something else since a version they have not seen (``reset`` in the recipe). Scores
+    already on record stay as they are, with the version that produced them. Returns how many
+    monitors moved."""
     from . import db
     moved = 0
     for m in con.execute("SELECT * FROM project_methodology").fetchall():
@@ -243,7 +275,8 @@ def upgrade(con) -> int:
         if recipe is None:
             continue
         newer = m["recipe_version"] != recipe["version"]
-        reset = set(recipe.get("upgrade", {}).get("reset", ())) if newer else set()
+        steps = changes_since(recipe, m["recipe_version"])
+        reset = {name for step in steps for name in step.get("reset", ())}
         if "threshold" in reset:
             reset.add("threshold_provenance")
         old = json.loads(m["params_json"])
@@ -259,14 +292,15 @@ def upgrade(con) -> int:
         if not newer:
             continue
         moved += 1
-        note = recipe.get("upgrade", {}).get("note")
+        note = " ".join(step["note"] for step in steps)
         if note:
             lost = [k for k in PARAMS if k in reset & set(old) and old[k] != params.get(k)]
             db.diagnostic(
                 con, "METHOD_UPDATED", "info",
                 f"{recipe['display_name']} works differently since version "
-                f"{recipe['version']}. {note} Scores from before the update are not "
-                "comparable with new ones."
+                f"{recipe['version']}. {note}"
+                + (" Scores from before the update are not comparable with new ones."
+                   if _number(m["recipe_version"])[0] < _number(recipe["version"])[0] else "")
                 + (" These settings start again from the new default: "
                    f"{', '.join(PARAMS[k].label for k in lost)}." if lost else ""),
                 project_id=m["project_id"],
@@ -278,7 +312,10 @@ def upgrade(con) -> int:
 def verify_references(timeout: float = 20.0) -> dict:
     """A citation that does not resolve is worse than none (spec §19). CI runs this with
     `python -m snitch.recipes`. Building the image does not: whether somebody can install a
-    monitor must not depend on the web server of a publisher."""
+    monitor must not depend on the web server of a publisher.
+
+    ``ok`` is None where a server turns programs away or is out of order. That says nothing
+    about the paper, and a check that fails for it is soon not looked at any more."""
     import httpx
     out = {}
     with httpx.Client(timeout=timeout, follow_redirects=True) as c:
@@ -296,13 +333,25 @@ def verify_references(timeout: float = 20.0) -> dict:
                             "ok": resp.status_code < 400 or doi_resolved}
                 if doi_resolved and resp.status_code >= 400:
                     out[rid]["note"] = "DOI resolved; publisher blocks automated clients"
+                elif resp.status_code >= 400 and resp.status_code not in (404, 410):
+                    out[rid].update(ok=None, note="could not be checked: the server turns "
+                                                  "programs away or is out of order")
+            except httpx.TimeoutException as e:
+                out[rid] = {"url": url, "ok": None, "error": str(e),
+                            "note": "could not be checked: the server did not answer in time"}
             except Exception as e:  # noqa: BLE001
                 out[rid] = {"url": url, "ok": False, "error": str(e)}
     return out
+
+
+def references_hold(checked: dict) -> bool:
+    """No reference leads nowhere, and at least one of them could be looked at."""
+    found = [v["ok"] for v in checked.values()]
+    return False not in found and True in found
 
 
 if __name__ == "__main__":
     import sys
     res = verify_references()
     print(json.dumps(res, indent=2))
-    sys.exit(0 if all(v["ok"] for v in res.values()) else 1)
+    sys.exit(0 if references_hold(res) else 1)

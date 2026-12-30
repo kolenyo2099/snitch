@@ -1,0 +1,1077 @@
+{
+ "C1": {
+  "km2_years": 6.67,
+  "false": {
+   "code, middle": [
+    3,
+    3
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    32,
+    36
+   ],
+   "paper, greenest": [
+    5,
+    3
+   ]
+  }
+ },
+ "D2": {
+  "km2_years": 5.79,
+  "false": {
+   "code, middle": [
+    4,
+    1
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    7,
+    0
+   ],
+   "paper, greenest": [
+    5,
+    0
+   ]
+  }
+ },
+ "G1": {
+  "km2_years": 5.81,
+  "false": {
+   "code, middle": [
+    11,
+    2
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    17,
+    5
+   ],
+   "paper, greenest": [
+    11,
+    3
+   ]
+  }
+ },
+ "K1": {
+  "km2_years": 7.33,
+  "false": {
+   "code, middle": [
+    6,
+    0
+   ],
+   "code, greenest": [
+    6,
+    0
+   ],
+   "paper, middle": [
+    3,
+    0
+   ],
+   "paper, greenest": [
+    3,
+    0
+   ]
+  }
+ },
+ "K2": {
+  "km2_years": 25.01,
+  "false": {
+   "code, middle": [
+    11,
+    0
+   ],
+   "code, greenest": [
+    8,
+    0
+   ],
+   "paper, middle": [
+    44,
+    4
+   ],
+   "paper, greenest": [
+    28,
+    4
+   ]
+  }
+ },
+ "L1": {
+  "km2_years": 40.75,
+  "false": {
+   "code, middle": [
+    17,
+    1
+   ],
+   "code, greenest": [
+    17,
+    1
+   ],
+   "paper, middle": [
+    53,
+    11
+   ],
+   "paper, greenest": [
+    50,
+    10
+   ]
+  }
+ },
+ "M1": {
+  "km2_years": 11.8,
+  "false": {
+   "code, middle": [
+    1,
+    0
+   ],
+   "code, greenest": [
+    0,
+    0
+   ],
+   "paper, middle": [
+    0,
+    0
+   ],
+   "paper, greenest": [
+    0,
+    0
+   ]
+  }
+ },
+ "P1": {
+  "km2_years": 8.09,
+  "false": {
+   "code, middle": [
+    6,
+    0
+   ],
+   "code, greenest": [
+    2,
+    0
+   ],
+   "paper, middle": [
+    5,
+    1
+   ],
+   "paper, greenest": [
+    3,
+    1
+   ]
+  }
+ },
+ "P2": {
+  "km2_years": 31.31,
+  "false": {
+   "code, middle": [
+    17,
+    1
+   ],
+   "code, greenest": [
+    10,
+    1
+   ],
+   "paper, middle": [
+    56,
+    15
+   ],
+   "paper, greenest": [
+    46,
+    14
+   ]
+  }
+ },
+ "P3": {
+  "km2_years": 43.28,
+  "false": {
+   "code, middle": [
+    5,
+    0
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    50,
+    2
+   ],
+   "paper, greenest": [
+    50,
+    2
+   ]
+  }
+ },
+ "P4": {
+  "km2_years": 18.91,
+  "false": {
+   "code, middle": [
+    11,
+    0
+   ],
+   "code, greenest": [
+    6,
+    0
+   ],
+   "paper, middle": [
+    18,
+    2
+   ],
+   "paper, greenest": [
+    12,
+    2
+   ]
+  }
+ },
+ "P5": {
+  "km2_years": 20.87,
+  "false": {
+   "code, middle": [
+    9,
+    3
+   ],
+   "code, greenest": [
+    4,
+    2
+   ],
+   "paper, middle": [
+    19,
+    6
+   ],
+   "paper, greenest": [
+    16,
+    5
+   ]
+  }
+ },
+ "P6": {
+  "km2_years": 26.61,
+  "false": {
+   "code, middle": [
+    5,
+    0
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    19,
+    1
+   ],
+   "paper, greenest": [
+    19,
+    1
+   ]
+  }
+ },
+ "R1": {
+  "km2_years": 3.24,
+  "false": {
+   "code, middle": [
+    0,
+    0
+   ],
+   "code, greenest": [
+    0,
+    0
+   ],
+   "paper, middle": [
+    1,
+    1
+   ],
+   "paper, greenest": [
+    1,
+    1
+   ]
+  }
+ },
+ "U1": {
+  "km2_years": 6.75,
+  "false": {
+   "code, middle": [
+    7,
+    2
+   ],
+   "code, greenest": [
+    7,
+    2
+   ],
+   "paper, middle": [
+    10,
+    3
+   ],
+   "paper, greenest": [
+    8,
+    2
+   ]
+  }
+ },
+ "U2": {
+  "km2_years": 25.16,
+  "false": {
+   "code, middle": [
+    10,
+    7
+   ],
+   "code, greenest": [
+    10,
+    7
+   ],
+   "paper, middle": [
+    58,
+    16
+   ],
+   "paper, greenest": [
+    57,
+    14
+   ]
+  }
+ },
+ "V0": {
+  "km2_years": 70.53,
+  "false": {
+   "code, middle": [
+    30,
+    4
+   ],
+   "code, greenest": [
+    22,
+    2
+   ],
+   "paper, middle": [
+    143,
+    9
+   ],
+   "paper, greenest": [
+    126,
+    5
+   ]
+  }
+ },
+ "V1": {
+  "km2_years": 6.38,
+  "false": {
+   "code, middle": [
+    3,
+    0
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    11,
+    1
+   ],
+   "paper, greenest": [
+    9,
+    1
+   ]
+  }
+ },
+ "V2": {
+  "km2_years": 51.74,
+  "false": {
+   "code, middle": [
+    9,
+    0
+   ],
+   "code, greenest": [
+    8,
+    0
+   ],
+   "paper, middle": [
+    86,
+    1
+   ],
+   "paper, greenest": [
+    75,
+    1
+   ]
+  }
+ },
+ "seen": {
+  "places": {
+   "1": {
+    "group": "both say changed",
+    "square": "R1",
+    "method": "paper",
+    "day": 1380.4818988187267,
+    "at": [
+     42,
+     8
+    ],
+    "ha": 0.21
+   },
+   "2": {
+    "group": "both say changed",
+    "square": "G1",
+    "method": "paper",
+    "day": 1190.4043680534492,
+    "at": [
+     91,
+     495
+    ],
+    "ha": 0.28
+   },
+   "3": {
+    "group": "Vegetation loss",
+    "square": "V0",
+    "method": "Vegetation loss 2.0",
+    "day": 993.5954094560184,
+    "at": [
+     412,
+     222
+    ],
+    "ha": 0.36
+   },
+   "4": {
+    "group": "they disagree",
+    "square": "C1",
+    "method": "paper",
+    "day": 1471.167663241389,
+    "at": [
+     81,
+     132
+    ],
+    "ha": 1.13
+   },
+   "5": {
+    "group": "they disagree",
+    "square": "V0",
+    "method": "paper",
+    "day": 1371.3993986736689,
+    "at": [
+     492,
+     116
+    ],
+    "ha": 0.22
+   },
+   "6": {
+    "group": "Vegetation loss",
+    "square": "P5",
+    "method": "Vegetation loss 2.0",
+    "day": 1052.5794121064828,
+    "at": [
+     148,
+     56
+    ],
+    "ha": 0.64
+   },
+   "7": {
+    "group": "Vegetation loss",
+    "square": "P5",
+    "method": "Vegetation loss 2.0",
+    "day": 1052.5794121064828,
+    "at": [
+     77,
+     225
+    ],
+    "ha": 25.48
+   },
+   "8": {
+    "group": "they disagree",
+    "square": "D2",
+    "method": "paper",
+    "day": 1599.404604194178,
+    "at": [
+     364,
+     321
+    ],
+    "ha": 0.24
+   },
+   "9": {
+    "group": "they disagree",
+    "square": "V1",
+    "method": "paper",
+    "day": 1011.3994817603242,
+    "at": [
+     162,
+     49
+    ],
+    "ha": 0.23
+   },
+   "10": {
+    "group": "both say changed",
+    "square": "L1",
+    "method": "code",
+    "day": 1320.4144948144908,
+    "at": [
+     443,
+     114
+    ],
+    "ha": 0.79
+   },
+   "11": {
+    "group": "they disagree",
+    "square": "D2",
+    "method": "code",
+    "day": 1671.404718085567,
+    "at": [
+     161,
+     12
+    ],
+    "ha": 1.4
+   },
+   "12": {
+    "group": "Vegetation loss",
+    "square": "G1",
+    "method": "Vegetation loss 2.0",
+    "day": 939.6091555439816,
+    "at": [
+     175,
+     492
+    ],
+    "ha": 0.6
+   },
+   "13": {
+    "group": "they disagree",
+    "square": "P5",
+    "method": "code",
+    "day": 984.3805431156251,
+    "at": [
+     431,
+     421
+    ],
+    "ha": 0.5
+   },
+   "14": {
+    "group": "Vegetation loss",
+    "square": "V0",
+    "method": "Vegetation loss 2.0",
+    "day": 1818.6022680671304,
+    "at": [
+     170,
+     172
+    ],
+    "ha": 1.6
+   },
+   "15": {
+    "group": "they disagree",
+    "square": "C1",
+    "method": "paper",
+    "day": 1507.1676366553124,
+    "at": [
+     65,
+     199
+    ],
+    "ha": 0.62
+   },
+   "16": {
+    "group": "they disagree",
+    "square": "P4",
+    "method": "code",
+    "day": 1224.380477353044,
+    "at": [
+     213,
+     383
+    ],
+    "ha": 1.06
+   },
+   "17": {
+    "group": "they disagree",
+    "square": "G1",
+    "method": "code",
+    "day": 1190.4043680534492,
+    "at": [
+     311,
+     465
+    ],
+    "ha": 0.62
+   },
+   "18": {
+    "group": "they disagree",
+    "square": "C1",
+    "method": "paper",
+    "day": 1471.167663241389,
+    "at": [
+     16,
+     81
+    ],
+    "ha": 1.08
+   },
+   "19": {
+    "group": "both say nothing",
+    "square": "P2",
+    "method": "code",
+    "day": 1356.3804068868171,
+    "at": [
+     292,
+     134
+    ],
+    "ha": 2.22
+   },
+   "20": {
+    "group": "they disagree",
+    "square": "G1",
+    "method": "paper",
+    "day": 812.4052389336921,
+    "at": [
+     366,
+     474
+    ],
+    "ha": 0.27
+   },
+   "21": {
+    "group": "both say changed",
+    "square": "M1",
+    "method": "code",
+    "day": 653.3871278992015,
+    "at": [
+     143,
+     278
+    ],
+    "ha": 0.59
+   },
+   "22": {
+    "group": "Vegetation loss",
+    "square": "V0",
+    "method": "Vegetation loss 2.0",
+    "day": 1816.6022943287026,
+    "at": [
+     235,
+     258
+    ],
+    "ha": 137.32
+   },
+   "23": {
+    "group": "both say nothing",
+    "square": "P3",
+    "method": "paper",
+    "day": 732.3805302043056,
+    "at": [
+     88,
+     69
+    ],
+    "ha": 0.25
+   },
+   "24": {
+    "group": "they disagree",
+    "square": "P5",
+    "method": "code",
+    "day": 1584.3804382867825,
+    "at": [
+     97,
+     212
+    ],
+    "ha": 0.5
+   },
+   "25": {
+    "group": "they disagree",
+    "square": "V0",
+    "method": "code",
+    "day": 1690.39886039478,
+    "at": [
+     500,
+     259
+    ],
+    "ha": 0.9
+   },
+   "26": {
+    "group": "both say nothing",
+    "square": "P5",
+    "method": "code",
+    "day": 1620.3804190617823,
+    "at": [
+     73,
+     256
+    ],
+    "ha": 1.19
+   },
+   "27": {
+    "group": "Vegetation loss",
+    "square": "P5",
+    "method": "Vegetation loss 2.0",
+    "day": 1052.5794121064828,
+    "at": [
+     33,
+     439
+    ],
+    "ha": 0.76
+   },
+   "28": {
+    "group": "Vegetation loss",
+    "square": "V0",
+    "method": "Vegetation loss 2.0",
+    "day": 1815.5953791435168,
+    "at": [
+     273,
+     55
+    ],
+    "ha": 61.2
+   },
+   "29": {
+    "group": "Vegetation loss",
+    "square": "P5",
+    "method": "Vegetation loss 2.0",
+    "day": 1052.5794121064828,
+    "at": [
+     60,
+     30
+    ],
+    "ha": 2.56
+   },
+   "30": {
+    "group": "they disagree",
+    "square": "V2",
+    "method": "paper",
+    "day": 963.3994601282291,
+    "at": [
+     478,
+     224
+    ],
+    "ha": 0.2
+   },
+   "31": {
+    "group": "both say changed",
+    "square": "V2",
+    "method": "paper",
+    "day": 1299.3993574905787,
+    "at": [
+     342,
+     9
+    ],
+    "ha": 0.21
+   },
+   "32": {
+    "group": "they disagree",
+    "square": "C1",
+    "method": "paper",
+    "day": 1495.167642951551,
+    "at": [
+     24,
+     138
+    ],
+    "ha": 1.05
+   },
+   "33": {
+    "group": "they disagree",
+    "square": "G1",
+    "method": "code",
+    "day": 968.4052270620833,
+    "at": [
+     192,
+     459
+    ],
+    "ha": 0.59
+   },
+   "34": {
+    "group": "both say nothing",
+    "square": "V2",
+    "method": "paper",
+    "day": 1419.399389992801,
+    "at": [
+     361,
+     280
+    ],
+    "ha": 0.26
+   },
+   "35": {
+    "group": "Vegetation loss",
+    "square": "G1",
+    "method": "Vegetation loss 2.0",
+    "day": 939.6091555439816,
+    "at": [
+     341,
+     483
+    ],
+    "ha": 21.48
+   },
+   "36": {
+    "group": "Vegetation loss",
+    "square": "G1",
+    "method": "Vegetation loss 2.0",
+    "day": 939.6091555439816,
+    "at": [
+     219,
+     477
+    ],
+    "ha": 13.64
+   },
+   "37": {
+    "group": "they disagree",
+    "square": "G1",
+    "method": "code",
+    "day": 1190.4043680534492,
+    "at": [
+     142,
+     476
+    ],
+    "ha": 6.39
+   },
+   "38": {
+    "group": "Vegetation loss",
+    "square": "G1",
+    "method": "Vegetation loss 2.0",
+    "day": 1034.6091202083335,
+    "at": [
+     473,
+     23
+    ],
+    "ha": 0.24
+   },
+   "39": {
+    "group": "they disagree",
+    "square": "P2",
+    "method": "paper",
+    "day": 1428.380517116516,
+    "at": [
+     422,
+     299
+    ],
+    "ha": 0.26
+   },
+   "40": {
+    "group": "Vegetation loss",
+    "square": "G1",
+    "method": "Vegetation loss 2.0",
+    "day": 939.6091555439816,
+    "at": [
+     264,
+     498
+    ],
+    "ha": 1.0
+   },
+   "41": {
+    "group": "both say nothing",
+    "square": "P6",
+    "method": "paper",
+    "day": 600.38058243147,
+    "at": [
+     30,
+     478
+    ],
+    "ha": 0.21
+   },
+   "42": {
+    "group": "both say nothing",
+    "square": "L1",
+    "method": "paper",
+    "day": 894.4152195574305,
+    "at": [
+     495,
+     69
+    ],
+    "ha": 0.26
+   },
+   "43": {
+    "group": "they disagree",
+    "square": "P4",
+    "method": "code",
+    "day": 1176.3804414838773,
+    "at": [
+     129,
+     422
+    ],
+    "ha": 0.51
+   },
+   "44": {
+    "group": "they disagree",
+    "square": "V1",
+    "method": "paper",
+    "day": 795.3994712729399,
+    "at": [
+     354,
+     19
+    ],
+    "ha": 0.22
+   },
+   "45": {
+    "group": "both say nothing",
+    "square": "U2",
+    "method": "paper",
+    "day": 799.4438289134491,
+    "at": [
+     77,
+     400
+    ],
+    "ha": 0.22
+   },
+   "46": {
+    "group": "both say changed",
+    "square": "C1",
+    "method": "paper",
+    "day": 667.1679204174653,
+    "at": [
+     128,
+     7
+    ],
+    "ha": 0.44
+   },
+   "47": {
+    "group": "they disagree",
+    "square": "V0",
+    "method": "paper",
+    "day": 1269.398659886169,
+    "at": [
+     367,
+     54
+    ],
+    "ha": 0.21
+   },
+   "48": {
+    "group": "both say nothing",
+    "square": "V0",
+    "method": "code",
+    "day": 1738.398877398044,
+    "at": [
+     5,
+     471
+    ],
+    "ha": 1.14
+   },
+   "49": {
+    "group": "they disagree",
+    "square": "V0",
+    "method": "paper",
+    "day": 651.3995194684953,
+    "at": [
+     461,
+     335
+    ],
+    "ha": 0.21
+   },
+   "50": {
+    "group": "Vegetation loss",
+    "square": "V0",
+    "method": "Vegetation loss 2.0",
+    "day": 1815.5953791435168,
+    "at": [
+     296,
+     236
+    ],
+    "ha": 73.08
+   },
+   "51": {
+    "group": "they disagree",
+    "square": "P2",
+    "method": "paper",
+    "day": 1320.3803992748033,
+    "at": [
+     488,
+     71
+    ],
+    "ha": 0.2
+   },
+   "52": {
+    "group": "both say changed",
+    "square": "U2",
+    "method": "paper",
+    "day": 1405.4428511532756,
+    "at": [
+     399,
+     282
+    ],
+    "ha": 0.2
+   },
+   "53": {
+    "group": "Vegetation loss",
+    "square": "P5",
+    "method": "Vegetation loss 2.0",
+    "day": 1357.5795795833365,
+    "at": [
+     306,
+     102
+    ],
+    "ha": 0.04
+   },
+   "54": {
+    "group": "both say changed",
+    "square": "V0",
+    "method": "code",
+    "day": 1822.398844396574,
+    "at": [
+     263,
+     334
+    ],
+    "ha": 0.51
+   },
+   "55": {
+    "group": "they disagree",
+    "square": "L1",
+    "method": "paper",
+    "day": 1260.4144541046876,
+    "at": [
+     480,
+     152
+    ],
+    "ha": 0.2
+   }
+  },
+  "counts": {
+   "both say changed": {
+    "changed": 3,
+    "stands": 4,
+    "unclear": 1
+   },
+   "Vegetation loss": {
+    "stands": 5,
+    "changed": 9,
+    "unclear": 1
+   },
+   "Vegetation loss, V0": {
+    "stands": 1,
+    "changed": 4
+   },
+   "they disagree": {
+    "changed": 6,
+    "stands": 14,
+    "unclear": 4
+   },
+   "they disagree, C1": {
+    "changed": 4
+   },
+   "they disagree, V0": {
+    "stands": 3,
+    "unclear": 1
+   },
+   "Vegetation loss, P5": {
+    "changed": 4,
+    "unclear": 1
+   },
+   "they disagree, D2": {
+    "stands": 2
+   },
+   "they disagree, V1": {
+    "stands": 2
+   },
+   "Vegetation loss, G1": {
+    "stands": 4,
+    "changed": 1
+   },
+   "they disagree, P5": {
+    "changed": 1,
+    "unclear": 1
+   },
+   "they disagree, P4": {
+    "changed": 1,
+    "unclear": 1
+   },
+   "they disagree, G1": {
+    "stands": 4
+   },
+   "both say nothing": {
+    "stands": 7,
+    "unclear": 1
+   },
+   "they disagree, V2": {
+    "stands": 1
+   },
+   "they disagree, P2": {
+    "unclear": 1,
+    "stands": 1
+   },
+   "they disagree, L1": {
+    "stands": 1
+   }
+  }
+ }
+}

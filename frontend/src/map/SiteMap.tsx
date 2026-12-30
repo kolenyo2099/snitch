@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, file } from "../api";
 import type { Picture, Shape } from "../types";
-import { addOutline, bounds, createMap, empty, maplibregl } from "./base";
+import { addOutline, bounds, createMap, drawn, empty, maplibregl } from "./base";
 
 export interface Outline {
   /** What a click leads to. Empty: nothing. */
@@ -42,7 +42,7 @@ export default function SiteMap({ aoi, picture, outlines = [], mask, zoomTo, onP
       addOutline(m, "area", "#ffffff", 1.6);
       const color = ["case", ["get", "faint"], "#c9d1d6", "#ff8a3d"];
       m.addLayer({ id: "changes-fill", type: "fill", source: "changes",
-                   paint: { "fill-opacity": 0 } });
+                   filter: ["!", ["has", "from"]], paint: { "fill-opacity": 0 } });
       addOutline(m, "changes", color, 2);
       m.addLayer({ id: "dots", type: "circle", source: "dots", maxzoom: 14.5, paint: {
         "circle-radius": 5, "circle-color": color as unknown as string,
@@ -67,12 +67,12 @@ export default function SiteMap({ aoi, picture, outlines = [], mask, zoomTo, onP
 
   useEffect(() => {
     if (!map) return;
-    const feature = (o: Outline, geometry: unknown) => ({
-      type: "Feature" as const, geometry: geometry as GeoJSON.Geometry,
-      properties: { id: o.id, label: o.label, faint: !!o.faint } });
+    const feature = (o: Outline, geometry: GeoJSON.Geometry, more = {}) => ({
+      type: "Feature" as const, geometry,
+      properties: { id: o.id, label: o.label, faint: !!o.faint, ...more } });
     const source = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource;
-    source("changes").setData({ type: "FeatureCollection",
-                                features: outlines.map((o) => feature(o, o.geometry)) });
+    source("changes").setData({ type: "FeatureCollection", features: outlines.flatMap((o) =>
+      drawn(o.geometry).map(({ geometry, from }) => feature(o, geometry, from && { from }))) });
     source("dots").setData({ type: "FeatureCollection", features: outlines
       .filter((o) => o.at)
       .map((o) => feature(o, { type: "Point", coordinates: [o.at!.lon, o.at!.lat] })) });

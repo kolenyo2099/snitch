@@ -149,3 +149,40 @@ def test_existing_single_recipe_projects_adopt_a_methodology(con):
     assert json.loads(rows[0]["params_json"])["threshold"] == 3.3
     # idempotent: reading again must not create a second one
     assert len(db.ensure_methodologies(con, pid)) == 1
+
+
+# --- the check of the references that runs on GitHub ----------------------------------------
+
+def test_only_a_reference_that_leads_nowhere_fails_the_check(monkeypatch):
+    """The server of the Forest Service sent a program away one afternoon, and everything
+    turned red over a paper that had been there an hour earlier."""
+    import httpx
+    from snitch import recipes
+    where = {"found": ("https://doi.org/10.1/found", 200), "gone": ("https://a.gov/gone", 404),
+             "refused": ("https://a.gov/refused", 403), "broken": ("https://a.gov/broken", 503),
+             "journal": ("https://doi.org/10.1/journal", 403),
+             "no doi": ("https://doi.org/10.1/typo", 404), "slow": ("https://a.gov/slow", None)}
+
+    def answer(request):
+        url = str(request.url)
+        code = next((c for u, c in where.values() if u.rsplit("/", 1)[1] in url), 404)
+        if code is None:
+            raise httpx.ReadTimeout("no answer", request=request)
+        if request.url.host == "doi.org" and code != 404:
+            return httpx.Response(302, headers={"location": "https://journal.org" + request.url.path})
+        return httpx.Response(code)
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setattr(recipes, "REGISTRY", {k: {"reference": {"url": u}} for k, (u, _) in where.items()})
+
+    checked = recipes.verify_references()
+    assert {k: v["ok"] for k, v in checked.items()} == {
+        "found": True, "journal": True, "gone": False, "no doi": False,
+        "refused": None, "broken": None, "slow": None}
+    assert all(checked[k]["note"].startswith("could not be checked") for k in ("refused", "broken", "slow"))
+    assert not recipes.references_hold(checked)
+
+    def hold(*keys):
+        return recipes.references_hold({k: checked[k] for k in keys})
+    assert hold("found", "refused", "broken", "slow", "journal")
+    assert not hold("found", "gone") and not hold("refused", "slow")     # nothing was checked at all

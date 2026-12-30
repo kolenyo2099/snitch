@@ -1,5 +1,5 @@
 id: burn_severity_optical
-version: "2.0"
+version: "2.1"
 display_name: "Fire and burnt ground"
 plain_question: "Has this area burned, and how badly?"
 how: >-
@@ -25,7 +25,10 @@ defaults:
   exit_ratio: 0.7
   severity_breaks: [-250, -100, 100, 270, 440, 660]
 upgrade:
-  note: "Drying vegetation, lakes and flooded fields no longer count as burnt."
+  - to: "2.0"
+    note: "Drying vegetation, lakes and flooded fields no longer count as burnt."
+  - to: "2.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
 default_provenance:
   threshold: literature
   min_mapping_unit_m2: heuristic
@@ -41,3 +44,4 @@ limitations:
   - "How severe a fire was can be judged about a month later. Early alerts are right about the area rather than the severity."
   - "The classes from low to high come from North American forests. Elsewhere they are a rough guide."
   - "Where little was growing before, the reading stays low, however hot the fire was."
+  - "It also confirms what never burnt. On 36 places around the world without a known fire it was about 12 places a year for every 10 km². In Irish pasture and in a rubber plantation that sheds its leaves it was nearly 50."

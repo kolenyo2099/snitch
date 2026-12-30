@@ -77,9 +77,9 @@ def test_nonsense_is_refused_in_words(client):
 
 def test_a_method_gets_its_own_settings_and_nobody_elses(client):
     both = ["vegetation_loss_optical", "water_extent_optical"]
-    p = make(client, recipe_ids=both, params={"harmonics": 1, "min_mapping_unit_m2": 3000})
+    p = make(client, recipe_ids=both, params={"water_index": 0.1, "min_mapping_unit_m2": 3000})
     a, b = p["methodologies"]
-    assert a["params"]["harmonics"] == 1 and "harmonics" not in b["params"]
+    assert b["params"]["water_index"] == 0.1 and "water_index" not in a["params"]
     assert a["params"]["min_mapping_unit_m2"] == b["params"]["min_mapping_unit_m2"] == 3000
     assert "cannot share" in refused(client, recipe_ids=both, params={"threshold": 3})
     p = make(client, methods=[{"recipe_id": both[0], "params": {"threshold": 4}},
@@ -125,6 +125,11 @@ def test_a_large_area_says_how_much_memory_it_takes(client):
         box(10, 0, 10.285, 0.285))}).json()
     assert seen["area_km2"] == pytest.approx(1000, rel=0.02)
     assert seen["slow"] and not seen["too_large"] and seen["memory_gb"] == 5.0
+    # With the two kilometres around it, a strip of 2 by 266 km is three times as much.
+    strip = client.post(f"{V1}/aoi/preview", json={"aoi_geojson": aoi_of(
+        box(10, 0, 10.018, 2.4))}).json()
+    assert strip["area_km2"] == pytest.approx(530, rel=0.02)
+    assert strip["memory_gb"] == pytest.approx(3.3 * 6 * 270 / 1000, abs=0.1)
 
 
 @pytest.mark.parametrize("corner", [(0.02, 0.02), (0.05, 0.001)])
@@ -235,6 +240,8 @@ def test_a_pause_takes_back_the_check_that_waits(client):
     p = make(client, start=True)
     client.post(f"{V1}/projects/{p['uuid']}/pause")
     assert jobs() == []
+    r = client.post(f"{V1}/projects/{p['uuid']}/run-now")
+    assert r.status_code == 409 and "paused" in r.json()["detail"] and jobs() == []
 
 
 def test_a_site_whose_schedule_cannot_be_read_says_so_once_it_is_started(client):
@@ -307,16 +314,16 @@ def test_a_new_threshold_counts_from_now_on_unless_the_past_is_scored_again(clie
     assert again["threshold"] == 5 and again["params"]["min_mapping_unit_m2"] == 900
 
 
-def test_a_setting_that_shapes_what_is_learned_means_learning_again(client, records):
+def test_a_setting_that_shapes_what_is_learned_means_learning_again(client, records, shaping):
     p = make(client)
     m, = p["methods"]
-    r = patch(client, p, m, params={"harmonics": 1}).json()
+    r = patch(client, p, m, params={"enl": 5}).json()
     assert r["job_id"] is None, "nothing was learned yet"
     records.con.execute("INSERT INTO artifact(id,sha256,path,media_type,bytes,created_at)"
                         " VALUES (1,'x','x','x',1,'x')")
     records.con.execute("UPDATE project_methodology SET baseline_artifact_id=1")
-    r = patch(client, p, m, params={"harmonics": 2}).json()
-    assert r["relearning"] and r["params"]["harmonics"] == 2, "saved is saved"
+    r = patch(client, p, m, params={"enl": 6}).json()
+    assert r["relearning"] and r["params"]["enl"] == 6, "saved is saved"
     (_, payload, _), = jobs("reanalyse")
     assert payload["relearn"] and "params" not in payload
 
@@ -377,6 +384,23 @@ def test_looking_back_does_not_stop_the_watch(client):
     client.post(f"{V1}/projects/{draft['uuid']}/backtest")
     assert client.get(f"{V1}/projects/{draft['uuid']}").json()["state"]["title"] \
         == "Looking back"
+
+
+def test_a_look_back_that_waits_still_takes_another_number_of_years(client):
+    """The second wish was dropped, and the page said "Started"."""
+    url = f"/api/v1/projects/{make(client)['uuid']}/backtest"
+
+    def asked():
+        (_, wanted, _), = jobs("backtest")
+        return wanted["years"]
+    first = client.post(url, params={"years": 1}).json()
+    assert client.post(url, params={"years": 5}).json()["job_id"] == first["job_id"]
+    assert asked() == 5
+    db.connect().execute("UPDATE job SET status='leased' WHERE kind='backtest'")
+    assert client.post(url, params={"years": 5}).status_code == 202, "that is under way"
+    r = client.post(url, params={"years": 2})
+    assert r.status_code == 409 and "looking back already" in r.json()["detail"]
+    assert asked() == 5
 
 
 def test_the_look_back_of_one_method_is_not_the_other_ones(client):

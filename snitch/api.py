@@ -195,7 +195,7 @@ def _sources(chosen: Any, sensors: set[str]) -> list[str]:
 def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, str | None]:
     """Radar images may only be compared with others from the same orbit."""
     if orbit is None:
-        if any(_needs_orbit(r) for r in chosen):
+        if any(recipes.needs_orbit(r) for r in chosen):
             raise ValueError("A radar method needs one relative orbit (s1_relative_orbit): "
                              "images from different orbits look at the ground from "
                              "different sides and cannot be compared.")
@@ -206,11 +206,6 @@ def _orbit(chosen: list[dict], orbit: Any, direction: Any) -> tuple[int | None, 
     if direction not in (None, "ASCENDING", "DESCENDING"):
         raise ValueError("s1_pass_direction must be ASCENDING or DESCENDING")
     return orbit, direction
-
-
-def _needs_orbit(recipe: dict) -> bool:
-    return "S1" in (recipe["sensor"], recipe.get("secondary_sensor")) and \
-        not DETECTORS[recipe["detector"]].spec.every_orbit
 
 
 def _recipe(recipe_id: Any) -> dict:
@@ -276,9 +271,7 @@ def alert_detail(uuid: str, c=Depends(con)):
 def _replacement(c, a, run) -> dict | None:
     """Re-scoring leaves old alerts as they were. A link in an old message should still
     lead to what is thought of that day now."""
-    newer = c.execute("SELECT id, uuid FROM run WHERE methodology_id=? AND scene_id=? AND"
-                      " id>? AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                      (run["methodology_id"], run["scene_id"], run["id"])).fetchone()
+    newer = db.replacement(c, run["id"])
     if not newer:
         return None
     here = json.loads(a["geometry_geojson"])
@@ -348,8 +341,11 @@ def aoi_preview(body: AoiIn):
     """The area as Snitch reads it, and whether it is one it can watch."""
     aoi = _area(body.aoi_geojson)
     ground = adapters.frame_km2(aoi)
+    # Radar takes less, but some radar methods read the land around the site as well.
+    around = adapters.frame_km2(aoi, max(d.spec.surroundings_px for d in DETECTORS.values()))
+    gb = adapters.GB_PER_1000_KM2
     return {"aoi": aoi, "area_km2": geo.area_km2(aoi), "slow": ground > SLOW_KM2,
-            "memory_gb": round(ground / 1000 * adapters.GB_PER_1000_KM2, 1),
+            "memory_gb": round(max(ground * gb["S2"], around * gb["S1"]) / 1000, 1),
             "too_large": adapters.too_large(ground), "analysis_crs": geo.utm_crs(aoi)}
 
 
@@ -552,7 +548,7 @@ def patch_project(uuid: str, body: dict, c=Depends(con)):
 def _forget_radar(c, p) -> None:
     """What was normal seen from the old orbit says nothing about the new one."""
     for m in db.ensure_methodologies(c, p["id"]):
-        if m["recipe_id"] in RECIPES and _needs_orbit(RECIPES[m["recipe_id"]]):
+        if m["recipe_id"] in RECIPES and recipes.needs_orbit(RECIPES[m["recipe_id"]]):
             c.execute("UPDATE project_methodology SET baseline_artifact_id=NULL,"
                       " backtest_baseline_id=NULL, baseline_start=NULL, baseline_end=NULL,"
                       " baseline_error=NULL, baseline_attempted_at=NULL, updated_at=?"
@@ -602,7 +598,10 @@ def soft_delete(uuid: str, c=Depends(con)):
 
 @app.post(f"{V1}/projects/{{uuid}}/run-now", status_code=202)
 def run_now(uuid: str, c=Depends(con)):
-    return {"job_id": scheduler.check_now(c, _project(c, uuid)["id"])}
+    p = _project(c, uuid)
+    if p["status"] == "paused":
+        raise HTTPException(409, "This site is paused. Resume it, and it is checked right away.")
+    return {"job_id": scheduler.check_now(c, p["id"])}
 
 
 @app.get(f"{V1}/projects/{{uuid}}/jobs")
@@ -800,8 +799,7 @@ def relearn(uuid: str, methodology_id: int, c=Depends(con)):
         raise HTTPException(400, "This method compares images directly and learns nothing "
                                  "beforehand.")
     if not db.pending(c, "baseline", p["id"], methodology_id=m["id"]):
-        db.enqueue(c, "baseline", {"project_id": p["id"], "methodology_id": m["id"],
-                                   "then_poll": p["status"] == "active"}, p["id"])
+        db.enqueue(c, "baseline", {"project_id": p["id"], "methodology_id": m["id"]}, p["id"])
     return {"ok": True}
 
 
@@ -828,11 +826,17 @@ def start_backtest(uuid: str, years: int | None = None, methodology: int | None 
         warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back that far "
                    f"over it will take about {max(ground * span / 900, 1):.0f} hours. New images "
                    "go first in the meantime.")
-    waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
-                        " status IN ('queued','leased') AND"
+    waiting = c.execute("SELECT id, payload_json FROM job WHERE kind='backtest' AND project_id=?"
+                        " AND status IN ('queued','leased') AND"
                         " json_extract(payload_json,'$.methodology_id')=?",
                         (p["id"], m["id"])).fetchone()
     if waiting:
+        asked = json.loads(waiting["payload_json"])
+        if asked.get("years") != years and not c.execute(
+                "UPDATE job SET payload_json=? WHERE id=? AND status='queued'",
+                (json.dumps({**asked, "years": years}), waiting["id"])).rowcount:
+            raise HTTPException(409, "Snitch is looking back already. When it is done, you can "
+                                     "start again with another number of years.")
         return {"job_id": waiting["id"], "warning": warning}
     # A site that is being watched goes on being watched.
     c.execute("UPDATE project SET status='calibrating', updated_at=? WHERE id=? AND"
@@ -933,9 +937,7 @@ def run_detail(uuid: str, c=Depends(con)):
         "SELECT uuid, severity, confidence, reason, changed_area_m2, new_area_m2,"
         " user_status, incident_id, geometry_geojson FROM alert WHERE run_id=?"
         " ORDER BY changed_area_m2 DESC", (r["id"],))]
-    newer = c.execute("SELECT uuid FROM run WHERE methodology_id=? AND scene_id=? AND id>?"
-                      " AND status IN ('ok','skipped') ORDER BY id DESC LIMIT 1",
-                      (r["methodology_id"], r["scene_id"], r["id"])).fetchone()
+    newer = db.replacement(c, r["id"])
     d["replaced_by"] = newer["uuid"] if newer else None
     o = c.execute("SELECT * FROM observation WHERE id=?",
                   (r["target_observation_id"],)).fetchone()
@@ -1063,8 +1065,8 @@ def _described(recipe: dict | None) -> dict | None:
     spec = DETECTORS[recipe["detector"]].spec
     return {**recipe, "settings": recipes.settings(recipe), "units": spec.score_units,
             "polarity": spec.score_polarity, "semantics": spec.threshold_semantics,
-            "needs_baseline": spec.needs_baseline, "needs_orbit": _needs_orbit(recipe),
-            "days_apart": alerting.apart(spec.id).days}
+            "needs_baseline": spec.needs_baseline, "needs_orbit": recipes.needs_orbit(recipe),
+            "days_apart": alerting.apart(spec.id).days, "proof": spec.proof}
 
 
 @app.get(f"{V1}/detectors")

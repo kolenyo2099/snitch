@@ -28,6 +28,8 @@ class FakeAdapter:
     name = "fake"
     event_date = None
     cloudy_date = None
+    #: What the ground around a clearing loses with it. The clearing itself loses half.
+    around = 0.0
 
     def __init__(self, name="fake"):
         self.name = name
@@ -49,6 +51,10 @@ class FakeAdapter:
         return (datetime.fromisoformat(scene.datetime.replace("Z", "+00:00"))
                 - datetime(2015, 1, 1, tzinfo=timezone.utc)).days
 
+    def cover(self, day: str) -> float:
+        """How much of the whole tile is under cloud. Hardly ever little, if all of the site is."""
+        return 95.0 if day == self.cloudy_date else 5.0
+
     def _scene(self, d):
         iso = d.isoformat().replace("+00:00", "Z")
         return SceneRef(scene_id=f"S2_{iso[:10]}", platform="S2A", datetime=iso,
@@ -60,7 +66,7 @@ class FakeAdapter:
                                            [[[-1, -1], [1, -1], [1, 1], [-1, 1],
                                              [-1, -1]]]},
                               "properties": {"datetime": iso, "platform": "S2A",
-                                             "eo:cloud_cover": 5.0},
+                                             "eo:cloud_cover": self.cover(iso[:10])},
                               "links": [{"href": f"https://example.invalid/{iso[:10]}"}],
                               "assets": {}})
 
@@ -71,13 +77,15 @@ class FakeAdapter:
             + rng.normal(0, 0.01, SHAPE)
         scl = np.zeros(SHAPE, "float32")
         if self.event_date and scene.datetime[:10] >= self.event_date:
-            ndvi[CLEAR, CLEAR] -= 0.5
+            ndvi[6:30, 6:30] -= self.around
+            ndvi[CLEAR, CLEAR] -= 0.5 - self.around
         b08 = np.full(SHAPE, 0.3, "float32")
         b04 = (b08 * (1 - ndvi) / (1 + ndvi)).astype("float32")
         b02 = np.full(SHAPE, 0.05, "float32")
         if self.cloudy_date and scene.datetime[:10] == self.cloudy_date:
             scl[:] = 9
-            b02[:], b04[:], b08[:] = 0.6, 0.6, 0.65
+            thick = 0.4 + 0.13 * (day // 10 % 4)        # no cloud looks like the one before
+            b02[:], b04[:], b08[:] = thick, thick, thick + 0.05
         data = {"B02": b02,
                 "B03": np.full(SHAPE, 0.1, "float32"), "B04": b04, "B08": b08,
                 "B11": np.full(SHAPE, 0.25, "float32"), "B12": b04.copy(),
@@ -115,9 +123,18 @@ def _project(con, **kw):
         (db.new_uuid(), "test", json.dumps(AOI), geo.area_km2(AOI), CRS,
          "vegetation_loss_optical", "1.0",
          json.dumps({"threshold": 3.0, "min_mapping_unit_m2": 2000,
-                     "consecutive_confirmations": 1, "harmonics": 2, **kw}),
+                     "consecutive_confirmations": 1, **kw}),
          json.dumps(["fake"]), "0 3 */5 * *", now, now)).lastrowid
     return con.execute("SELECT * FROM project WHERE id=?", (pid,)).fetchone()
+
+
+def _learn(con, project):
+    """What is normal here, from the years before. The check of new images that would follow is
+    left out."""
+    db.enqueue(con, "baseline", {"project_id": project["id"], "before": "2025-01-01"},
+               project["id"])
+    assert worker.run_one(con, kinds=("baseline",))
+    con.execute("DELETE FROM job WHERE kind='poll'")
 
 
 def _drain(con, limit=200):
@@ -167,8 +184,7 @@ def test_clearing_raises_one_explained_alert(env):
     con, fake, pipeline = env
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     assert con.execute("SELECT baseline_artifact_id FROM project_methodology"
                        " WHERE project_id=?",
                        (p["id"],)).fetchone()["baseline_artifact_id"]
@@ -182,7 +198,7 @@ def test_clearing_raises_one_explained_alert(env):
     assert a["changed_area_m2"] > 20_000
     assert a["n_components"] == 1
     assert "hectares" in a["explanation_text"]
-    assert "It looks like vegetation that was cleared" in a["explanation_text"]
+    assert "It looks like vegetation that was cut down" in a["explanation_text"]
     assert json.loads(a["geometry_geojson"])["type"] == "MultiPolygon"
     # Real rendered chips, not stubs: the overlay must be an actual PNG artifact.
     for col in ("before_chip_id", "after_chip_id", "overlay_chip_id"):
@@ -196,13 +212,35 @@ def test_clearing_raises_one_explained_alert(env):
             "largest_component_m2", "direction", "notes", "valid_fraction"} <= s.keys()
 
 
-def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
+def test_an_alert_says_when_much_beside_the_outline_lost_nearly_as_much(env):
+    """Of a clearing of 325 hectares in dry forest 208 reached the threshold, and nothing said
+    that the outline was not all of it."""
+    con, fake, pipeline = env
+    p = _project(con)
+    fake.event_date = "2025-06-01"
+    _learn(con, p)
+    texts = []
+    for day, around in ((15, 0.0), (25, 0.16)):
+        fake.around = around
+        con.execute("DELETE FROM alert")
+        scene = fake._scene(datetime(2025, 6, day, tzinfo=timezone.utc))
+        pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": scene.scene_id,
+                                       "adapter": "fake", "item": scene.item, "kind": "forward"})
+        a = con.execute("SELECT * FROM alert").fetchone()
+        assert 24_000 < a["changed_area_m2"] < 28_000, "the outline stays where it is"
+        texts.append(a["explanation_text"])
+    assert "right next to it" not in texts[0]
+    assert ("Another 3.2 hectares right next to it lost nearly as much, so all of it may be "
+            "larger than the outline." in texts[1])
+
+
+def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client, shaping):
     """Counting threshold crossings is not enough: a clearing is one event, however many
     images show it, and the answer has to be the one the alerts would have given."""
     con, fake, _ = env
     fake.event_date = (datetime.now(timezone.utc) - timedelta(days=25)).strftime("%Y-%m-%d")
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "then_poll": True}, p["id"])
+    db.enqueue(con, "baseline", {"project_id": p["id"]}, p["id"])
     _drain(con)
     m = db.methodology(con, p["id"])
     url = f"/api/v1/projects/{p['uuid']}/methodologies/{m['id']}/rehearse"
@@ -210,14 +248,14 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
               for t in ("run", "alert", "incident", "sighting", "job")]
 
     got = client.post(url, json={"params": {"threshold": 9000}}).json()
-    assert got["images"] == con.execute(
-        "SELECT COUNT(*) FROM run WHERE status='ok'").fetchone()[0] >= 2
+    assert got["images"] == [r[0] for r in con.execute(
+        "SELECT sensed_at FROM run WHERE status='ok' ORDER BY sensed_at")] and got["images"][1:]
     told = [r[0] for r in con.execute("SELECT DISTINCT sensed_at FROM alert")]
     assert got["now"] == {"events": 1, "confirmed": 1, "told": told}
     assert got["then"] == {"events": 0, "confirmed": 0, "told": []}
     assert got["not_shown"] == []
 
-    got = client.post(url, json={"params": {"harmonics": 3}}).json()
+    got = client.post(url, json={"params": {"enl": 5}}).json()
     assert got["then"] == got["now"] and len(got["not_shown"]) == 1
     assert client.post(url, json={"params": {"threshold": -1}}).status_code == 400
 
@@ -225,7 +263,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
                                  " WHERE score_raster_id IS NOT NULL").fetchall():
         os.unlink(artifacts.local_path(con, raster))
     gone = client.post(url, json={"params": {}}).json()
-    assert (gone["images"], gone["from"], gone["now"]["events"]) == (0, None, 0)
+    assert (gone["images"], gone["now"]["events"]) == ([], 0)
     assert counts == [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                       for t in ("run", "alert", "incident", "sighting", "job")]
 
@@ -233,8 +271,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
 def test_quiet_scene_records_why_no_alert(env):
     con, fake, pipeline = env
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     scene = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     out = pipeline.run_scene(con, None, {"project_id": p["id"],
                                          "scene_id": scene.scene_id, "adapter": "fake",
@@ -246,11 +283,63 @@ def test_quiet_scene_records_why_no_alert(env):
     assert con.execute("SELECT COUNT(*) n FROM alert").fetchone()["n"] == 0
 
 
+def _under_a_hall(env, monkeypatch, share, called, clouds="...") -> list[float]:
+    """A white hall stands on this share of the site from June on. How much of it is seen on one
+    image after the other, some of them under ``x``, a cloud that covers little but the site?"""
+    con, fake, pipeline = env
+    p, load = _project(con), FakeAdapter.load
+    white = np.s_[:round(share * SHAPE[0])]
+    days = [d for d in fake.passes() if d >= datetime(2025, 6, 1, tzinfo=timezone.utc)]
+    covered = {d.isoformat()[:10] for d, sky in zip(days, clouds) if sky == "x"}
+
+    def hall(self, scene, aoi, bands):
+        self.cloudy_date = scene.datetime[:10] if scene.datetime[:10] in covered else None
+        data = load(self, scene, aoi, bands)
+        if scene.datetime[:10] >= "2025-06-01" and not self.cloudy_date:
+            rng = np.random.default_rng(self.day(scene) + 1)
+            for b, v in {"B02": .35, "B03": .36, "B04": .36, "B08": .40, "B11": .38,
+                         "B12": .36}.items():
+                if b in data:
+                    data[b][white] = v + rng.normal(0, 0.005, data[b][white].shape)
+            if called == "cloud" and "SCL" in data:
+                data["SCL"][white] = 9
+        return data
+    monkeypatch.setattr(FakeAdapter, "load", hall)
+    monkeypatch.setattr(FakeAdapter, "cover", lambda self, day: 30.0 if day in covered else 5.0)
+    _learn(con, p)
+    seen = []
+    for d, _ in zip(days, clouds):
+        s = fake._scene(d)
+        pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
+                                       "adapter": "fake", "item": s.item, "kind": "forward"})
+        seen.append(con.execute("SELECT valid_fraction v FROM observation WHERE scene_id=?",
+                                (s.scene_id,)).fetchone()["v"])
+    return seen
+
+
+@pytest.mark.parametrize("called", ["bare ground", "cloud"])
+@pytest.mark.parametrize("share", [0.7, 1.0])
+def test_white_ground_over_most_of_a_site_is_a_cloud_only_once(env, monkeypatch, share, called):
+    """A hall, a yard of concrete, a lake bed white with salt. It was told from cloud by the
+    images before that showed a third of the site or more, and with so much of it hidden none
+    ever did again: the site was blind for good."""
+    seen = _under_a_hall(env, monkeypatch, share, called)
+    assert seen[0] < 0.3 and min(seen[1:]) > 0.8
+    assert env[0].execute("SELECT COUNT(*) n FROM alert").fetchone()["n"]
+
+
+def test_a_roof_that_is_known_stays_known_after_cloudy_visits(env, monkeypatch):
+    """Images from such days are asked besides the last three that showed something, and not in
+    their place: three clouds in a row had made the roof a cloud again."""
+    seen = _under_a_hall(env, monkeypatch, 0.5, "cloud", "..xxx.")
+    assert 0.3 < seen[0] < 0.6 and seen[1] > 0.8
+    assert max(seen[2:5]) < 0.1 and seen[5] > 0.8
+
+
 def test_a_clouded_month_is_loud_and_produces_no_alert(env):
     con, fake, pipeline = env
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     for i in range(3):
         d = datetime(2025, 6, 5 + i * 10, tzinfo=timezone.utc)
         fake.cloudy_date = d.isoformat()[:10]
@@ -272,8 +361,7 @@ def test_evidence_bundle_is_self_contained(env):
     from snitch.export import build
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     s = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
                                    "adapter": "fake", "item": s.item, "kind": "forward"})
@@ -300,8 +388,7 @@ def test_properties_hold(env):
     import rasterio, io
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     s = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
                                    "adapter": "fake", "item": s.item, "kind": "forward"})
@@ -348,8 +435,7 @@ def test_baseline_from_another_adapter_flags_provenance_discontinuity(env, monke
     con, fake, pipeline = env
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     other = FakeAdapter("other")
     other.event_date = fake.event_date
     monkeypatch.setattr(pipeline.adapters, "get_adapter", lambda name: other)

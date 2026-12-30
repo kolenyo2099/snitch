@@ -1,0 +1,287 @@
+{
+ "C1": {
+  "images": 103,
+  "1.0 dB less": {
+   "images": 8,
+   "in a row": 3
+  },
+  "1.5 dB less": {
+   "images": 5,
+   "in a row": 3
+  },
+  "2.0 dB less": {
+   "images": 3,
+   "in a row": 2
+  }
+ },
+ "D2": {
+  "images": 104,
+  "1.0 dB less": {
+   "images": 5,
+   "in a row": 2
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "G1": {
+  "images": 104,
+  "1.0 dB less": {
+   "images": 5,
+   "in a row": 5
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "K1": {
+  "images": 138,
+  "1.0 dB less": {
+   "images": 1,
+   "in a row": 1
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "K2": {
+  "images": 138,
+  "1.0 dB less": {
+   "images": 1,
+   "in a row": 1
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "L1": {
+  "images": 107,
+  "1.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "M1": {
+  "images": 102,
+  "1.0 dB less": {
+   "images": 5,
+   "in a row": 4
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P1": {
+  "images": 54,
+  "1.0 dB less": {
+   "images": 3,
+   "in a row": 2
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P2": {
+  "images": 75,
+  "1.0 dB less": {
+   "images": 11,
+   "in a row": 3
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P3": {
+  "images": 75,
+  "1.0 dB less": {
+   "images": 2,
+   "in a row": 1
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P4": {
+  "images": 75,
+  "1.0 dB less": {
+   "images": 7,
+   "in a row": 2
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P5": {
+  "images": 42,
+  "1.0 dB less": {
+   "images": 13,
+   "in a row": 6
+  },
+  "1.5 dB less": {
+   "images": 4,
+   "in a row": 2
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "P6": {
+  "images": 75,
+  "1.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "R1": {
+  "images": 99,
+  "1.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "U1": {
+  "images": 143,
+  "1.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "U2": {
+  "images": 143,
+  "1.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "V0": {
+  "images": 127,
+  "1.0 dB less": {
+   "images": 5,
+   "in a row": 1
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "V1": {
+  "images": 127,
+  "1.0 dB less": {
+   "images": 3,
+   "in a row": 1
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ },
+ "V2": {
+  "images": 127,
+  "1.0 dB less": {
+   "images": 9,
+   "in a row": 3
+  },
+  "1.5 dB less": {
+   "images": 0,
+   "in a row": 0
+  },
+  "2.0 dB less": {
+   "images": 0,
+   "in a row": 0
+  }
+ }
+}

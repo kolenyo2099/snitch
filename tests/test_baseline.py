@@ -115,7 +115,7 @@ def test_strips_give_the_same_answer_as_the_whole_site(method, bands, scale):
 
 def test_a_baseline_is_stored_with_the_look_of_the_site(con):
     plane = RNG.random(SHAPE).astype("float32")
-    fitted = {"harmonics": 2, "n_obs": 31, "day0": 1.0,
+    fitted = {"n_obs": 31, "day0": 1.0,
               "coef": {"NDVI": np.stack([plane, plane + 1])}, "sigma": {"NDVI": plane + 2},
               "sky": {"coef": {"blue": np.stack([plane + 3, plane + 4, plane + 5])},
                       "sigma": {"blue": plane + 6}}}

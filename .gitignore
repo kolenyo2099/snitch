@@ -1,4 +1,5 @@
 data/
+experiments/data
 .venv/
 node_modules/
 frontend/dist/

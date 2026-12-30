@@ -56,17 +56,41 @@ export function createMap(container: HTMLElement, options: Partial<maplibregl.Ma
 
 export const empty = { type: "FeatureCollection" as const, features: [] };
 
+/** An outline as it is drawn: its rim, and each gap in it as a line of its own. That one is only
+ *  drawn ``from`` the zoom at which there is something to see inside it. A clearing can have
+ *  hundreds of gaps, and together they would look like the change itself from afar. */
+export function drawn(shape: Shape): { geometry: GeoJSON.Geometry; from?: number }[] {
+  const patches = shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+  return [
+    { geometry: { type: "MultiPolygon", coordinates: patches.map(([rim]) => [rim]) } },
+    ...patches.flatMap(([, ...gaps]) => gaps.map((gap) => (
+      { geometry: { type: "LineString" as const, coordinates: gap }, from: seenFrom(gap) })))];
+}
+
+/** The zoom at which a ring covers as much of the screen as a square of eight pixels. */
+function seenFrom(ring: Point[]) {
+  const [[x0, y0]] = ring;
+  const twice = ring.reduce((sum, [x, y], i) => {
+    const [u, v] = ring[(i + 1) % ring.length];
+    return sum + (x - x0) * (v - y0) - (u - x0) * (y - y0);
+  }, 0);
+  const side = Math.sqrt(Math.abs(twice) / 2 / Math.cos(y0 * Math.PI / 180));
+  return Math.log2(8 / 512 * 360 / side);
+}
+
 /** A line that stands out on forest and on snow alike: light with a dark edge. */
 export function addOutline(map: maplibregl.Map, source: string, color: string | unknown[],
                            width = 2) {
   // Thinner from afar, where the outline of a large fire would turn into a tangle.
   const wide = (w: number) => ["interpolate", ["linear"], ["zoom"], 10, w * 0.5, 13.5, w] as
     unknown as number;
-  map.addLayer({ id: `${source}-edge`, type: "line", source,
+  const filter: maplibregl.FilterSpecification =
+    ["any", ["!", ["has", "from"]], [">=", ["zoom"], ["get", "from"]]];
+  map.addLayer({ id: `${source}-edge`, type: "line", source, filter,
                  layout: { "line-join": "round" },
                  paint: { "line-color": "#0b0f12", "line-width": wide(width + 2.4),
                           "line-opacity": 0.65 } });
-  map.addLayer({ id: `${source}-line`, type: "line", source,
+  map.addLayer({ id: `${source}-line`, type: "line", source, filter,
                  layout: { "line-join": "round" },
                  paint: { "line-color": color as string, "line-width": wide(width) } });
 }

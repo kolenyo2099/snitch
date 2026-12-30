@@ -784,6 +784,8 @@ def test_a_laptop_that_slept_is_not_a_dead_worker(con):
 
 
 def test_a_worker_that_never_started_is_noticed(con, monkeypatch):
+    # Not since the tests began: on a slow machine that is longer ago than any worker needs.
+    monkeypatch.setattr(watchdog, "_started", time.monotonic())
     watchdog.tick(con, "api")
     assert not open_problems(con), "it may still be starting"
     monkeypatch.setattr(watchdog, "_started", watchdog._started - 3600)

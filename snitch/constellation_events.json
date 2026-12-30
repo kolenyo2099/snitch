@@ -1,10 +1,15 @@
 {
   "source": "https://dataspace.copernicus.eu/news/2026-5-28-sentinel-1-orbital-reconfiguration-dates",
-  "note": "User-editable. Add new events here; no code change is needed.",
+  "note": "User-editable. Add new events here; no code change is needed. An event with leave_out names a satellite as its images begin (S1D), and none that it took between start and end is used.",
   "events": [
     {"id": "s1d-open-data", "sensor": "S1", "start": "2026-04-17", "end": "2026-04-17",
      "title": "Sentinel-1D open data access begins",
      "description": "Sentinel-1D open data access begins, starting a three-satellite interim phase."},
+    {"id": "s1d-clock", "sensor": "S1", "leave_out": "S1D",
+     "start": "2026-05-29T16:03:13Z", "end": "2026-06-01T21:45:00Z",
+     "title": "Sentinel-1D clock fault",
+     "description": "The clock of Sentinel-1D was wrong by a fifth of a second. Its images from 29 May 16:03 to 1 June 2026 show ground 1.2 km away from the place they are filed under.",
+     "source": "ESA-EOPG-EOPGMQ-TN-2026-91. The end is what the images themselves show: 1.2 km off at 16:19 on 1 June, in place again at 21:45."},
     {"id": "s1c-manoeuvre", "sensor": "S1", "start": "2026-06-09", "end": "2026-06-23",
      "title": "Sentinel-1C manoeuvre",
      "description": "Sentinel-1C acquisitions suspended during an orbital manoeuvre."},

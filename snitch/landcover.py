@@ -1,4 +1,4 @@
-"""Which ground was built up in a given year, on the grid of a site.
+"""Which ground was built up, or covered by trees, in a given year, on the grid of a site.
 
 From the yearly land cover maps that Impact Observatory makes from Sentinel-2 for Esri: 10 m,
 nine classes, CC BY 4.0. They lie open on Amazon's servers and need neither account nor
@@ -13,8 +13,8 @@ from .fetch import GDAL_OPTIONS, patiently, twice
 
 FILES = "https://io-10m-annual-lulc.s3.us-west-2.amazonaws.com"
 SOURCE = "land cover map by Impact Observatory and Esri"
-#: The number of built-up ground in the maps. 0 is no data.
-BUILT = 7
+#: The numbers of trees and of built-up ground in the maps. 0 is no data.
+TREES, BUILT = 2, 7
 #: Sentinel-2 did not see the whole world before.
 FIRST_YEAR = 2017
 BANDS = "CDEFGHJKLMNPQRSTUVWX"
@@ -48,9 +48,20 @@ def _read(name: str, crs: str, transform, shape: tuple) -> np.ndarray:
 
 
 def built_up(crs: str, transform, shape: tuple, year: int) -> tuple[np.ndarray, int]:
-    """(where it was built up, the year the map is from). The map of a year comes out some
-    months after its end. Until then, or if none comes out any more, the latest before it has
-    to do."""
+    """(where it was built up, the year the map is from)."""
+    land, used = _latest(crs, transform, shape, year)
+    return land == BUILT, used
+
+
+def trees(crs: str, transform, shape: tuple, year: int) -> tuple[np.ndarray, int]:
+    """(where there were trees, the year the map is from)."""
+    land, used = _latest(crs, transform, shape, year)
+    return land == TREES, used
+
+
+def _latest(crs: str, transform, shape: tuple, year: int) -> tuple[np.ndarray, int]:
+    """The map of a year comes out some months after its end. Until then, or if none comes out
+    any more, the latest before it has to do."""
     from rasterio.transform import array_bounds
     from rasterio.warp import transform_bounds
     west, south, east, north = transform_bounds(crs, "EPSG:4326",
@@ -70,5 +81,5 @@ def built_up(crs: str, transform, shape: tuple, year: int) -> tuple[np.ndarray, 
                 if land.all():
                     break
             if land.any():
-                return land == BUILT, used
+                return land, used
     raise LookupError(f"There is no land cover map of this place up to {year}.")

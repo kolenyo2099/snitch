@@ -99,6 +99,12 @@ def built_up(data: dict, params: dict) -> np.ndarray | None:
     return None if built is None else ~built
 
 
+def trees(data: dict, params: dict) -> np.ndarray | None:
+    """Ground without trees, by the same kind of map. It too comes with what was learned."""
+    wood = data.get("_trees")
+    return None if wood is None else ~wood
+
+
 def reference(data: dict, params: dict) -> np.ndarray | None:
     """Ground that the images from before the fighting show too rarely, from the angle of this
     one, to know what was normal there. It comes with what the method has learned."""
@@ -107,10 +113,10 @@ def reference(data: dict, params: dict) -> np.ndarray | None:
 
 CHAIN = {"scl_shadow": scl_shadow, "snow": snow, "nodata": nodata, "slope": slope,
          "hand": hand, "water_permanent": water_permanent, "built_up": built_up,
-         "reference": reference}
+         "trees": trees, "reference": reference}
 
 #: Masks that describe the ground rather than the day.
-STATIC = ("slope", "hand", "water_permanent", "built_up")
+STATIC = ("slope", "hand", "water_permanent", "built_up", "trees")
 
 #: Masks that judge an image on its own, without knowing the site. ``clear_sky`` (see
 #: ``clearsky``) knows it, and has the last word where it can be used.
@@ -124,7 +130,7 @@ LABELS = {"nodata": "Missing data", "scl_shadow": "Sentinel-2's own cloud mask",
           "snow": "The snow mask", "slope": "The steep terrain mask",
           "hand": "The height above river mask",
           "water_permanent": "The permanent water mask",
-          "built_up": "The map of built-up ground",
+          "built_up": "The map of built-up ground", "trees": "The map of trees",
           "reference": "The count of images from before the fighting"}
 
 #: Why ground could not be seen or was left out, for somebody looking at one image.
@@ -134,6 +140,7 @@ CAUSES = {"nodata": "No data in the image",
           "snow": "Snow or ice", "slope": "Steep ground",
           "hand": "Too high above the river to flood", "water_permanent": "Permanent water",
           "built_up": "Not built up before the fighting",
+          "trees": "No trees there the year before",
           "reference": "Too few images from before the fighting, from this angle",
           "coregistration_edges": "Edges lost when the image was lined up",
           # On record from earlier versions. Where the layer was missing, and that was nearly
@@ -203,6 +210,6 @@ def apply_chain(data: dict, names: list[str], params: dict | None = None, hide=N
     if inside is not None:
         invalid |= ~inside
     data["_mask_components"] = {n: m & counted for n, m in found.items() if m is not None}
-    data["_inside"] = inside
+    data["_inside"], data["_left_out"] = inside, excluded
     data["_scoreable_fraction"] = float(total / max(int(counted.sum()), 1))
     return invalid, summary, valid_fraction

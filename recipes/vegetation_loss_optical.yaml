@@ -1,11 +1,12 @@
 id: vegetation_loss_optical
-version: "1.1"
+version: "2.0"
 display_name: "Vegetation loss"
 plain_question: "Has vegetation been cleared or damaged here?"
 how: >-
   For every 10 m square it learns how green the ground usually is on each day of the year, from
-  about two years of images. On a new image it marks the squares that are much less green than
-  that, compared with how much they normally vary.
+  about two years of images. On a new image it marks the squares that have lost at least a quarter
+  of that green, if they never vary that much by themselves. What the whole site loses at once is
+  taken for drought or haze.
 sensor: S2
 detector: harmonic_residual
 resolution_m: 10
@@ -21,19 +22,27 @@ defaults:
   threshold: 3.0
   min_mapping_unit_m2: 2000
   consecutive_confirmations: 2
-  harmonics: 2
   exit_ratio: 0.7          # provenance: heuristic
+upgrade:
+  - to: "1.2"
+    detector: "1.1"
+    note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
+  - to: "2.0"
+    note: "Held against years of images of places where nothing had changed, the earlier version marked up to half of the ground: it expected whatever had slowly changed in the first two years to go on like that for ever, and took every dry spell for a loss. Now ground only counts if at least a quarter of its usual green is gone, and what the whole site loses at once is taken for the weather."
+    reset: [threshold]
 default_provenance:
   threshold: heuristic
   min_mapping_unit_m2: heuristic
   consecutive_confirmations: heuristic
-  harmonics: heuristic
   exit_ratio: heuristic
 reference:
   citation: "Zhu, Z. & Woodcock, C.E. (2014). Continuous change detection and classification of land cover using all available Landsat data. Remote Sensing of Environment 144, 152-171."
   url: "https://doi.org/10.1016/j.rse.2014.01.011"
-  note: "Threshold is expressed in robust standard deviations of the harmonic model residual, following the CCDC change criterion of repeated exceedance across consecutive observations."
+  note: "From this paper: a seasonal curve for every pixel, and a change is what lies far below it on several images in a row. Snitch's own: the curve is learned once and has no trend, the vegetation index and the burn ratio must both fall, a quarter of the green has to be gone, and what the whole site loses at once is left out."
 limitations:
   - "It sees that the green is gone, not why. Harvest, drought, disease, fire and clearing can look alike."
-  - "It learns the seasons from about two years of images. Fields with a different crop every year are hard to judge."
+  - "It also confirms what nobody would call a loss. On twelve places around the world that had no part in making it, that was about 20 places a year for every 10 km². Of 21 in pasture, fields and orchards that were looked at, 19 were mowing, ploughing, dry grass, or trees without leaves."
+  - "It learns the seasons from about two years of images. Fields with a different crop every year are hard to judge, and so are trees that shed their leaves on another day each year. In a rubber plantation in Cambodia it confirmed nearly half of the ground as lost at some time, and in a dry forest in Bolivia, in a dry year, more than a third."
+  - "It can miss clearings. In the forests on which it was made it found nearly all of them, but in a plantation in Sumatra only half, and outlined a fifth of their ground. It had few clear images to learn from there. Whether that was the reason is not known."
+  - "The outline can leave out a part of a clearing. In most forests it covers nine tenths, but in a dry forest in Bolivia it was half. The alert says how much ground next to the outline lost nearly as much."
   - "Weeks of cloud are weeks without an answer. Watch forest with the radar method as well."

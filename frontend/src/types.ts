@@ -89,7 +89,9 @@ export interface SiteDetail extends Site {
   s1_pass_direction: "ASCENDING" | "DESCENDING" | null;
 }
 
-export type Now = "seen" | "faint" | "hidden" | "gone";
+/** Not judged: the method has stopped looking at this ground, for example because no trees
+ *  stand there. */
+export type Now = "seen" | "faint" | "hidden" | "gone" | "unjudged";
 export interface Caveat { code: string; label: string; text: string }
 
 /** A picture of a change and its surroundings, with a caption drawn below it. Older ones do
@@ -106,9 +108,11 @@ export interface SiteEvent {
   opened_at: string;
   closed_at: string | null;
   last_seen_at: string;
-  /** What the latest image showed on this ground. */
+  /** What the latest image that could tell showed on this ground, and how many could not
+   *  since. */
   now: Now;
   now_at: string;
+  blind_since: number;
   user_status: Verdict;
   user_note: string | null;
   decided_at: string | null;
@@ -175,8 +179,12 @@ export interface AlertDetail {
   event: (SiteEvent & {
     alerts: EventAlert[];
     sightings: Sighting[];
-    /** The last clear look at this ground without the change. */
-    not_yet: { t: string; run: string } | null;
+    /** The last clear look at this ground without the change, and the first one with it. The
+     *  latter has a run of its own only if it is older than the first alert. `likely`: single
+     *  images show it only faintly, so all of them were weighed against each other. `trees`: radar
+     *  can miss felled ones for months, so the look without the change is a photograph. */
+    happened: { after: { t: string; run: string | null } | null;
+                by: { t: string; run: string | null }; likely: boolean; trees: boolean };
   }) | null;
   replaced_by: { run: string; alert: string | null } | null;
 }
@@ -246,16 +254,17 @@ export interface RunDetail extends Run {
   next: { uuid: string; sensed_at: string } | null;
 }
 
-/** What one method made of one image. */
 /** What the alert rules make of the stored scores, with nothing written. */
 export interface Rehearsal {
-  images: number; from: string | null; to: string | null;
+  /** When the images were taken that it went by, oldest first. */
+  images: string[];
   now: Rehearsed; then: Rehearsed;
   /** Changed settings that this leaves out, because they change the scores themselves. */
   not_shown: string[];
 }
 export interface Rehearsed { events: number; confirmed: number; told: string[] }
 
+/** What one method made of one image. */
 export interface Result {
   run: string;
   t: string;
@@ -272,6 +281,8 @@ export interface Result {
   picture: number | null;
   alert: string | null;
   alerts: string[];
+  /** By an earlier version of the method that measured something else: not to be compared. */
+  older: boolean;
 }
 
 export interface SatelliteImage {
@@ -280,7 +291,7 @@ export interface SatelliteImage {
   satellite: string | null;
   source: string | null;
   visible: number | null;
-  status: "usable" | "partial" | "rejected" | "failed";
+  status: "usable" | "partial" | "rejected" | "misplaced" | "failed";
   reason: string | null;
   picture: Picture | null;
   results: (Result & { method: number })[];
@@ -336,6 +347,9 @@ export interface Recipe {
   needs_orbit: boolean;
   /** How far apart two images have to be to confirm each other. 0 if it does not matter. */
   days_apart: number;
+  /** What the method itself takes for proof, going on from "once". It can take the place of
+   *  counting images. */
+  proof: string | null;
 }
 
 export interface Orbit {

@@ -127,8 +127,8 @@ class HarmonicResidual:
                 weather[name.lower()] = float(np.clip(less, 0, self.WEATHER))
                 gone.append(lost - weather[name.lower()])
                 times.append(gone[-1] * had / np.maximum(baseline["sigma"][name], self.LEAST))
-            lost = np.minimum(*gone)
-            score = np.minimum(self.ALL * lost, np.minimum(*times))
+            lost = np.min(gone, axis=0)
+            score = np.minimum(self.ALL * lost, np.min(times, axis=0))
             score = np.where(green, score, np.minimum(score, 0))
         valid = np.isfinite(score)
         residuals = {name.lower(): v for name, v in off.items()}

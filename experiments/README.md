@@ -15,7 +15,7 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: 31 % of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
-| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about two thirds to four fifths |
+| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about two thirds to four fifths where less than half of the site is under water. Where more is, and in rice fields ([10](#10-does-the-wind-on-open-water-pass-for-the-weather)), still only a quarter |
 | [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Site activity: nearly always a building site. Battle damage: at about half of the places something new was built or cleared, at the others photographs show nothing | Nothing was changed. The methods say so |
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
 | [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 dB |
@@ -1197,6 +1197,16 @@ nothing, comes from the same towns. So it may be too good.
   here, not of section 2. If the middle of the seven lies below 37 %, or that of the ten above 15 places a
   year, they have to say that it does worse elsewhere than it was thought to. These towns are not used to
   improve it.
+
+*Added* when 3.0 had gone through 14 of the 17 towns, and before the former version had seen any of them. The
+averages are Snitch's own idea and have their price. Are they worth it elsewhere too? So version 2.0 watches the
+same towns (`towns.py run --former` with the code of `7b8e4e4`). It judges every image by itself and leaves it
+where the archive put it.
+
+- *Measure.* As above, and in how many pairs of a destroyed and a quiet town more ground is marked in the
+  destroyed one. By chance it would be half of them.
+- *What follows.* If 3.0 does not mark at least twice as much ground as 2.0 in the middle of the seven, the
+  averages go out again.
 
 **Result.** Not known yet.
 

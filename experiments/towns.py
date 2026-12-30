@@ -1,7 +1,7 @@
 """Does battle damage do in other towns what it did in those that it was chosen on?
 
     python experiments/towns.py draw cities15000.json
-    python experiments/towns.py run NAME [NAME ...]
+    python experiments/towns.py run NAME [NAME ...] [--former PATH]
     python experiments/towns.py table
 
 The averages and the limit of version 3.0 were chosen on five destroyed towns and nine quiet ones
@@ -9,7 +9,8 @@ The averages and the limit of version 3.0 were chosen on five destroyed towns an
 is left as it is and shown towns that it has never seen. ``draw`` picks quiet ones at random from
 the list of GeoNames, as the package geonamescache has it (CC BY 4.0), and writes them down beside
 the destroyed ones, which were named beforehand. ``run`` reads their radar images (fetch.py) and
-lets Snitch watch them through the past (replay.py). ``table`` prints what came of it."""
+lets Snitch watch them through the past (replay.py). With ``--former`` it is the copy of Snitch at
+PATH that watches, for example the version before. ``table`` prints what came of both."""
 from __future__ import annotations
 
 import json
@@ -78,7 +79,7 @@ def draw(path: str) -> None:
     print(f"{asked} of {len(listed)} towns were asked")
 
 
-def run(names: list[str]) -> None:
+def run(names: list[str], former: str | None = None) -> None:
     for name in names:
         town = json.loads((RESULTS / TOWNS).read_text())[name]
         change, end, start, days = town["time"]
@@ -86,28 +87,41 @@ def run(names: list[str]) -> None:
             subprocess.run([sys.executable, str(HERE / "fetch.py"), name,
                             *map(str, town["centre"]), change, end, "--km", str(KM)], check=True)
         subprocess.run([sys.executable, str(HERE / "replay.py"), name, start, str(days),
-                        "--tag", "unseen"])
+                        *(("--tag", "unseen-former", "--code", former) if former
+                          else ("--tag", "unseen"))])
 
 
 def table() -> None:
     known = json.loads((RESULTS / "replays.json").read_text())
     towns = json.loads((RESULTS / TOWNS).read_text())
-    for kind in ("destroyed", "quiet"):
-        print(f"\n| {kind.capitalize()} | Images | Ground ever confirmed | Confirmed places a year "
-              "on 10 km² | Dates with a message |\n|---|---|---|---|---|")
-        for name, town in towns.items():
-            r = known.get(f"unseen {name}")
-            if town["kind"] == kind:
-                print(f"| {name if kind == 'destroyed' else town['where']} | " + (
-                    f"{r['scored']} | {r['ever_confirmed_percent']} % | "
-                    f"{r['confirmed_a_year_per_10_km2']} | {r['dates_with_a_message']} |"
-                    if r else "not judged | | | |"))
+    for tag in ("unseen", "unseen-former"):
+        marked = {}
+        for kind in ("destroyed", "quiet"):
+            print(f"\n| {kind.capitalize()} ({tag}) | Images | Ground ever confirmed | Confirmed "
+                  "places a year on 10 km² | Dates with a message |\n|---|---|---|---|---|")
+            for name, town in towns.items():
+                r = known.get(f"{tag} {name}")
+                if town["kind"] == kind:
+                    print(f"| {name if kind == 'destroyed' else town['where']} | " + (
+                        f"{r['scored']} | {r['ever_confirmed_percent']} % | "
+                        f"{r['confirmed_a_year_per_10_km2']} | {r['dates_with_a_message']} |"
+                        if r else "not judged | | | |"))
+            marked[kind] = [known[f"{tag} {n}"]["ever_confirmed_percent"] for n in towns
+                            if towns[n]["kind"] == kind and known.get(f"{tag} {n}", {}).get(
+                                "scored")]
+        pairs = [(a > b) + (a == b) / 2 for a in marked["destroyed"] for b in marked["quiet"]]
+        if pairs:
+            print(f"\nIn the middle {np.median(marked['destroyed']):.1f} % of the destroyed and "
+                  f"{np.median(marked['quiet']):.1f} % of the quiet towns. Of {len(pairs)} pairs, "
+                  f"more is marked in the destroyed one in {sum(pairs):g}.")
 
 
 if __name__ == "__main__":
     what, *rest = sys.argv[1:] or ["-h"]
     if what == "draw":
         draw(rest[0])
+    elif what == "run" and "--former" in rest:
+        run(rest[:rest.index("--former")], rest[rest.index("--former") + 1])
     elif what == "run":
         run(rest)
     elif what == "table":

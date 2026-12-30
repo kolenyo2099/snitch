@@ -89,8 +89,8 @@ HEIGHT, WIDTH = place.stored["VV"].shape[1:]
 recipe = RECIPES[args.recipe]
 method = DETECTORS[recipe["detector"]].spec
 #: What has to be left around the site: 100 m for battle damage, and two kilometres for forests
-#: and floods, which take a file of 8 km.
-MARGIN = max(method.kernel_radius_px, method.surroundings_px) + 8
+#: and floods, which take a file of 8 km. Versions before the forest radar knew nothing of that.
+MARGIN = max(method.kernel_radius_px, getattr(method, "surroundings_px", 0)) + 8
 to_degrees = Transformer.from_crs(place.crs, 4326, always_xy=True).transform
 corner = place.transform * (MARGIN, MARGIN)
 wide, high = WIDTH - 2 * MARGIN, HEIGHT - 2 * MARGIN

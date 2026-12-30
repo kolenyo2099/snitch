@@ -1500,6 +1500,45 @@ clearing. And where ground connected with the outline reaches 0.7 of the limit a
 large, the text of the alert names it: "Another 110 hectares right next to it lost nearly as much". That is
 what was measured on the image and claims nothing about what happened there.
 
+## 16. How much of a flood is marked elsewhere, and what if it covers everything?
+
+**Why.** Section 7 counts as water what the published rule would mark if nothing were taken for the weather.
+What that rule never sees does not count as missed. A critical reader of this log pointed that out. Held
+against photographs of the same river, the Platte, the method marks 11 to 37 % of the new water on six dates
+in 2019, not 80 %. And two days after the crest, when most of the valley was under water, it marked next to
+nothing, and nobody would have been told. The method had been chosen on this river and on the Dnipro, and no
+other flood had been looked at.
+
+**The plan.** Written and committed before an image of the five towns was read (`flood.py --photographs`).
+
+- *Two questions.* How much of the new water on photographs does version 2.1 mark in floods that had no part
+  in choosing it? And when a flood covers most of what is in sight, can Snitch at least say that it cannot
+  tell? The method itself stays as it is, and no variant is tried.
+- *Floods.* Five towns known from the news, each in the middle of a square of 8 km: Palamas in Greece
+  (22.083, 39.467, storm Daniel, 6 to 30 September 2023), Khairpur Nathan Shah in Pakistan (67.733, 27.090,
+  27 August to 31 October 2022), Eldorado do Sul in Brazil (−51.305, −29.998, 3 to 31 May 2024), Conselice in
+  Italy (11.829, 44.512, 17 May to 10 June 2023) and Lewin Brzeski in Poland (17.617, 50.750, 16 September to
+  5 October 2024). All of them, whatever comes out. If there are too few radar images or photographs, that is
+  the result.
+- *Truth.* Every photograph of these days that shows at least half of the square and has a radar image within
+  60 hours. New water is what is under water on it (more green light than shortwave infrared, Xu 2006) and
+  was not on the last two clear photographs before the flood.
+- *Measure for the first question.* The share of the new water that is marked, and how much of what is marked
+  looks dry, in overlapping squares of 2 km, each as if it were a site.
+- *Rule for the second.* A message says "too dark to tell: frost, drought, or a flood over most of it", when
+  the site and what is around it are, as a whole, darker than on every image of the year that the method
+  learned from, and by at least 2.5 dB, which is the most that it takes for weather. Seen beforehand on the
+  Platte and the Dnipro: the message comes on all 18 squares that are mostly under water, and on no day
+  without a flood. Without the year before, frost in January would have set it off on the Platte.
+- *The mark.* The message is built in if both hold. In at least 8 of 10 squares in which a photograph shows
+  more than half of the ground newly under water, at least half of that water is marked or the message comes.
+  (If there are fewer than ten such squares, those count of which the published rule takes more than half
+  for water.) And at 23 places without a flood that had no part in choosing the 2.5 dB, the 17 towns of
+  section 14, `gaza` and five coasts of section 10, it comes at most once a year per site on average, and
+  nowhere more than three times. Otherwise it stays out, and the app says that such a flood brings no message.
+- *What follows from the first question.* The app and the documents give the share on photographs, whatever it
+  is, and no longer that of section 7 alone.
+
 ## Running them
 
 ```bash

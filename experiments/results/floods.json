@@ -67,6 +67,141 @@
    "of_that_marked_percent": 1
   }
  },
+ "2.0 photographs platte": {
+  "version": "2.0",
+  "learned_until": "2018-10-24",
+  "dry": {
+   "judged": 276,
+   "something_marked": 7,
+   "more_than_1_percent": 2,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %",
+    "2018-12-17: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 101,
+   "only_as_dark_as_that_begins_a_year_per_site": 6.23
+  },
+  "2 to 20 percent under water": {
+   "judged": 136,
+   "of_that_marked_percent": 73,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 2
+  },
+  "20 to 35 percent under water": {
+   "judged": 41,
+   "of_that_marked_percent": 34,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 9
+  },
+  "35 to 50 percent under water": {
+   "judged": 2,
+   "of_that_marked_percent": 0,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 2
+  },
+  "50 to 100 percent under water": {
+   "judged": 3,
+   "of_that_marked_percent": 0,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 2963,
+   "of_that_marked_percent": 20.8,
+   "dry_ha": 17824,
+   "of_that_marked_as_well_percent": 0.4
+  },
+  "photographs, 20 to 40 percent water around": {
+   "new_water_ha": 1538,
+   "of_that_marked_percent": 27.4,
+   "dry_ha": 7955,
+   "of_that_marked_as_well_percent": 1.25
+  },
+  "photographs, 40 to 60 percent water around": {
+   "new_water_ha": 338,
+   "of_that_marked_percent": 29.9,
+   "dry_ha": 2943,
+   "of_that_marked_as_well_percent": 2.16
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 34,
+   "of_the_new_water_marked_percent": 7,
+   "of_the_dry_ground_marked_percent": 0.7,
+   "half_of_the_water_marked": 2,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 1,
+   "one_or_the_other": 2
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 36,
+   "of_the_new_water_marked_percent": 31,
+   "of_the_dry_ground_marked_percent": 0.6,
+   "half_of_the_water_marked": 4,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 4,
+   "one_or_the_other": 7
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 31,
+   "of_the_new_water_marked_percent": 25,
+   "of_the_dry_ground_marked_percent": 1.3,
+   "half_of_the_water_marked": 2,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 8,
+   "one_or_the_other": 3
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 2,
+   "of_the_new_water_marked_percent": 7,
+   "of_the_dry_ground_marked_percent": 0.0,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "photograph of 2019-03-16, radar image of 2019-03-18": {
+   "of_the_new_water_marked_percent": 0.0,
+   "of_what_is_marked_dry_percent": 0.0,
+   "new_water_in_percent_of_what_can_be_seen": 15.0
+  },
+  "photograph of 2019-03-31, radar image of 2019-03-30": {
+   "of_the_new_water_marked_percent": 11.7,
+   "of_what_is_marked_dry_percent": 1.3,
+   "new_water_in_percent_of_what_can_be_seen": 39.0
+  },
+  "photograph of 2019-04-15, radar image of 2019-04-16": {
+   "of_the_new_water_marked_percent": 21.2,
+   "of_what_is_marked_dry_percent": 31.8,
+   "new_water_in_percent_of_what_can_be_seen": 10.2
+  },
+  "photograph of 2019-04-20, radar image of 2019-04-23": {
+   "of_the_new_water_marked_percent": 15.1,
+   "of_what_is_marked_dry_percent": 7.2,
+   "new_water_in_percent_of_what_can_be_seen": 17.2
+  },
+  "photograph of 2019-05-05, radar image of 2019-05-05": {
+   "of_the_new_water_marked_percent": 32.7,
+   "of_what_is_marked_dry_percent": 7.7,
+   "new_water_in_percent_of_what_can_be_seen": 10.9
+  },
+  "photograph of 2019-06-24, radar image of 2019-06-27": {
+   "of_the_new_water_marked_percent": 29.8,
+   "of_what_is_marked_dry_percent": 11.2,
+   "new_water_in_percent_of_what_can_be_seen": 15.9
+  },
+  "radar_images_held_against_photographs": [
+   "2019-03-18",
+   "2019-03-30",
+   "2019-04-16",
+   "2019-04-23",
+   "2019-05-05",
+   "2019-06-27"
+  ]
+ },
  "2.0 platte": {
   "version": "2.0",
   "learned_until": "2018-10-24",
@@ -724,6 +859,219 @@
    "judged": 15,
    "of_that_marked_percent": 27
   }
+ },
+ "2.1 photographs oleshky8": {
+  "version": "2.1",
+  "learned_until": "2023-04-25",
+  "dry": {
+   "judged": 539,
+   "something_marked": 14,
+   "more_than_1_percent": 0,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2023-07-08: 1 %",
+    "2023-07-08: 1 %",
+    "2023-06-26: 0 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 0,
+   "only_as_dark_as_that_begins_a_year_per_site": 0.0
+  },
+  "2 to 20 percent under water": {
+   "judged": 42,
+   "of_that_marked_percent": 85,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 36,
+   "of_that_marked_percent": 69,
+   "too_dark_to_tell": 2,
+   "only_as_dark_as_that": 2
+  },
+  "35 to 50 percent under water": {
+   "judged": 18,
+   "of_that_marked_percent": 63,
+   "too_dark_to_tell": 7,
+   "only_as_dark_as_that": 7
+  },
+  "50 to 100 percent under water": {
+   "judged": 15,
+   "of_that_marked_percent": 27,
+   "too_dark_to_tell": 15,
+   "only_as_dark_as_that": 15
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 491,
+   "of_that_marked_percent": 0.0,
+   "dry_ha": 15633,
+   "of_that_marked_as_well_percent": 0.0
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 38,
+   "of_the_new_water_marked_percent": 0,
+   "of_the_dry_ground_marked_percent": 0.0,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 5,
+   "of_the_new_water_marked_percent": 0,
+   "of_the_dry_ground_marked_percent": 0.0,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 1,
+   "of_the_new_water_marked_percent": 0,
+   "of_the_dry_ground_marked_percent": 0.0,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "photograph of 2023-06-18, radar image of 2023-06-18": {
+   "of_the_new_water_marked_percent": 0.0,
+   "of_what_is_marked_dry_percent": 0.0,
+   "new_water_in_percent_of_what_can_be_seen": 3.0
+  },
+  "radar_images_held_against_photographs": [
+   "2023-06-18"
+  ]
+ },
+ "2.1 photographs platte": {
+  "version": "2.1",
+  "learned_until": "2018-10-24",
+  "dry": {
+   "judged": 276,
+   "something_marked": 15,
+   "more_than_1_percent": 5,
+   "more_than_5_percent": 0,
+   "worst": [
+    "2018-12-17: 1 %",
+    "2019-01-22: 1 %",
+    "2019-01-22: 1 %"
+   ],
+   "too_dark_to_tell": 0,
+   "too_dark_to_tell_begins_a_year_per_site": 0.0,
+   "only_as_dark_as_that": 108,
+   "only_as_dark_as_that_begins_a_year_per_site": 7.71
+  },
+  "2 to 20 percent under water": {
+   "judged": 133,
+   "of_that_marked_percent": 78,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0
+  },
+  "20 to 35 percent under water": {
+   "judged": 44,
+   "of_that_marked_percent": 74,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 1
+  },
+  "35 to 50 percent under water": {
+   "judged": 2,
+   "of_that_marked_percent": 41,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 1
+  },
+  "50 to 100 percent under water": {
+   "judged": 3,
+   "of_that_marked_percent": 3,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3
+  },
+  "photographs, 0 to 20 percent water around": {
+   "new_water_ha": 2281,
+   "of_that_marked_percent": 27.7,
+   "dry_ha": 11397,
+   "of_that_marked_as_well_percent": 0.49
+  },
+  "photographs, 20 to 40 percent water around": {
+   "new_water_ha": 2557,
+   "of_that_marked_percent": 38.9,
+   "dry_ha": 17326,
+   "of_that_marked_as_well_percent": 1.97
+  },
+  "squares with 0 to 5 percent new water on the photograph": {
+   "squares": 34,
+   "of_the_new_water_marked_percent": 7,
+   "of_the_dry_ground_marked_percent": 1.1,
+   "half_of_the_water_marked": 2,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 2
+  },
+  "squares with 5 to 20 percent new water on the photograph": {
+   "squares": 36,
+   "of_the_new_water_marked_percent": 32,
+   "of_the_dry_ground_marked_percent": 0.8,
+   "half_of_the_water_marked": 9,
+   "too_dark_to_tell": 3,
+   "only_as_dark_as_that": 3,
+   "one_or_the_other": 12
+  },
+  "squares with 20 to 50 percent new water on the photograph": {
+   "squares": 31,
+   "of_the_new_water_marked_percent": 36,
+   "of_the_dry_ground_marked_percent": 2.5,
+   "half_of_the_water_marked": 6,
+   "too_dark_to_tell": 1,
+   "only_as_dark_as_that": 1,
+   "one_or_the_other": 7
+  },
+  "squares with 50 to 100 percent new water on the photograph": {
+   "squares": 2,
+   "of_the_new_water_marked_percent": 32,
+   "of_the_dry_ground_marked_percent": 0.3,
+   "half_of_the_water_marked": 0,
+   "too_dark_to_tell": 0,
+   "only_as_dark_as_that": 0,
+   "one_or_the_other": 0
+  },
+  "photograph of 2019-03-16, radar image of 2019-03-18": {
+   "of_the_new_water_marked_percent": 11.3,
+   "of_what_is_marked_dry_percent": 5.9,
+   "new_water_in_percent_of_what_can_be_seen": 15.0
+  },
+  "photograph of 2019-03-31, radar image of 2019-03-30": {
+   "of_the_new_water_marked_percent": 30.0,
+   "of_what_is_marked_dry_percent": 1.2,
+   "new_water_in_percent_of_what_can_be_seen": 39.0
+  },
+  "photograph of 2019-04-15, radar image of 2019-04-16": {
+   "of_the_new_water_marked_percent": 35.6,
+   "of_what_is_marked_dry_percent": 32.1,
+   "new_water_in_percent_of_what_can_be_seen": 10.2
+  },
+  "photograph of 2019-04-20, radar image of 2019-04-23": {
+   "of_the_new_water_marked_percent": 15.9,
+   "of_what_is_marked_dry_percent": 2.1,
+   "new_water_in_percent_of_what_can_be_seen": 17.2
+  },
+  "photograph of 2019-05-05, radar image of 2019-05-05": {
+   "of_the_new_water_marked_percent": 24.7,
+   "of_what_is_marked_dry_percent": 5.7,
+   "new_water_in_percent_of_what_can_be_seen": 10.9
+  },
+  "photograph of 2019-06-24, radar image of 2019-06-27": {
+   "of_the_new_water_marked_percent": 37.1,
+   "of_what_is_marked_dry_percent": 15.0,
+   "new_water_in_percent_of_what_can_be_seen": 15.9
+  },
+  "radar_images_held_against_photographs": [
+   "2019-03-18",
+   "2019-03-30",
+   "2019-04-16",
+   "2019-04-23",
+   "2019-05-05",
+   "2019-06-27"
+  ]
  },
  "2.1 platte": {
   "version": "2.1",

@@ -846,6 +846,18 @@ def test_severity_without_history_is_judged_by_size_and_says_so():
     assert level == "low" and why.endswith("less than 0.1% of the ground that is watched.")
 
 
+def test_the_reason_for_a_severity_says_when_it_speaks_of_the_confirmed_part_only(con):
+    """The alert said "199 hectares (22.2% of the site)" and below it "21.0% of the ground that is
+    watched". Both were right."""
+    site = Site(con, needed=2)
+    site.see("2025-01-01", site.scene((HERE, 5.0)))
+    site.see("2025-01-06", site.scene((HERE, 5.0), (np.s_[10:20, 20:30], 5.0)))
+    first, second = con.execute("SELECT * FROM alert ORDER BY id").fetchall()
+    assert first["severity_basis"].count("confirmed part") == 0
+    assert second["confidence"] == "confirmed"
+    assert "size alone decides: its confirmed part is" in second["severity_basis"]
+
+
 # --- re-scoring -----------------------------------------------------------------------
 
 def test_rescoring_a_history_changes_nothing_when_the_settings_are_the_same(con):

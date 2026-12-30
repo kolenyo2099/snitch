@@ -224,18 +224,20 @@ def history(con, methodology_id: int, before: str, spec=None) -> list[dict]:
 
 
 def severity(score: float, area_m2: float, watched_m2: float, past: list[dict],
-             polarity: str) -> tuple[str, str]:
+             polarity: str, partly: bool = False) -> tuple[str, str]:
     """Rule 6. How unusual this is *for this site*, by strength or by size, whichever is
     more unusual, and a sentence saying what it was compared with. ``past`` are the dates
     before the change began: compared with its own later dates, one that stays as it is
-    would become more or less unusual all the time."""
+    would become more or less unusual all the time. ``partly``: this is only the confirmed part of
+    it, and the alert says how large all of it is."""
     n = len(past)
     if n < MIN_HISTORY:
         share = area_m2 / watched_m2 if watched_m2 else 0.0
         level = "high" if share >= 0.10 else "medium" if share >= 0.02 else "low"
         images = f"only {n} image{'s' * (n > 1)}" if n else "no image"
+        part = "its confirmed part is " if partly else ""
         return level, (f"With {images} from before this change to compare with, size alone "
-                       f"decides: {share_of(area_m2, watched_m2)} of the ground that is "
+                       f"decides: {part}{share_of(area_m2, watched_m2)} of the ground that is "
                        "watched.")
     weaker = sum(1 for h in past
                  if (h["score"] > score if polarity == LOWER else h["score"] < score))
@@ -613,7 +615,7 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
                 weighed, by = sure, score_of(sure)
         earlier = [h for h in past if h["at"] < event.opened_at] if event else past
         s.severity, s.severity_basis = severity(by, float(weighed.sum()) * px, watched_m2,
-                                                earlier, polarity)
+                                                earlier, polarity, partly=weighed is not mine)
         if event:
             _worst_so_far(s, event.severity if event.score is None else
                           severity(event.score, event.area_m2, watched_m2, earlier, polarity)[0])

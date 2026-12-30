@@ -264,14 +264,21 @@ def explain(*, compared: str, changed_area_m2: float, aoi_area_m2: float, n_comp
             largest_component_m2: float, direction: dict, score: float, history: list[float],
             valid_fraction: float, caveats: list[str],
             polarity: str = "higher_is_more_change", lead: str | None = None,
-            notes: list[str] | None = None, scoreable: float = 1.0) -> str:
+            notes: list[str] | None = None, scoreable: float = 1.0,
+            beside_m2: float = 0.0) -> str:
     """The text of an alert, which is most of what a message says. What has changed comes
-    first, then what it looks like, then what that rests on and how sure it is."""
+    first, then what it looks like, then what that rests on and how sure it is. ``beside_m2`` is
+    ground next to the change that falls just short of it. The reader hears of it where it is a
+    good part of the whole, because the size alone would then be taken for all there is."""
     where = ("in a single patch" if n_components == 1 else
              f"in {n_components} patches, the largest {area(largest_component_m2)}")
     parts = [lead] if lead else []
     parts.append(f"{area(changed_area_m2)} ({share_of(changed_area_m2, aoi_area_m2)} of the "
                  f"site) changed, {where}.")
+    if beside_m2 >= changed_area_m2 / 4:
+        them = "it" if n_components == 1 else "them"
+        parts.append(f"Another {area(beside_m2)} right next to {them} lost nearly as much, so all "
+                     "of it may be larger than the outline.")
     if direction:
         parts.append(_direction(direction))
     parts.append(f"Compared: {compared}.")

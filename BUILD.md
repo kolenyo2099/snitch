@@ -814,6 +814,10 @@ it is for this site, how much could be seen, and what makes it less sure. For ex
 > 14 Nov 2026. This is the strongest change on 59 dates at this site. 100% of the site could be seen
 > that day.
 
+"Vegetation loss" can leave out a part of a clearing, because the threshold cuts through it (§8, R1). Where
+ground connected with the outline stays below the threshold but above the level at which an event ends, and is
+at least a quarter as large, the sentence says so: "Another 110 hectares right next to it lost nearly as much."
+
 ### 12.2 A vision model, optional
 
 If one runs on this computer or in its network, with Ollama for example, it gets the pictures and the

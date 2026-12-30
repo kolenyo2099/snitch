@@ -2172,7 +2172,9 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             caveats=caveats, polarity=polarity,
             lead=alerting.lead(s, alerting.proof(det.spec.id, params)),
             notes=scored.layers.get("assumptions"),
-            scoreable=summary["scoreable_fraction"])
+            scoreable=summary["scoreable_fraction"],
+            beside_m2=(_beside(scored, s.mask, geo.pixel_area_m2(transform))
+                       if det.spec.id == "harmonic_residual" else 0.0))
         chip_ids = _render_chips(con, p, recipe, m["id"], base, look, s.mask, params, recent,
                                  before=s.event.opened_at if s.event else scene.datetime)
         drafts[i] = alerting.Draft(geometry=geo.vectorise(s.mask, transform, crs),
@@ -2235,6 +2237,16 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     return {"run": row["uuid"], "reason": reason, "alerts": raised,
             "alert": raised[0]["alert"] if raised else None,
             "confidence": raised[0]["confidence"] if raised else None}
+
+
+def _beside(scored: Scored, mask: np.ndarray, px_area: float) -> float:
+    """How much ground connected with a change falls short of the threshold, but would keep the
+    event going. Where the green goes up and down a lot over the year, a clearing can lie just
+    about at the threshold, and half of it below. To draw the outline further took in more that
+    was wrong than right (experiments/README.md, section 15), so it is only mentioned."""
+    labels, _ = alerting.patches(scored.power >= scored.exit_at, scored.smallest)
+    connected = np.isin(labels, np.unique(labels[mask])) & (labels > 0)
+    return float((connected & ~scored.kept).sum()) * px_area
 
 
 def _cloud_near(look: Look, mask: np.ndarray, distance_px: int = 20) -> bool:

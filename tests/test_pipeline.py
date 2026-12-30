@@ -28,6 +28,8 @@ class FakeAdapter:
     name = "fake"
     event_date = None
     cloudy_date = None
+    #: What the ground around a clearing loses with it. The clearing itself loses half.
+    around = 0.0
 
     def __init__(self, name="fake"):
         self.name = name
@@ -75,7 +77,8 @@ class FakeAdapter:
             + rng.normal(0, 0.01, SHAPE)
         scl = np.zeros(SHAPE, "float32")
         if self.event_date and scene.datetime[:10] >= self.event_date:
-            ndvi[CLEAR, CLEAR] -= 0.5
+            ndvi[6:30, 6:30] -= self.around
+            ndvi[CLEAR, CLEAR] -= 0.5 - self.around
         b08 = np.full(SHAPE, 0.3, "float32")
         b04 = (b08 * (1 - ndvi) / (1 + ndvi)).astype("float32")
         b02 = np.full(SHAPE, 0.05, "float32")
@@ -207,6 +210,28 @@ def test_clearing_raises_one_explained_alert(env):
     s = json.loads(run["summary_json"])
     assert {"score_p50", "score_p99", "changed_area_m2", "n_components",
             "largest_component_m2", "direction", "notes", "valid_fraction"} <= s.keys()
+
+
+def test_an_alert_says_when_much_beside_the_outline_lost_nearly_as_much(env):
+    """Of a clearing of 325 hectares in dry forest 208 reached the threshold, and nothing said
+    that the outline was not all of it."""
+    con, fake, pipeline = env
+    p = _project(con)
+    fake.event_date = "2025-06-01"
+    _learn(con, p)
+    texts = []
+    for day, around in ((15, 0.0), (25, 0.16)):
+        fake.around = around
+        con.execute("DELETE FROM alert")
+        scene = fake._scene(datetime(2025, 6, day, tzinfo=timezone.utc))
+        pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": scene.scene_id,
+                                       "adapter": "fake", "item": scene.item, "kind": "forward"})
+        a = con.execute("SELECT * FROM alert").fetchone()
+        assert 24_000 < a["changed_area_m2"] < 28_000, "the outline stays where it is"
+        texts.append(a["explanation_text"])
+    assert "right next to it" not in texts[0]
+    assert ("Another 3.2 hectares right next to it lost nearly as much, so all of it may be "
+            "larger than the outline." in texts[1])
 
 
 def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client, shaping):

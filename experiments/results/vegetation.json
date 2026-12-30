@@ -6804,6 +6804,308 @@
    "ever_outlined": 0.04228477626459144
   }
  },
+ "altadena": {
+  "version 1.1": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.8559616451377766,
+   "worst": 0.965602147551606,
+   "opened": 140,
+   "confirmed": 153,
+   "lasting": 8,
+   "unknown": 0,
+   "ever_confirmed": 0.9861519948162547,
+   "ever_outlined": 0.9942238267148015,
+   "gone": {
+    "ha": 119.6,
+    "first": 1.0,
+    "three": 1.0,
+    "ever": 1.0
+   }
+  },
+  "version 2.0": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.4737016357200189,
+   "worst": 0.7814818941504178,
+   "opened": 74,
+   "confirmed": 78,
+   "lasting": 25,
+   "unknown": 1,
+   "ever_confirmed": 0.8159400166620383,
+   "ever_outlined": 0.8418032028140331,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9963210702341138,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "outline to 0.7": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.4737016357200189,
+   "worst": 0.7814818941504178,
+   "opened": 74,
+   "confirmed": 78,
+   "lasting": 25,
+   "unknown": 1,
+   "ever_confirmed": 0.8159400166620383,
+   "ever_outlined": 0.8754049800981208,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9963210702341138,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "one index is enough": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.6572647576462934,
+   "worst": 0.8508163763786333,
+   "opened": 92,
+   "confirmed": 96,
+   "lasting": 21,
+   "unknown": 0,
+   "ever_confirmed": 0.8823845228177358,
+   "ever_outlined": 0.9008238452281774,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9993311036789297,
+    "three": 1.0,
+    "ever": 1.0
+   }
+  },
+  "any share of the green": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.5305768479496715,
+   "worst": 0.8068684624641304,
+   "opened": 50,
+   "confirmed": 66,
+   "lasting": 30,
+   "unknown": 6,
+   "ever_confirmed": 0.8435619735258725,
+   "ever_outlined": 0.8725168934555216,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9966555183946488,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "a fifth of the green": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.5027090738793633,
+   "worst": 0.7921114206128134,
+   "opened": 74,
+   "confirmed": 77,
+   "lasting": 28,
+   "unknown": 1,
+   "ever_confirmed": 0.8293622141997593,
+   "ever_outlined": 0.8566324169212256,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9966555183946488,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "a third of the green": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.40773093582027103,
+   "worst": 0.7542061281337047,
+   "opened": 87,
+   "confirmed": 92,
+   "lasting": 33,
+   "unknown": 1,
+   "ever_confirmed": 0.7871146903637878,
+   "ever_outlined": 0.8067388688327316,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9923076923076923,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "two spreads": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.5259775568880217,
+   "worst": 0.8109043784134037,
+   "opened": 101,
+   "confirmed": 109,
+   "lasting": 31,
+   "unknown": 0,
+   "ever_confirmed": 0.8258076460242525,
+   "ever_outlined": 0.8498380079607516,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9986622073578595,
+    "three": 1.0,
+    "ever": 1.0
+   }
+  },
+  "four spreads": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.39530297268316544,
+   "worst": 0.7521782729805014,
+   "opened": 82,
+   "confirmed": 99,
+   "lasting": 33,
+   "unknown": 1,
+   "ever_confirmed": 0.7933722114227529,
+   "ever_outlined": 0.8221790243450894,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9869565217391304,
+    "three": 0.9986622073578595,
+    "ever": 1.0
+   }
+  },
+  "no weather": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.6359546796038098,
+   "worst": 0.8599833379616774,
+   "opened": 48,
+   "confirmed": 58,
+   "lasting": 26,
+   "unknown": 0,
+   "ever_confirmed": 0.8783856336202907,
+   "ever_outlined": 0.9045080070350828,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9996655518394649,
+    "three": 1.0,
+    "ever": 1.0
+   }
+  },
+  "two waves a year": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2160.6,
+   "years": 4.259088384624287,
+   "marked": 0.49274665210399715,
+   "worst": 0.7815264623955431,
+   "opened": 79,
+   "confirmed": 84,
+   "lasting": 26,
+   "unknown": 0,
+   "ever_confirmed": 0.8152179950013885,
+   "ever_outlined": 0.8420253633250023,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.9963210702341138,
+    "three": 0.9996655518394649,
+    "ever": 1.0
+   }
+  },
+  "General change": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2212.28,
+   "years": 4.360962719400454,
+   "marked": 0.462569647789084,
+   "worst": 0.6743118055372271,
+   "opened": 285,
+   "confirmed": 226,
+   "lasting": 204,
+   "unknown": 10,
+   "ever_confirmed": 0.7596687580233967,
+   "ever_outlined": 0.8043466468982227,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.676923076923077,
+    "three": 0.8722408026755852,
+    "ever": 0.9959866220735786
+   }
+  },
+  "Fire and burnt ground": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2212.28,
+   "years": 4.360962719400454,
+   "marked": 0.1578075940034182,
+   "worst": 0.4625101089844803,
+   "opened": 129,
+   "confirmed": 129,
+   "lasting": 10,
+   "unknown": 3,
+   "ever_confirmed": 0.635525340372828,
+   "ever_outlined": 0.635525340372828,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.7474916387959866,
+    "three": 0.7642140468227425,
+    "ever": 0.8193979933110368
+   }
+  },
+  "Water extent": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2212.28,
+   "years": 4.360962719400454,
+   "marked": 0.0,
+   "worst": 0.0,
+   "opened": 0,
+   "confirmed": 0,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.0,
+   "ever_outlined": 0.0,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.0,
+    "three": 0.0,
+    "ever": 0.0
+   }
+  },
+  "Construction": {
+   "images": 107,
+   "learned": 67,
+   "ground_ha": 2212.28,
+   "years": 4.360962719400454,
+   "marked": 0.2846376779515872,
+   "worst": 0.6687956926812532,
+   "opened": 359,
+   "confirmed": 291,
+   "lasting": 168,
+   "unknown": 9,
+   "ever_confirmed": 0.6304446091814779,
+   "ever_outlined": 0.7470663749615781,
+   "gone": {
+    "ha": 119.6,
+    "first": 0.24381270903010033,
+    "three": 0.46956521739130436,
+    "ever": 0.982943143812709
+   }
+  }
+ },
  "boerde": {
   "version 1.1": {
    "images": 93,
@@ -7440,6 +7742,520 @@
    "ever_outlined": 0.0
   }
  },
+ "dadia": {
+  "version 1.1": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.439649803033091,
+   "worst": 0.7446670135275755,
+   "opened": 63,
+   "confirmed": 52,
+   "lasting": 24,
+   "unknown": 2,
+   "ever_confirmed": 0.7901925078043704,
+   "ever_outlined": 0.8121748178980229,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9850884093163241,
+    "three": 0.9861828379903553,
+    "ever": 0.986798454119498
+   }
+  },
+  "version 2.0": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.0566094749841781,
+   "worst": 0.2877055667927183,
+   "opened": 208,
+   "confirmed": 186,
+   "lasting": 76,
+   "unknown": 2,
+   "ever_confirmed": 0.3028095733610822,
+   "ever_outlined": 0.3445195976413458,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9767775915728992,
+    "three": 0.9803344847635008,
+    "ever": 0.9814631143335956
+   }
+  },
+  "outline to 0.7": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.0566094749841781,
+   "worst": 0.2877055667927183,
+   "opened": 208,
+   "confirmed": 186,
+   "lasting": 76,
+   "unknown": 2,
+   "ever_confirmed": 0.3028095733610822,
+   "ever_outlined": 0.5954734651404787,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9767775915728992,
+    "three": 0.9803344847635008,
+    "ever": 0.9814631143335956
+   }
+  },
+  "one index is enough": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.12052629506370299,
+   "worst": 0.5157857708205084,
+   "opened": 107,
+   "confirmed": 117,
+   "lasting": 47,
+   "unknown": 6,
+   "ever_confirmed": 0.5747918834547346,
+   "ever_outlined": 0.6293791189732917,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.985156811108451,
+    "three": 0.986593248743117,
+    "ever": 0.9868326550155614
+   }
+  },
+  "any share of the green": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.06332837930845961,
+   "worst": 0.29254243250373757,
+   "opened": 209,
+   "confirmed": 185,
+   "lasting": 78,
+   "unknown": 4,
+   "ever_confirmed": 0.30857613596947625,
+   "ever_outlined": 0.35267082899757196,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9768117924689627,
+    "three": 0.9803344847635008,
+    "ever": 0.9814631143335956
+   }
+  },
+  "a fifth of the green": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.06198984224691877,
+   "worst": 0.2912232873098232,
+   "opened": 209,
+   "confirmed": 188,
+   "lasting": 79,
+   "unknown": 2,
+   "ever_confirmed": 0.30697190426638915,
+   "ever_outlined": 0.351803676725633,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9768117924689627,
+    "three": 0.9803344847635008,
+    "ever": 0.9814631143335956
+   }
+  },
+  "a third of the green": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.04031023222617343,
+   "worst": 0.26827016093571365,
+   "opened": 212,
+   "confirmed": 185,
+   "lasting": 79,
+   "unknown": 2,
+   "ever_confirmed": 0.2827349982656955,
+   "ever_outlined": 0.3221037114117239,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9766407879886453,
+    "three": 0.9803002838674373,
+    "ever": 0.9814631143335956
+   }
+  },
+  "two spreads": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.08856395691100045,
+   "worst": 0.512136135784012,
+   "opened": 145,
+   "confirmed": 144,
+   "lasting": 67,
+   "unknown": 5,
+   "ever_confirmed": 0.557058619493583,
+   "ever_outlined": 0.6298994103364551,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9854304182769589,
+    "three": 0.9861486370942919,
+    "ever": 0.9868668559116249
+   }
+  },
+  "four spreads": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.0340914426703606,
+   "worst": 0.1819980652537156,
+   "opened": 158,
+   "confirmed": 140,
+   "lasting": 81,
+   "unknown": 5,
+   "ever_confirmed": 0.17490461325008672,
+   "ever_outlined": 0.19771071800208118,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9604295632545573,
+    "three": 0.9661069120010944,
+    "ever": 0.9753411539382332
+   }
+  },
+  "no weather": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.12031782982722548,
+   "worst": 0.420015829742327,
+   "opened": 175,
+   "confirmed": 164,
+   "lasting": 62,
+   "unknown": 5,
+   "ever_confirmed": 0.4624089490114464,
+   "ever_outlined": 0.5261012833853624,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9817709223981669,
+    "three": 0.9830363555525155,
+    "ever": 0.9836519716816581
+   }
+  },
+  "two waves a year": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 922.56,
+   "years": 2.2227318902811493,
+   "marked": 0.0863219029510516,
+   "worst": 0.500823794658342,
+   "opened": 171,
+   "confirmed": 176,
+   "lasting": 71,
+   "unknown": 6,
+   "ever_confirmed": 0.4910683315990288,
+   "ever_outlined": 0.5834634061741242,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9787954444406444,
+    "three": 0.9802660829713739,
+    "ever": 0.9810527035808339
+   }
+  },
+  "General change": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 926.56,
+   "years": 2.232369125323992,
+   "marked": 0.00878010769321459,
+   "worst": 0.08383698843032292,
+   "opened": 149,
+   "confirmed": 57,
+   "lasting": 16,
+   "unknown": 19,
+   "ever_confirmed": 0.06384907615265066,
+   "ever_outlined": 0.07986530823691936,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.09713054482027429,
+    "three": 0.3161872841068436,
+    "ever": 0.9317692123533636
+   }
+  },
+  "Fire and burnt ground": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 926.56,
+   "years": 2.232369125323992,
+   "marked": 0.09157169551135093,
+   "worst": 0.5633304238192222,
+   "opened": 51,
+   "confirmed": 51,
+   "lasting": 20,
+   "unknown": 0,
+   "ever_confirmed": 0.6093938870661371,
+   "ever_outlined": 0.6093938870661371,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.9847121994596258,
+    "three": 0.9850884093163241,
+    "ever": 0.9857724272375936
+   }
+  },
+  "Water extent": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 926.56,
+   "years": 2.232369125323992,
+   "marked": 0.0,
+   "worst": 0.0,
+   "opened": 0,
+   "confirmed": 0,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.0,
+   "ever_outlined": 0.0,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.0,
+    "three": 0.0,
+    "ever": 0.00023940627244433804
+   }
+  },
+  "Construction": {
+   "images": 150,
+   "learned": 117,
+   "ground_ha": 926.56,
+   "years": 2.232369125323992,
+   "marked": 0.00395746813673064,
+   "worst": 0.13525297876014505,
+   "opened": 98,
+   "confirmed": 22,
+   "lasting": 3,
+   "unknown": 5,
+   "ever_confirmed": 0.02106717319979278,
+   "ever_outlined": 0.03699706441029183,
+   "gone": {
+    "ha": 1169.56,
+    "first": 0.006292964875679743,
+    "three": 0.10975067546769725,
+    "ever": 0.9617633982010328
+   }
+  }
+ },
+ "gaza": {
+  "version 1.1": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.6496918020264284,
+   "worst": 0.9331180270111568,
+   "opened": 512,
+   "confirmed": 529,
+   "lasting": 519,
+   "unknown": 1,
+   "ever_confirmed": 0.9490209495736394,
+   "ever_outlined": 0.9570217917675545
+  },
+  "version 2.0": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.33952160058596026,
+   "worst": 0.7021002210759028,
+   "opened": 459,
+   "confirmed": 415,
+   "lasting": 385,
+   "unknown": 7,
+   "ever_confirmed": 0.7197073376144857,
+   "ever_outlined": 0.7420517949257817
+  },
+  "outline to 0.7": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.33952160058596026,
+   "worst": 0.7021002210759028,
+   "opened": 459,
+   "confirmed": 415,
+   "lasting": 385,
+   "unknown": 7,
+   "ever_confirmed": 0.7197073376144857,
+   "ever_outlined": 0.8488261922307612
+  },
+  "one index is enough": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.4217850247642528,
+   "worst": 0.8028479154433353,
+   "opened": 561,
+   "confirmed": 450,
+   "lasting": 427,
+   "unknown": 4,
+   "ever_confirmed": 0.8291662280240025,
+   "ever_outlined": 0.8534319402042321
+  },
+  "any share of the green": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.34001666469745956,
+   "worst": 0.7024949994736288,
+   "opened": 471,
+   "confirmed": 413,
+   "lasting": 399,
+   "unknown": 7,
+   "ever_confirmed": 0.7197073376144857,
+   "ever_outlined": 0.7420517949257817
+  },
+  "a fifth of the green": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.33993801390546663,
+   "worst": 0.7024686809137805,
+   "opened": 469,
+   "confirmed": 413,
+   "lasting": 383,
+   "unknown": 7,
+   "ever_confirmed": 0.7197073376144857,
+   "ever_outlined": 0.7420517949257817
+  },
+  "a third of the green": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.3370886405077436,
+   "worst": 0.7009685230024213,
+   "opened": 453,
+   "confirmed": 403,
+   "lasting": 373,
+   "unknown": 8,
+   "ever_confirmed": 0.7196020633750921,
+   "ever_outlined": 0.741683335087904
+  },
+  "two spreads": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.4566642995607643,
+   "worst": 0.8515106853352985,
+   "opened": 553,
+   "confirmed": 476,
+   "lasting": 459,
+   "unknown": 5,
+   "ever_confirmed": 0.8794083587746079,
+   "ever_outlined": 0.8960680071586483
+  },
+  "four spreads": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.24408593364933984,
+   "worst": 0.5745341614906833,
+   "opened": 402,
+   "confirmed": 374,
+   "lasting": 346,
+   "unknown": 1,
+   "ever_confirmed": 0.587903989893673,
+   "ever_outlined": 0.6068796715443731
+  },
+  "no weather": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.40113639790636296,
+   "worst": 0.7840562164438362,
+   "opened": 566,
+   "confirmed": 482,
+   "lasting": 458,
+   "unknown": 7,
+   "ever_confirmed": 0.8024792083377198,
+   "ever_outlined": 0.8229024107800821
+  },
+  "two waves a year": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 1519.84,
+   "years": 3.3788102047747874,
+   "marked": 0.42443673315397246,
+   "worst": 0.8431591309453905,
+   "opened": 523,
+   "confirmed": 497,
+   "lasting": 474,
+   "unknown": 4,
+   "ever_confirmed": 0.8680650594799453,
+   "ever_outlined": 0.8828297715549005
+  },
+  "General change": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 2580.56,
+   "years": 5.736934454964749,
+   "marked": 0.24798221852268978,
+   "worst": 0.42968967975943206,
+   "opened": 444,
+   "confirmed": 369,
+   "lasting": 298,
+   "unknown": 10,
+   "ever_confirmed": 0.5214372074278452,
+   "ever_outlined": 0.5803236506804724
+  },
+  "Fire and burnt ground": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 2580.56,
+   "years": 5.736934454964749,
+   "marked": 0.020076787365720168,
+   "worst": 0.1344669374089345,
+   "opened": 285,
+   "confirmed": 285,
+   "lasting": 33,
+   "unknown": 19,
+   "ever_confirmed": 0.34099575285984435,
+   "ever_outlined": 0.34099575285984435
+  },
+  "Water extent": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 2580.64,
+   "years": 5.737112305801931,
+   "marked": 6.785666949654561e-06,
+   "worst": 0.00038072164056416024,
+   "opened": 5,
+   "confirmed": 5,
+   "lasting": 0,
+   "unknown": 3,
+   "ever_confirmed": 0.000821501643003286,
+   "ever_outlined": 0.000821501643003286
+  },
+  "Construction": {
+   "images": 131,
+   "learned": 101,
+   "ground_ha": 2580.56,
+   "years": 5.736934454964749,
+   "marked": 0.20176535145535957,
+   "worst": 0.4351768608364076,
+   "opened": 390,
+   "confirmed": 328,
+   "lasting": 292,
+   "unknown": 5,
+   "ever_confirmed": 0.43544036953219456,
+   "ever_outlined": 0.4947608271072945
+  }
+ },
  "gippsland": {
   "version 1.1": {
    "images": 68,
@@ -7650,6 +8466,308 @@
    "unknown": 5,
    "ever_confirmed": 0.02952377954738598,
    "ever_outlined": 0.06334392999905575
+  }
+ },
+ "gruenheide": {
+  "version 1.1": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.12979620620445134,
+   "worst": 0.7519550651086347,
+   "opened": 581,
+   "confirmed": 540,
+   "lasting": 55,
+   "unknown": 27,
+   "ever_confirmed": 0.5143842667003774,
+   "ever_outlined": 0.8591190652484063,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.5118170266836086,
+    "three": 0.5644218551461245,
+    "ever": 0.9994917407878018
+   }
+  },
+  "version 2.0": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.007637254937905117,
+   "worst": 0.0208645699730838,
+   "opened": 76,
+   "confirmed": 52,
+   "lasting": 22,
+   "unknown": 14,
+   "ever_confirmed": 0.033229191122026984,
+   "ever_outlined": 0.03927907102739602,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.47878017789072425,
+    "three": 0.4983481575603558,
+    "ever": 0.9781448538754764
+   }
+  },
+  "outline to 0.7": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.007637254937905117,
+   "worst": 0.0208645699730838,
+   "opened": 76,
+   "confirmed": 52,
+   "lasting": 22,
+   "unknown": 14,
+   "ever_confirmed": 0.033229191122026984,
+   "ever_outlined": 0.0645440918859372,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.47878017789072425,
+    "three": 0.4983481575603558,
+    "ever": 0.9781448538754764
+   }
+  },
+  "one index is enough": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.01610242012997665,
+   "worst": 0.13211363759504416,
+   "opened": 308,
+   "confirmed": 93,
+   "lasting": 41,
+   "unknown": 23,
+   "ever_confirmed": 0.06311740378885017,
+   "ever_outlined": 0.10443718057537067,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.5024142312579416,
+    "three": 0.5227445997458704,
+    "ever": 0.9946632782719187
+   }
+  },
+  "any share of the green": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.011678970836043854,
+   "worst": 0.03434321536321428,
+   "opened": 120,
+   "confirmed": 65,
+   "lasting": 36,
+   "unknown": 17,
+   "ever_confirmed": 0.0513065934661297,
+   "ever_outlined": 0.0613475881747422,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.48030495552731894,
+    "three": 0.5047013977128335,
+    "ever": 0.9781448538754764
+   }
+  },
+  "a fifth of the green": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.009705543546294378,
+   "worst": 0.02811049084963778,
+   "opened": 91,
+   "confirmed": 61,
+   "lasting": 33,
+   "unknown": 17,
+   "ever_confirmed": 0.04227692196557889,
+   "ever_outlined": 0.050024380113051485,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.47979669631512073,
+    "three": 0.5019059720457433,
+    "ever": 0.9781448538754764
+   }
+  },
+  "a third of the green": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.005081324033639057,
+   "worst": 0.013819390501652908,
+   "opened": 63,
+   "confirmed": 37,
+   "lasting": 14,
+   "unknown": 11,
+   "ever_confirmed": 0.01995557401621729,
+   "ever_outlined": 0.02372997670344753,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.4675984752223634,
+    "three": 0.49224904701397715,
+    "ever": 0.9781448538754764
+   }
+  },
+  "two spreads": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.009284826032394684,
+   "worst": 0.03159492024495547,
+   "opened": 158,
+   "confirmed": 92,
+   "lasting": 31,
+   "unknown": 32,
+   "ever_confirmed": 0.05298611236523215,
+   "ever_outlined": 0.06651256027305727,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.5006353240152478,
+    "three": 0.5204574332909784,
+    "ever": 0.9956797966963151
+   }
+  },
+  "four spreads": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.006918032706514213,
+   "worst": 0.019058113698357932,
+   "opened": 56,
+   "confirmed": 41,
+   "lasting": 16,
+   "unknown": 12,
+   "ever_confirmed": 0.02609575063659184,
+   "ever_outlined": 0.03109818864789699,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.4599745870393901,
+    "three": 0.47344345616264294,
+    "ever": 0.958576874205845
+   }
+  },
+  "no weather": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.011578301893847403,
+   "worst": 0.04217634574570712,
+   "opened": 140,
+   "confirmed": 73,
+   "lasting": 36,
+   "unknown": 22,
+   "ever_confirmed": 0.05287775630722554,
+   "ever_outlined": 0.06848102866017734,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.47878017789072425,
+    "three": 0.514866581956798,
+    "ever": 0.9789072426937738
+   }
+  },
+  "two waves a year": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2214.92,
+   "years": 5.500116686936675,
+   "marked": 0.008555599337695017,
+   "worst": 0.022259158599312684,
+   "opened": 120,
+   "confirmed": 77,
+   "lasting": 32,
+   "unknown": 21,
+   "ever_confirmed": 0.04377584743467033,
+   "ever_outlined": 0.052426272732198,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.4747141041931385,
+    "three": 0.496569250317662,
+    "ever": 0.9842439644218551
+   }
+  },
+  "General change": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2283.72,
+   "years": 5.670961696264887,
+   "marked": 0.01302517434587984,
+   "worst": 0.040918968176082995,
+   "opened": 222,
+   "confirmed": 82,
+   "lasting": 32,
+   "unknown": 21,
+   "ever_confirmed": 0.061758884626836916,
+   "ever_outlined": 0.08377559420594469,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.49555273189326554,
+    "three": 0.5222363405336722,
+    "ever": 0.9946632782719187
+   }
+  },
+  "Fire and burnt ground": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2283.72,
+   "years": 5.670961696264887,
+   "marked": 0.0005262181533374469,
+   "worst": 0.0028298238830105106,
+   "opened": 19,
+   "confirmed": 19,
+   "lasting": 7,
+   "unknown": 8,
+   "ever_confirmed": 0.015536055208169128,
+   "ever_outlined": 0.015536055208169128,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.07090216010165185,
+    "three": 0.0843710292249047,
+    "ever": 0.6531130876747141
+   }
+  },
+  "Water extent": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2361.8,
+   "years": 5.864850916153649,
+   "marked": 0.00022319850885959102,
+   "worst": 0.008506005239699228,
+   "opened": 41,
+   "confirmed": 41,
+   "lasting": 14,
+   "unknown": 0,
+   "ever_confirmed": 0.011381149970361588,
+   "ever_outlined": 0.011381149970361588,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.0,
+    "three": 0.0,
+    "ever": 0.05616264294790343
+   }
+  },
+  "Construction": {
+   "images": 85,
+   "learned": 68,
+   "ground_ha": 2283.72,
+   "years": 5.670961696264887,
+   "marked": 0.004581906775547277,
+   "worst": 0.04912028599467265,
+   "opened": 74,
+   "confirmed": 13,
+   "lasting": 13,
+   "unknown": 0,
+   "ever_confirmed": 0.01045662340391992,
+   "ever_outlined": 0.014397561872733961,
+   "gone": {
+    "ha": 157.4,
+    "first": 0.28157560355781447,
+    "three": 0.4729351969504447,
+    "ever": 0.9603557814485387
+   }
   }
  },
  "hainich": {
@@ -9226,6 +10344,308 @@
    "ever_outlined": 0.0
   }
  },
+ "landiras": {
+  "version 1.1": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.7691677291424063,
+   "worst": 0.9389927807254066,
+   "opened": 258,
+   "confirmed": 195,
+   "lasting": 35,
+   "unknown": 1,
+   "ever_confirmed": 0.9692450756615099,
+   "ever_outlined": 0.9820779440358441,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.9870229007633587,
+    "three": 0.9912213740458016,
+    "ever": 0.9950381679389313
+   }
+  },
+  "version 2.0": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.26766959532487417,
+   "worst": 0.7447682004001044,
+   "opened": 83,
+   "confirmed": 85,
+   "lasting": 16,
+   "unknown": 5,
+   "ever_confirmed": 0.8048693887902613,
+   "ever_outlined": 0.8224025699551949,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8362595419847328,
+    "three": 0.8622137404580152,
+    "ever": 0.9106870229007633
+   }
+  },
+  "outline to 0.7": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.26766959532487417,
+   "worst": 0.7447682004001044,
+   "opened": 83,
+   "confirmed": 85,
+   "lasting": 16,
+   "unknown": 5,
+   "ever_confirmed": 0.8048693887902613,
+   "ever_outlined": 0.8787048778425902,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8362595419847328,
+    "three": 0.8622137404580152,
+    "ever": 0.9106870229007633
+   }
+  },
+  "one index is enough": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.4525473352199332,
+   "worst": 0.8015830216578238,
+   "opened": 75,
+   "confirmed": 79,
+   "lasting": 8,
+   "unknown": 5,
+   "ever_confirmed": 0.8428607659142785,
+   "ever_outlined": 0.9232056809535887,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.899236641221374,
+    "three": 0.9095419847328244,
+    "ever": 0.9236641221374046
+   }
+  },
+  "any share of the green": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.29090892225950793,
+   "worst": 0.7561276854831696,
+   "opened": 79,
+   "confirmed": 79,
+   "lasting": 20,
+   "unknown": 8,
+   "ever_confirmed": 0.8083523543832953,
+   "ever_outlined": 0.8271705131456589,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8583969465648855,
+    "three": 0.8782442748091603,
+    "ever": 0.9106870229007633
+   }
+  },
+  "a fifth of the green": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.28328464002258114,
+   "worst": 0.752805079585979,
+   "opened": 80,
+   "confirmed": 86,
+   "lasting": 19,
+   "unknown": 4,
+   "ever_confirmed": 0.8074224363851551,
+   "ever_outlined": 0.8264773015470454,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8545801526717557,
+    "three": 0.8717557251908397,
+    "ever": 0.9106870229007633
+   }
+  },
+  "a third of the green": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.22672082710846872,
+   "worst": 0.7175611028964077,
+   "opened": 104,
+   "confirmed": 96,
+   "lasting": 20,
+   "unknown": 4,
+   "ever_confirmed": 0.7951475188097049,
+   "ever_outlined": 0.812072026375856,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.7893129770992366,
+    "three": 0.8316793893129771,
+    "ever": 0.9106870229007633
+   }
+  },
+  "two spreads": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.31605731106977897,
+   "worst": 0.8061929198921458,
+   "opened": 88,
+   "confirmed": 90,
+   "lasting": 13,
+   "unknown": 5,
+   "ever_confirmed": 0.8493701919012596,
+   "ever_outlined": 0.8704370614591259,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8851145038167939,
+    "three": 0.916793893129771,
+    "ever": 0.9690839694656489
+   }
+  },
+  "four spreads": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.21163611746282726,
+   "worst": 0.6558826760408657,
+   "opened": 114,
+   "confirmed": 125,
+   "lasting": 21,
+   "unknown": 5,
+   "ever_confirmed": 0.7382534449234931,
+   "ever_outlined": 0.7621607912756784,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.7919847328244275,
+    "three": 0.8305343511450382,
+    "ever": 0.8923664122137405
+   }
+  },
+  "no weather": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.3947251263814788,
+   "worst": 0.8176393841871793,
+   "opened": 74,
+   "confirmed": 64,
+   "lasting": 9,
+   "unknown": 1,
+   "ever_confirmed": 0.847121481105757,
+   "ever_outlined": 0.8832192070335616,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.8950381679389313,
+    "three": 0.9068702290076336,
+    "ever": 0.9274809160305344
+   }
+  },
+  "two waves a year": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2365.8,
+   "years": 5.842395457051583,
+   "marked": 0.32138148636332703,
+   "worst": 0.7863616595633643,
+   "opened": 88,
+   "confirmed": 95,
+   "lasting": 21,
+   "unknown": 4,
+   "ever_confirmed": 0.8346605799306789,
+   "ever_outlined": 0.8484571815030857,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.851526717557252,
+    "three": 0.8713740458015267,
+    "ever": 0.9110687022900763
+   }
+  },
+  "General change": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2370.36,
+   "years": 5.853656477968039,
+   "marked": 0.2899914807056296,
+   "worst": 0.7653781630085279,
+   "opened": 423,
+   "confirmed": 343,
+   "lasting": 268,
+   "unknown": 30,
+   "ever_confirmed": 0.6037563914342126,
+   "ever_outlined": 0.7727771308999477,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.044274809160305344,
+    "three": 0.1950381679389313,
+    "ever": 0.8812977099236641
+   }
+  },
+  "Fire and burnt ground": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2370.36,
+   "years": 5.853656477968039,
+   "marked": 0.18928531735354814,
+   "worst": 0.7999479934124989,
+   "opened": 23,
+   "confirmed": 23,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.8340673990448708,
+   "ever_outlined": 0.8340673990448708,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.916793893129771,
+    "three": 0.9198473282442748,
+    "ever": 0.9255725190839694
+   }
+  },
+  "Water extent": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2370.36,
+   "years": 5.853656477968039,
+   "marked": 0.0,
+   "worst": 0.0,
+   "opened": 0,
+   "confirmed": 0,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.0,
+   "ever_outlined": 0.0,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.0,
+    "three": 0.0,
+    "ever": 0.0
+   }
+  },
+  "Construction": {
+   "images": 81,
+   "learned": 93,
+   "ground_ha": 2370.36,
+   "years": 5.853656477968039,
+   "marked": 0.10607501117739829,
+   "worst": 0.5761047075808856,
+   "opened": 379,
+   "confirmed": 293,
+   "lasting": 132,
+   "unknown": 30,
+   "ever_confirmed": 0.45350073406571156,
+   "ever_outlined": 0.6356165308223224,
+   "gone": {
+    "ha": 104.8,
+    "first": 0.0064885496183206106,
+    "three": 0.02900763358778626,
+    "ever": 0.8316793893129771
+   }
+  }
+ },
  "limerick": {
   "version 1.1": {
    "images": 56,
@@ -10072,6 +11492,218 @@
    "unknown": 8,
    "ever_confirmed": 0.003937133384340729,
    "ever_outlined": 0.005068859984697781
+  }
+ },
+ "padres": {
+  "version 1.1": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.7068063257808361,
+   "worst": 0.9992467906733037,
+   "opened": 667,
+   "confirmed": 608,
+   "lasting": 36,
+   "unknown": 0,
+   "ever_confirmed": 0.999792775847228,
+   "ever_outlined": 0.99992029840278
+  },
+  "version 2.0": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.0025750942352480194,
+   "worst": 0.10617846781649504,
+   "opened": 263,
+   "confirmed": 231,
+   "lasting": 0,
+   "unknown": 2,
+   "ever_confirmed": 0.09648675359454204,
+   "ever_outlined": 0.10654509516370708
+  },
+  "outline to 0.7": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.0025750942352480194,
+   "worst": 0.10617846781649504,
+   "opened": 263,
+   "confirmed": 231,
+   "lasting": 0,
+   "unknown": 2,
+   "ever_confirmed": 0.09648675359454204,
+   "ever_outlined": 0.23250549941020818
+  },
+  "one index is enough": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.00959480532044133,
+   "worst": 0.2564797398539867,
+   "opened": 368,
+   "confirmed": 327,
+   "lasting": 7,
+   "unknown": 7,
+   "ever_confirmed": 0.2290305097714158,
+   "ever_outlined": 0.2564159785762107
+  },
+  "any share of the green": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.0025865152983088613,
+   "worst": 0.10643351292759907,
+   "opened": 267,
+   "confirmed": 233,
+   "lasting": 5,
+   "unknown": 173,
+   "ever_confirmed": 0.09686932126119807,
+   "ever_outlined": 0.10694360314980712
+  },
+  "a fifth of the green": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.002584184718058975,
+   "worst": 0.10643351292759907,
+   "opened": 265,
+   "confirmed": 232,
+   "lasting": 0,
+   "unknown": 2,
+   "ever_confirmed": 0.09675773902509006,
+   "ever_outlined": 0.10676825963592311
+  },
+  "a third of the green": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.0025022821760664025,
+   "worst": 0.10373959894156279,
+   "opened": 258,
+   "confirmed": 225,
+   "lasting": 0,
+   "unknown": 2,
+   "ever_confirmed": 0.09414352663627379,
+   "ever_outlined": 0.10342079255268276
+  },
+  "two spreads": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.014579853650230887,
+   "worst": 0.24307374901755305,
+   "opened": 427,
+   "confirmed": 372,
+   "lasting": 8,
+   "unknown": 14,
+   "ever_confirmed": 0.2547581853540345,
+   "ever_outlined": 0.2803902190199892
+  },
+  "four spreads": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.0002509413682590284,
+   "worst": 0.018331367360601907,
+   "opened": 89,
+   "confirmed": 63,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.012114642777441259,
+   "ever_outlined": 0.012736315235757325
+  },
+  "no weather": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.00678592984716617,
+   "worst": 0.2144769981190423,
+   "opened": 366,
+   "confirmed": 319,
+   "lasting": 8,
+   "unknown": 2,
+   "ever_confirmed": 0.20335065514712916,
+   "ever_outlined": 0.23049701916026397
+  },
+  "two waves a year": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2509.36,
+   "years": 6.217578841823864,
+   "marked": 0.009649544287989793,
+   "worst": 0.1789854597851716,
+   "opened": 313,
+   "confirmed": 286,
+   "lasting": 3,
+   "unknown": 5,
+   "ever_confirmed": 0.17739981509229444,
+   "ever_outlined": 0.1913954155641279
+  },
+  "General change": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2672.88,
+   "years": 6.622741310427429,
+   "marked": 0.000927556044179649,
+   "worst": 0.033701475561940676,
+   "opened": 194,
+   "confirmed": 17,
+   "lasting": 2,
+   "unknown": 3,
+   "ever_confirmed": 0.004025620304690072,
+   "ever_outlined": 0.005746610397773189
+  },
+  "Fire and burnt ground": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2672.88,
+   "years": 6.622741310427429,
+   "marked": 0.0035459174477852147,
+   "worst": 0.13371344766693605,
+   "opened": 102,
+   "confirmed": 102,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.13802340546526592,
+   "ever_outlined": 0.13802340546526592
+  },
+  "Water extent": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2672.88,
+   "years": 6.622741310427429,
+   "marked": 0.0,
+   "worst": 0.0,
+   "opened": 0,
+   "confirmed": 0,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.0,
+   "ever_outlined": 0.0
+  },
+  "Construction": {
+   "images": 148,
+   "learned": 106,
+   "ground_ha": 2672.88,
+   "years": 6.622741310427429,
+   "marked": 0.00010585916014273421,
+   "worst": 0.006257398951462878,
+   "opened": 31,
+   "confirmed": 7,
+   "lasting": 0,
+   "unknown": 0,
+   "ever_confirmed": 0.00118224536829188,
+   "ever_outlined": 0.0030079913800844034
   }
  },
  "palisades": {

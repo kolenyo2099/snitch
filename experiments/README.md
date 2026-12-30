@@ -1073,9 +1073,138 @@ often covers the site on days for which the archive notes 1 to 5 % of cloud.
 
 ## 12. Does "Vegetation loss" tell a felling from the seasons?
 
-Five of the 51 places are still being measured. What there is so far is in
-[results/vegetation.json](results/vegetation.json), and the places are in
-[results/vegetation-places.json](results/vegetation-places.json).
+**Why.** In a live site in Velasco (Bolivia) the method marked 2 to 24 % of the forest that still stood, on
+four days in December 2026, and its event grew to 513 ha where about 376 had been cleared. The former version
+(1.1) fitted a curve with a *trend* to every pixel, once, and drew that trend on for years. And a drought or
+haze, which takes green from everything at once, counted as a loss.
+
+**Data.** Every photograph (Sentinel-2) of 51 squares of 5 km, at 20 m, most of them since July 2024
+([results/vegetation-places.json](results/vegetation-places.json)). A 52nd, `gaza`, is in the results but is
+not counted: much of its green was really destroyed, and it is not known here which part of it when. The
+method learned from the two years before, or from up to four where they show too little. 36 of the squares
+were used to choose the new rule. 15 others were set apart and first looked at when it was committed
+(`881d4a3`). When forest was cleared is known from section 1, with the corrected dates. After a fire, what
+lacks half of its green a year later counts as gone. Everywhere else a confirmed place counts as one for
+nothing. That is too strict, some of them are real. Most of all in Pará, where the fires of autumn 2024 went
+through forest without felling it. In `P5` version 2.0 confirms 194 of 750 ha of standing forest in November
+2024, and eight months later that ground still had less green than the forest around it. It counts as for
+nothing here all the same.
+
+**The rule (version 2.0).** One wave a year for every pixel and no trend. The loss of NDVI and of the burn
+ratio is asked for in two ways, and both indices have to show it: how many times further from the curve than
+the ground normally strays, and what share of its green is gone. It counts from three times the spread *and* a
+quarter of the green. What the middle of all green ground lost that day, up to 15 %, is the weather. Ground
+without much green is not judged.
+
+**Result on the 15 places that had no part in choosing it**
+([results/vegetation.json](results/vegetation.json), `vegetation.py table`):
+
+| | Of 86 clearings, found on the first image / within three / ever | Of 2,251 ha burnt, the same | Marked on the average image | On the worst | Places a year on 10 km², reported | Confirmed | Still so a year later | Ground ever confirmed |
+|---|---|---|---|---|---|---|---|---|
+| Version 1.1 | 97 / 98 / 100 % | 100 / 100 / 100 % | 15 % (7.7 to 24 %) | 93 % | 95 | 81 (60 to 106) | 13 | 48 % (33 to 64 %) |
+| **Version 2.0** | 72 / 77 / 80 % | 99 / 99 / 100 % | 1.0 % (0.55 to 1.6 %) | 52 % | 33 | 21 (13 to 30) | 4.3 | 7.7 % (4.1 to 12 %) |
+
+One by one, version 1.1 → 2.0, where no fire had been. *Marked* is the share of the ground on the average
+image, *confirmed* are places a year on 10 km²:
+
+| | | Learned from | Marked | On the worst image | Confirmed | Ground ever confirmed |
+|---|---|---|---|---|---|---|
+| `jaci` | forest and pasture, Rondônia | 51 | 7.0 % → 1.1 % | 41 % → 4.3 % | 88 → 13 | 26 % → 4.4 % |
+| `R1` | pulpwood, cut in blocks, Sumatra | 22 | 23 % → 0.95 % | 59 % → 3.6 % | 126 → 12 | 56 % → 2.6 % |
+| `K2` | rubber that sheds its leaves, Cambodia | 45 | 5.7 % → 4.1 % | 70 % → 52 % | 98 → 102 | 60 % → 46 % |
+| `smokies` | forest without leaves in winter, Tennessee | 79 | 1.2 % → 0.00 % | 11 % → 0.17 % | 29 → 0.0 | 6.4 % → 0.00 % |
+| `kruger` | savanna, South Africa | 57 | 0.84 % → 0.07 % | 6.7 % → 2.5 % | 20 → 8.7 | 7.0 % → 1.4 % |
+| `punjab` | wheat and rice, India | 92 | 5.6 % → 0.02 % | 25 % → 0.10 % | 133 → 1.5 | 50 % → 0.16 % |
+| `rioja` | vineyards, Spain | 49 | 33 % → 0.25 % | 78 % → 2.0 % | 200 → 20 | 86 % → 3.7 % |
+| `moianes` | pine wood through the drought of 2023, Catalonia | 117 | 2.1 % → 0.62 % | 21 % → 3.4 % | 84 → 26 | 28 % → 6.7 % |
+| `limerick` | pasture, Ireland | 36 | 36 % → 1.8 % | 68 % → 9.8 % | 39 → 41 | 84 % → 15 % |
+| `nairobi` | the edge of a city, Kenya | 30 | 56 % → 0.56 % | 93 % → 1.2 % | 159 → 16 | 94 % → 2.0 % |
+| `gippsland` | pasture and fields, Australia | 42 | 27 % → 2.6 % | 59 % → 9.7 % | 82 → 32 | 76 % → 15 % |
+| `almonds` | orchards and fields, California | 199 | 10 % → 1.5 % | 28 % → 6.0 % | 63 → 19 | 52 % → 10 % |
+
+It does worse there than where it was chosen, as was to be expected:
+
+| The places on which it was chosen | Clearings found | Marked on the average image | Confirmed places a year on 10 km² | Ground ever confirmed |
+|---|---|---|---|---|
+| rain forest in Pará (6) | 99 / 99 / 99 % → 96 / 97 / 99 % | 39 % → 0.70 % | 95 → 20 | 87 % → 6.1 % |
+| other rain forest (6) | 99 / 99 / 100 % → 98 / 99 / 100 % | 28 % → 0.97 % | 121 → 15 | 66 % → 7.5 % |
+| dry forest (5) | 98 / 98 / 99 % → 87 / 94 / 96 % | 22 % → 0.55 % | 114 → 21 | 86 % → 11 % |
+| forest that sheds leaves or needles (3) |  | 21 % → 0.47 % | 88 → 8.7 | 66 % → 1.4 % |
+| grass, scrub, olives (6) |  | 28 % → 0.25 % | 62 → 18 | 68 % → 5.8 % |
+| city, mangrove (2) |  | 6.6 % → 0.01 % | 66 → 1.0 | 29 % → 0.12 % |
+| fields, tea, plantations (4) |  | 29 % → 1.9 % | 102 → 27 | 69 % → 9.5 % |
+| **all 32** | 99 / 99 / 100 % → 96 / 98 / 99 % | 26 % → 0.75 % | 89 → 18 | 69 % → 6.1 % |
+| **the 12 others** | 97 / 98 / 100 % → 72 / 77 / 80 % | 15 % → 1.0 % | 81 → 21 | 48 % → 7.7 % |
+
+The 30 squares of section 13 were drawn at random, and had no part in this either. There the average
+photograph marks 1.2 % of tropical forest instead of 14 %, 0.12 % instead of 14 % of forest elsewhere and 0.23
+% instead of 10 % of fields, real losses included. Confirmed are 19, 0.7 and 4.7 places a year on 10 km²
+instead of 89, 64 and 82, and in the squares of forest about three quarters of them are real.
+
+**Where it fails.**
+
+- *Trees that shed their leaves on another day each year.* In the rubber of `K2` it is hardly better than the
+  former version. Nearly half of the ground is confirmed as a loss at some time. Section 13 is about that. It
+  is as bad in what is left of the dry forest of `G1`: 38 % of the ground is confirmed at some time.
+- *Few photographs to learn from.* `R1` in Sumatra had 22. Of its 38 clearings it finds 53 in 100 within three
+  images. The former version found every one, and marked a fifth of everything else.
+- *The outline.* A clearing counts as found once a fifth of it is marked, and this measure hid that much of
+  the rest may not be. Of the hectares cleared in the squares of forest it outlines 90 % of 5,660, but only 21
+  % in `R1`, 35 % in `V2`, 66 % in `V1`. In the live site in Velasco, at 10 m, it was 24, 63, 64 and 46 % on
+  four dates. So the size in a message can be half of the truth, or a fifth. Section 15 is about that.
+- *Farmland.* In pasture in Ireland and Australia and among the almonds of California 10 to 15 % of the ground
+  is confirmed at some time. 21 of those places were looked at. Nearly all are what farmers and summers do: a
+  meadow mown or ploughed, grass that dried up, a harvest earlier than in the years before, orchards without
+  leaves. That is a change, but no lasting loss: a year later a fifth of them is still so.
+- *Grass that burns.* In the Cerrado of Brazil it confirms 33 places a year on 10 km² and in the Serengeti 13.
+  Hardly any of them is still bare a year later.
+
+**Tried when choosing it,** all of them on the 36 places, and here also on those that had no part. (Without
+the places after a fire or a felling, in both halves of the table.)
+
+| | Chosen on: of 866 clearings | marked | confirmed | Others: of 86 clearings | marked | confirmed |
+|---|---|---|---|---|---|---|
+| **Version 2.0** | 96 / 98 / 99 % | 0.75 % | 18 | 72 / 77 / 80 % | 1.0 % | 21 |
+| One index is enough | 98 / 98 / 99 % | 2.6 % | 43 | 79 / 84 / 86 % | 2.3 % | 35 |
+| Any share of the green, if it is three spreads | 97 / 98 / 99 % | 1.5 % | 23 | 72 / 77 / 80 % | 1.3 % | 24 |
+| A fifth of the green instead of a quarter | 96 / 98 / 99 % | 0.93 % | 19 | 72 / 77 / 80 % | 1.1 % | 22 |
+| A third | 90 / 94 / 98 % | 0.55 % | 14 | 71 / 76 / 80 % | 0.88 % | 18 |
+| Two spreads instead of three | 98 / 98 / 99 % | 1.7 % | 35 | 80 / 86 / 90 % | 2.0 % | 35 |
+| Four | 93 / 95 / 97 % | 0.55 % | 9.2 | 66 / 71 / 74 % | 0.62 % | 12 |
+| No weather taken out | 97 / 98 / 99 % | 1.6 % | 32 | 72 / 78 / 80 % | 1.6 % | 30 |
+| Two waves a year | 97 / 98 / 99 % | 1.5 % | 26 | 73 / 78 / 80 % | 1.5 % | 34 |
+
+- What finds more marks more, on both kinds of places and in nearly the same order. So another limit would
+  only be another compromise. The rule was not picked because it wins somewhere.
+- *A trend*, or a second wave, fits the past better and the future worse.
+
+**The other photo methods on the same places.** They had never been held against anything but single sites:
+
+| | Chosen on: of 866 clearings | marked | confirmed | Others: of 86 clearings | marked | confirmed | Burnt ground |
+|---|---|---|---|---|---|---|---|
+| General change | 88 / 97 / 99 % | 1.4 % | 16 | 77 / 79 / 81 % | 1.5 % | 24 | 61 / 71 / 100 % |
+| Fire and burnt ground | 88 / 91 / 96 % | 1.2 % | 11 | 37 / 52 / 63 % | 1.1 % | 15 | 99 / 100 / 100 % |
+| Water extent | 0 / 0 / 0 % | 0.19 % | 6.0 | 0 / 0 / 0 % | 0.05 % | 8.3 | 0 / 1 / 3 % |
+| Construction | 40 / 52 / 73 % | 0.42 % | 1.8 | 52 / 60 / 74 % | 0.40 % | 4.2 | 17 / 18 / 98 % |
+
+- *General change* sees a fire late. The first suspicion was its rule for shadows, as burnt ground is darker.
+  That was wrong: the rule hides about a tenth of it. A fire changes two of the six colours a lot and the
+  others hardly at all, and the method asks how far off all six are on average. For fires there is *Fire and
+  burnt ground*.
+- *Fire and burnt ground* also reports what it is not meant for. On the 36 places without a known fire (Pará
+  and Peru are left out, where forest burnt in 2024) it confirms 12 places a year on 10 km², 49 in the pasture
+  of `limerick`, 46 in the rubber of `K2` and 40 around the clearings in `C1`.
+- *Water extent* confirms nothing in 24 of the 44 places without a fire, but 64 places a year on 10 km² in the
+  fields of `punjab` and 56 in `vindeln` in northern Sweden. *Construction* confirms 3 a year, most of them
+  around the clearings in `C1` (54 a year).
+- What lies behind that was not looked at. The descriptions of the four methods have these numbers now.
+
+**How sure this is.** What burnt was found with the method's own curve, a year later. So the numbers for fires
+say how soon it saw them, and not whether. Clearings were dated with the same photographs that the method
+reads, though by another rule. Only for radar are they an independent check.
+
+**Decision.** Version 2.0 is in use. Nothing about the rule was changed after the 15 places had been looked
+at. What the method cannot do is in its description.
 
 ## 13. A fair test: does it help to know the season?
 

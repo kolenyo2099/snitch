@@ -386,10 +386,45 @@ Comparing two dates mostly finds the season. The seasonal curve is in `snitch/se
 | R8 | `general_change_optical` | Has anything at all changed here? | 2 |
 | R9 | `battle_damage_radar` | Which parts of this town have been destroyed since the fighting started? | 2 |
 
-**R1. Vegetation loss** (`harmonic_residual`). A seasonal curve with trend per pixel for NDVI and
-NBR over two years. The score is the distance below it in robust standard deviations, 3 by
-default. Repeated exceedance on consecutive dates is the criterion of CCDC (Zhu & Woodcock 2014,
-[doi](https://doi.org/10.1016/j.rse.2014.01.011)).
+**R1. Vegetation loss** (`harmonic_residual`). How much of its green the ground has lost, against what grows
+there on that day of the year. From about two years of photographs (up to four where they show too little)
+every pixel gets a yearly wave for NDVI and one for NBR. A new photograph is held against it in two ways,
+and both indices have to show the loss: how many times further below the wave it lies than the ground
+normally strays, and what share of the green is gone. The score is 3 where three times the usual spread
+*and* a quarter of the green are missing. What the middle of all green ground lost that day, up to 15 %, is
+taken for drought or haze and left out. Ground with a usual NDVI below 0.25 has nothing to lose.
+
+A seasonal curve for every pixel, and a change as what lies far below it on image after image, is the idea
+of CCDC (Zhu & Woodcock 2014, [doi](https://doi.org/10.1016/j.rse.2014.01.011)). CCDC fits its curves again
+with every image. Snitch fits once, so that nothing that is being watched can slowly become normal. Up to
+version 1.1 the curve had a trend, and went on along it for years. The rest is Snitch's own, chosen on 36
+places and then held against 15 others
+([experiments](experiments/README.md#12-does-vegetation-loss-tell-a-felling-from-the-seasons)):
+
+(version 1.1 → 2.0)
+
+| | Ground marked on the average photograph | Confirmed places a year on 10 km² | Ground ever confirmed |
+|---|---|---|---|
+| 12 places on six continents, on ground where nothing is known to have gone | 15 → 1.0 % | 81 → 21 | 48 → 7.7 % |
+| 16 squares of tropical forest, drawn at random, real losses included | 14 → 1.2 % | 89 → 19 | 44 → 6.0 % |
+| 8 of forest elsewhere, real losses included | 14 → 0.1 % | 64 → 0.7 | 33 → 0.4 % |
+| 6 of fields, real losses included | 10 → 0.2 % | 82 → 4.7 | 47 → 1.5 % |
+
+Of the places that it confirmed in the random squares of forest 75 % (55 to 96 %) were real losses, judged
+by eye on photographs without knowing what any rule had said. In pasture, fields and orchards most of it is
+what farmers and summers do. Of the clearings on the twelve places it finds 80 in 100, version 1.1 found
+all. Where it is weak:
+
+- *Trees that shed their leaves on another day each year.* In a rubber plantation in Cambodia nearly half of
+  the ground was confirmed as lost at some time. A spread by the time of the year would take three quarters
+  of the wrong places away, and 19 % of the real ones with them ([one planned
+  test](experiments/README.md#13-a-fair-test-does-it-help-to-know-the-season)). So it was left out.
+- *Few photographs to learn from.* A plantation in Sumatra had 22. Half of the clearings there were found.
+- *The outline.* Where the usual spread is large, the threshold can cut through the middle of a clearing. In
+  14 squares of forest nine tenths of the hectares cleared were outlined, in a dry forest in Bolivia half.
+  Drawing the outline on to 0.7 of the threshold took in more that was wrong than right ([another planned
+  test](experiments/README.md#15-how-much-of-a-clearing-does-vegetation-loss-outline)). Instead the alert
+  says how much ground right beside the outline reached that level.
 
 **R2. Forest disturbance** (`radd_probabilistic`). After the RADD alerts by Reiche et al.
 ([2018](https://doi.org/10.3390/rs10050777), [2021](https://doi.org/10.1088/1748-9326/abd0a8)). Each pixel

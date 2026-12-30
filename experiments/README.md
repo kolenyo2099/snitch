@@ -285,7 +285,7 @@ once, in the Congo.
 - A map of the weather by the brightest fifth of the forest within 2 km, instead of the middle. It reports
   half as much for nothing, but finds less where much is felled. At the same number of places for nothing it
   is worse on the 19 squares: 42 (at 3.1 a year) of 100 small clearings on the first image instead of 44 (at
-  3.2). On the large ones it is the quietest of all, and that comparison has not been made there.
+  3.2). On large sites it may well be the better one, see below.
 - To go by the forest that lately looked as usual. No better at the same number of places for nothing.
 - Never again to use ground that once looked felled. It finds as much, but one frost would shut out all
   conifers for good.
@@ -314,6 +314,10 @@ each part. Its description tells apart which steps come from the papers and whic
 - *How right the photographs are.* A place in standing forest counts as false unless a quarter of it lost
   its green within weeks. For places put down at random that happens in 1 to 7 % of cases, so few false ones
   are excused by chance.
+- *The weather on large sites.* If places are reported from a probability of 0.5 already, the map by the
+  brightest fifth finds as much as the rule in use on both squares of 15 km. It then reports 49 instead of
+  53 places for nothing in D15 and 46 instead of 75 in A15. Two squares are too few to have large sites go
+  by a rule of their own.
 - *Frost.* None of the squares lies where winters are cold. Frozen conifers return several decibels less,
   and nobody has tried yet what is reported then.
 - *The other radar methods* still take one number for the weather of a whole site.

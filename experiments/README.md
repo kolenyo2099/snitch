@@ -1071,6 +1071,12 @@ clear images 35 are, all but the first.
 **Not settled.** 38 sites are still never judged within 200 days, most of them in Shanghai. There haze
 often covers the site on days for which the archive notes 1 to 5 % of cloud.
 
+## 12. Does "Vegetation loss" tell a felling from the seasons?
+
+Five of the 51 places are still being measured. What there is so far is in
+[results/vegetation.json](results/vegetation.json), and the places are in
+[results/vegetation-places.json](results/vegetation-places.json).
+
 ## 13. A fair test: does it help to know the season?
 
 **Why.** In a plantation that sheds its leaves (`K2`, section 12) version 2.0 of "Vegetation loss" fails:

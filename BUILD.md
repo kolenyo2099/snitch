@@ -458,7 +458,7 @@ These steps are Snitch's own. Each was held against the published one on the sam
   same reason the method remembers what was felled around the site, and not only on it. If all of the forest
   went at once, it could not be told from a drought or frost. The site then shows a warning (`WHOLE_FOREST`)
   as soon as its forest returned 1.5 dB less than usual on three images in a row. In 1,958 images of
-  standing forest that happened once, in the Congo.
+  standing forest that happened once, in the Congo, and there it had in fact been felled.
 - *A large site has more than one weather.* A shower over one part of it looked like felling there. On a
   site of more than some 5 km the median is taken once in every kilometre, of the forest within 2.5 km, and
   may lie 0.4 dB from that of the whole at most: else forest that is felled as a whole would hide itself
@@ -493,14 +493,16 @@ fifth of it is, or half a hectare.
 | 2 to 10 ha | 23 | 9 % | 9 % | 9 % | 9 % |
 | 0.5 to 2 ha | 35 | 11 % | 11 % | 11 % | 11 % |
 
-On 10 km² of forest that still stands it reported three to six places a year for nothing, of which up to 2.5
+On 10 km² of forest that still stands it reported two to six places a year for nothing, of which up to 2.5
 were confirmed, most of them where forest burnt in Peru. The published method, followed through the same
 images, found no more clearings in all (a few more, though later, in rain forest that was felled outside
-Pará) and reported nearly four times as many places for nothing. The version before 2.0 had never seen real
-images, and came to about 130. On two squares of 15 km it came to 2 and 4 places a year on 10 km², and the
-published method to 16 and 15. In Pará the archive has gaps of up to four months in 2023 to 2025, and
-nothing can be reported in a gap. In Sumatra the map takes most of the plantation for fields, and Snitch
-does not watch those.
+Pará). On the squares that had no part in choosing the rule it reported two and a half to three times as many
+places for nothing. What still stands is known from photographs, and not surely: a blind look at some of the
+places showed that forest in the Congo had been felled after all, and that some places are excused which had
+not changed. The version before 2.0 had never seen real images, and came to about 130. On two squares of 15
+km it came to 2 and 4 places a year on 10 km², and the published method to 16 and 15. In Pará the archive has
+gaps of up to four months in 2023 to 2025, and nothing can be reported in a gap. In Sumatra the map takes
+most of the plantation for fields, and Snitch does not watch those.
 
 **R3. Fire** (`dnbr`). The drop of the Normalized Burn Ratio below its seasonal curve, times 1000;
 100 is the lower limit of "low severity" (Key & Benson 2006). The ratio alone cannot tell fire from

@@ -50,13 +50,13 @@ POLS = ("VV", "VH")
 #: Days are counted from here. Rules are followed from June 2023, and learn until 30 days before.
 DAY0, START = moment("2022-01-01"), 516
 #: Snitch's rule was chosen on the first squares. What it is worth shows on the others.
+APART = "All of these that had no part in choosing the rule"
 GROUPS = {
     "Felled, where the rule was chosen: Para in Brazil": ("P1", "P2", "P3", "P4", "P5", "P6"),
     "Felled elsewhere: Amazonas and Mato Grosso, Congo, Cambodia": ("L1", "M1", "C1", "K1"),
     "Burnt floodplain forest: Peru": ("U1", "U2"),
     "Dry forest: Bolivia": ("V0", "V1", "V2", "G1", "D2"),
-    "All of these that had no part in choosing the rule":
-        ("L1", "M1", "C1", "K1", "U1", "U2", "G1", "D2"),
+    APART: ("L1", "M1", "C1", "K1", "U1", "U2", "G1", "D2"),
     "Rubber plantation: Cambodia": ("K2",),
     # The land cover map takes most of it for fields, so Snitch watches little of it.
     "Plantation of short rotation: Sumatra": ("R1",)}
@@ -64,6 +64,11 @@ UNSEEN = -128
 #: Clearings by size in hectares, and how many images may pass until one is reported.
 SIZES = {"small": (0.5, 2), "medium": (2, 10), "large": (10, np.inf)}
 SOON = (1, 3, np.inf)
+#: The published method, and the same with two of Snitch's steps (see PAPER below).
+COMPARED = ("paper", "paper,radius=7,smallest=50,corners=0")
+#: What a place in standing forest is held against, to see whether it changed after all. A blind
+#: look at photographs (standing.py) spoke for neither everywhere, so both numbers are kept.
+LEVELS = ("middle", "greenest")
 
 #: Snitch's own rule (RaddProbabilistic). An echo is averaged over a disc of ``radius`` pixels, and
 #: what the forest that is ``left`` did that day is taken out as the weather. What lies ``again``
@@ -393,7 +398,7 @@ class Square:
 
         self.seen_at, self.forest = z["seen_at"], forest
         self.green = np.where(z["green"] == UNSEEN, np.nan, z["green"] / 100).astype("float32")
-        self.behind = self.fallen("middle")
+        self.behind = {level: self.fallen(level) for level in LEVELS}
 
     def fallen(self, level: str) -> np.ndarray:
         """On each photograph, how far behind the rest of the forest every spot had fallen since the
@@ -421,7 +426,7 @@ class Square:
             before = np.where(np.isfinite(g), g, before)
         return behind
 
-    def changed(self, place: np.ndarray, t: float) -> bool:
+    def changed(self, place: np.ndarray, t: float, level: str = LEVELS[0]) -> bool:
         """Did a place in what looks like standing forest lose its green after all, such as a small
         field that was green again within weeks? A quarter of it has to fall 0.2 behind the forest,
         two photographs in a row, from 100 days before to 200 after."""
@@ -429,7 +434,8 @@ class Square:
         if not near.any():
             return False
         spot = ndimage.binary_dilation(place[::2, ::2])
-        return bool(np.nanpercentile(np.fmin.reduce(self.behind[near][:, spot]), 25) < -0.2)
+        return bool(np.nanpercentile(
+            np.fmin.reduce(self.behind[level][near][:, spot]), 25) < -0.2)
 
     def decibels(self, pol: str, radius: int) -> np.ndarray:
         if (pol, radius) not in self.known:
@@ -673,7 +679,7 @@ def judge(square: Square, o: dict) -> dict:
     joined = np.ones((3, 3)) if o["corners"] else None
     when = [np.full(square.stands.shape, np.inf) for _ in range(2)]
     seen = [np.zeros(square.stands.shape, bool) for _ in range(2)]
-    standing, false, bursts = [0, 0], [0, 0], Counter()
+    standing, false, bursts = [0, 0], {level: [0, 0] for level in LEVELS}, Counter()
     for i, marks in zip(square.watch, follow(square, o)):
         for k, mark in enumerate(marks):
             lab, n = ndimage.label(mark, joined)
@@ -683,11 +689,13 @@ def judge(square: Square, o: dict) -> dict:
             stands = np.bincount(lab.ravel(), square.stands.ravel(), n + 1) > size / 2
             known = np.bincount(lab.ravel(), seen[k].ravel(), n + 1) > 0
             for place in np.nonzero(large & stands & ~known)[0]:
-                nothing = not square.changed(lab == place, square.at[i])
+                nothing = {level: not square.changed(lab == place, square.at[i], level)
+                           for level in LEVELS}
                 standing[k] += 1
-                false[k] += nothing
+                for level in LEVELS:
+                    false[level][k] += nothing[level]
                 if not k:
-                    bursts[f"{date_of(square.at[i]):%Y-%m-%d}"] += nothing
+                    bursts[f"{date_of(square.at[i]):%Y-%m-%d}"] += nothing[LEVELS[0]]
             mark = large[lab]
             when[k] = np.where(mark & np.isinf(when[k]), square.at[i], when[k])
             seen[k] |= ndimage.binary_dilation(mark, iterations=2)
@@ -708,7 +716,8 @@ def judge(square: Square, o: dict) -> dict:
     sure, inside = np.isfinite(when[1]), ndimage.binary_erosion(square.cleared, iterations=2)
     hectares = {"cleared": square.cleared & sure, "standing": square.stands & sure,
                 "inside": inside & sure, "of": inside}
-    return {**out, "standing": standing, "false": false,
+    return {**out, "standing": standing, "false": false["middle"],
+            "false_greenest": false["greenest"],
             "bursts": {day: n for day, n in bursts.items() if n >= 3},
             "confirmed_ha": {k: round(float(v.sum()) / 100, 1) for k, v in hectares.items()},
             "km2_years": round(float(square.stands.sum()) * 1e-4 * square.years, 2)}
@@ -827,8 +836,10 @@ def dates() -> None:
 
 def table(rules: list[str] | None) -> None:
     """Of the clearings of each size in 100: reported on the first image, within three, ever, and
-    ever confirmed. Then the places reported, and confirmed, for nothing in a year on 10 km2. Of the
-    confirmed hectares in 100 the right ones, and of the inside of the clearings the confirmed."""
+    ever confirmed. Then the places reported, and confirmed, for nothing in a year on 10 km2, held
+    against the middle of the forest and against its greenest tenth, and those in standing forest
+    altogether. Of the confirmed hectares in 100 the right ones, and of the inside of the clearings
+    the confirmed."""
     tried: dict[str, dict] = {}
     for key, value in json.loads((RESULTS / "forest.json").read_text()).items():
         name, text = key.split(" ", 1)
@@ -846,14 +857,47 @@ def table(rules: list[str] | None) -> None:
                 share.append(sum(g[size]["confirmed"][2] for g in got) / n)
                 line += f" | {n:4.0f}: " + " ".join(f"{100 * s:3.0f}" for s in share)
             years = sum(g["km2_years"] for g in got) / 10
-            line += " | for nothing" + "".join(
-                f" {sum(g['false'][k] for g in got) / years:5.1f}" for k in range(2))
+            for words, what_for in (("for nothing", "false"), ("or", "false_greenest"),
+                                    ("at most", "standing")):
+                if all(what_for in g for g in got):
+                    line += f" | {words}" + "".join(
+                        f" {sum(g[what_for][k] for g in got) / years:5.2f}" for k in range(2))
             if all("confirmed_ha" in g for g in got):
                 right, wrong, inside, of = (sum(g["confirmed_ha"][k] for g in got) for k in (
                     "cleared", "standing", "inside", "of"))
                 line += f" | area {100 * right / (right + wrong or np.nan):3.0f}"
                 line += f" {100 * inside / (of or np.nan):3.0f}"
             print(line)
+    print("\nHow sure is that? The squares that had no part in it, drawn again and again")
+    sure(rules or ("snitch", *COMPARED), GROUPS[APART], tried)
+
+
+def sure(rules, names: tuple, tried: dict) -> None:
+    """The number of squares decides, not that of the clearings. So the squares are drawn again and
+    again, and what 90 in 100 of the draws give stands in brackets. Then the same for how far each
+    rule is from the first one: what is hard for one is hard for the other as well."""
+    again = np.random.default_rng(0).integers(0, len(names), (20000, len(names)))
+    found = [(f"Of 100 clearings reported {when}", 100,
+              lambda g, k=k: sum(g[size]["reported"][k] for size in SIZES),
+              lambda g: sum(g[size]["clearings"] for size in SIZES))
+             for when, k in (("on the first image", 0), ("ever", 2))]
+    wrong = [(f"A year on 10 km2 {words} for nothing, by the {level} of the forest", 10,
+              lambda g, field=field, k=k: g[field][k], lambda g: g["km2_years"])
+             for level, field in zip(LEVELS, ("false", "false_greenest"))
+             for k, words in enumerate(("reported", "confirmed"))]
+    for what, times, count, of in found + wrong:
+        first = None
+        print(f"  {what}")
+        for text in rules:
+            got = [tried[text][n] for n in names]
+            a, b = np.array([[count(g), of(g)] for g in got], float).T
+            now = np.append(a[again].sum(1) / b[again].sum(1), a.sum() / b.sum()) * times
+            line = f"    {text:36s}"
+            for x in (now,) if first is None else (now, now - first):
+                low, high = np.percentile(x[:-1], (5, 95))
+                line += f" | {x[-1]:6.2f} ({low:5.1f} to {high:5.1f})"
+            print(line)
+            first = now if first is None else first
 
 
 if __name__ == "__main__":

@@ -164,8 +164,9 @@ def test_frozen_fields_are_not_a_flood():
     frozen = {k: v * _db(-3.5) for k, v in target.items()}
     r = det.score(0.0, frozen, base, {"threshold": 1.25})
     assert not (r.score >= 1.25).any()
-    assert r.aux["scene_shift_db"] == pytest.approx(-3.5, abs=0.4)
-    assert r.notes
+    assert r.aux["darker_by_db"] == pytest.approx(3.5, abs=0.4)
+    assert r.aux["scene_shift_db"] == -det.WEATHER       # so much of it was taken for the weather
+    assert "2.5 dB were left out" in r.notes[0]
     frozen["VH"][20:50, 20:50] *= _db(-8)        # and a flood on such a day still shows
     r = det.score(0.0, frozen, base, {"threshold": 1.25})
     assert (r.score >= 1.25)[25:45, 25:45].mean() > 0.95
@@ -204,7 +205,7 @@ def test_a_large_flood_does_not_hide_itself(share, swing, found, said):
     r = det.score(400.0, now, base, {"threshold": 1.25})
     marked = r.score >= 1.25
     assert marked[wet].mean() > found
-    assert not wet.all() or r.aux["scene_shift_db"] < -4 + 0.01
+    assert not wet.all() or r.aux["darker_by_db"] > 4
     assert share == 1.0 or marked[:, round(160 * share) + 6:].mean() < 0.02
     assert bool(r.notes) == said
 

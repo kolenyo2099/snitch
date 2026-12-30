@@ -30,7 +30,7 @@ from snitch import adapters
 
 warnings.filterwarnings("ignore")
 FOLDER = DATA / "standing"
-LEVELS = ("middle", "greenest")
+LEVELS = forest.LEVELS
 #: How many are drawn, and how many of them at most from one square.
 DRAWN = {"they disagree": (24, 4), "both say nothing": (8, 1), "both say changed": (8, 1)}
 #: Where "Vegetation loss" confirmed most of what the photographs of forest.py call standing. K2 is
@@ -47,31 +47,20 @@ def window(mask: np.ndarray) -> tuple[list[int], np.ndarray]:
 
 
 def count(name: str) -> None:
-    square, found, outlines = forest.Square(name), [], []
-    behind = {level: square.fallen(level) for level in LEVELS}
-    plain, total = forest.Square.changed, {}
+    square, found, outlines, total = forest.Square(name), [], [], {}
+    plain = square.changed
     for method in ("code", "paper"):
-        marks = [tuple(m.copy() for m in both)
-                 for both in forest.follow(square, forest.rule(method))]
-        for level in LEVELS:
-            def changed(place, t, level=level, method=method):
-                says = {}
-                for which in LEVELS:
-                    square.behind = behind[which]
-                    says[which] = plain(square, place, t)
-                if level == LEVELS[0]:
-                    middle, outline = window(place)
-                    found.append({"square": name, "method": method, "day": float(t),
-                                  "at": middle, "ha": float(place.sum()) / 100, **says})
-                    outlines.append(outline)
-                return says[level]
-            square.changed, follow = changed, forest.follow
-            forest.follow = lambda *_, marks=marks: iter(marks)
-            try:
-                got = forest.judge(square, forest.rule(method))
-            finally:
-                forest.follow = follow
-            total[f"{method}, {level}"] = got["false"]
+        def changed(place, t, level, method=method):
+            if level == LEVELS[0]:
+                middle, outline = window(place)
+                found.append({"square": name, "method": method, "day": float(t), "at": middle,
+                              "ha": float(place.sum()) / 100,
+                              **{each: plain(place, t, each) for each in LEVELS}})
+                outlines.append(outline)
+            return found[-1][level]
+        square.changed = changed
+        got = forest.judge(square, forest.rule(method))
+        total |= {f"{method}, middle": got["false"], f"{method}, greenest": got["false_greenest"]}
     FOLDER.mkdir(parents=True, exist_ok=True)
     (FOLDER / f"{name}.json").write_text(json.dumps(found))
     np.savez_compressed(FOLDER / f"{name}.npz", outlines=np.array(outlines, bool))

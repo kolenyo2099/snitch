@@ -862,7 +862,7 @@ class S1RatioFlood:
                 f"which is what frozen or very dry ground does. {-weather:.1f} dB were left out "
                 "for that, so a flood that covers most of it would look smaller than it is.")
         aux: dict = {"polarisation": pol, "baseline_n_obs": baseline["n_obs"],
-                     "scene_shift_db": shift, "darker_by_db": round(-whole, 1),
+                     "scene_shift_db": round(weather, 2), "darker_by_db": round(-whole, 1),
                      "too_dark_to_tell": too_dark,
                      "threshold_mode": params.get("threshold_mode", "fixed"),
                      "_residuals": {f"{pol.lower()}_db": drop}}

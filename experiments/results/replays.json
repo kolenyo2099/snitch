@@ -1816,6 +1816,27 @@
   },
   "failed_jobs": 0
  },
+ "app knshah 78": {
+  "version": "2.2",
+  "method": "flood_radar",
+  "orbit": 78,
+  "watched": "2022-08-01 for 90 days",
+  "change": "2022-08-27",
+  "judged_km2": 15.2,
+  "scored": 10,
+  "events": 14,
+  "confirmed": 14,
+  "confirmed_a_year_per_10_km2": 37.3,
+  "dates_with_a_message": "5 of 10",
+  "ever_confirmed_percent": 42.8,
+  "marked_by_month": {
+   "2022-07": 5.1,
+   "2022-08": 7.1,
+   "2022-09": 42.1,
+   "2022-10": 38.8
+  },
+  "failed_jobs": 0
+ },
  "clock-fault-left-out-battle_damage_radar uzhnow": {
   "version": "3.0",
   "method": "battle_damage_radar",

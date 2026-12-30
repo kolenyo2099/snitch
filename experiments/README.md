@@ -1084,6 +1084,33 @@ marked none did. (It had 60 days there instead of 30.) All three had a part in c
 
 **Result.** Not known yet.
 
+## 14. Does battle damage do elsewhere what it did in its own towns?
+
+**Why.** The averages and the limit of version 3.0 were chosen on five destroyed towns and nine quiet ones
+(section 3). What section 2 says about it, 37 to 95 % of the ruins marked and 4 to 15 places a year for
+nothing, comes from the same towns. So it may be too good.
+
+**The plan.** Written and committed before a town was drawn or an image of one was read (`towns.py`).
+
+- *Question.* What does version 3.0 mark in towns that had no part in choosing it? Nothing is changed, and no
+  variant is tried.
+- *Destroyed.* Seven towns that were fought over until little of them was left, while the others were being
+  watched: Mariupol, Volnovakha, Siverskodonetsk, Izium, Lysychansk and Soledar for the 550 days since March
+  2022, Khan Yunis for the 445 since October 2023. All of them, whatever comes out. How much of each really
+  lies in ruins is not known here, and it is surely less in some than in others.
+- *Quiet.* Ten towns of 30,000 to 500,000 people, drawn at random from the list of GeoNames, without the
+  countries in which there was war. At least 30 % of the square has to be built up. Five are watched for the
+  550 days since March 2022, five for the 540 since July 2025. If there are too few radar images to learn
+  from, that is the result for that town.
+- *Measure.* As in section 2: the ground that was ever part of a confirmed alert, confirmed places a year on
+  10 km², and dates with a message.
+- *What follows.* What the app and the documents say about the method is put in the words of what comes out
+  here, not of section 2. If the middle of the seven lies below 37 %, or that of the ten above 15 places a
+  year, they have to say that it does worse elsewhere than it was thought to. These towns are not used to
+  improve it.
+
+**Result.** Not known yet.
+
 ## Running them
 
 ```bash

@@ -226,6 +226,9 @@ def _direction(direction: dict) -> str:
     elif town:
         parts.append(f"The radar echo {_by(town)}. Destruction can do either: rubble throws more "
                      "of the beam back, missing walls throw back less.")
+    if town:                                            # experiments/README.md, section 14
+        parts.append("So can building work, frost or a rainy season. In a test, quiet towns "
+                     "brought about as many alerts as destroyed ones, so this alone is no proof.")
     forest = {k[:2].upper(): direction[k] for k in ("vv_forest_db", "vh_forest_db")
               if isinstance(direction.get(k), (int, float))}
     if forest:

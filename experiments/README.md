@@ -10,7 +10,7 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | | Question | Answer | What followed |
 |---|---|---|---|
 | [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 3 to 6 places a year for nothing instead of 11 to 21 | R2. What was just felled, and a shower over a part of a large site, no longer pass for the weather (version 2.1) |
-| [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % in the towns on which they were chosen. For others see [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) |
+| [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % in the towns on which they were chosen, 4 to 94 % in others ([14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns)) |
 | [3](#3-which-average-and-which-limit) | Which average, and which limit? | The last 3, 5 and 8 images of each orbit, over 150 m | In 3.0 |
 | [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: 31 % of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
@@ -22,6 +22,8 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 | [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
 | [12](#12-does-vegetation-loss-tell-a-felling-from-the-seasons) | Does "Vegetation loss" tell a felling from the seasons? | Hardly: on places where nothing is known to have gone it marked 15 % of the ground on the average photograph. Rewritten, it marks 1.0 %, on places that had no part in it. There it finds 80 of 100 clearings instead of all of them | R1, version 2.0. Where it still fails is in its description |
 | [13](#13-a-fair-test-does-it-help-to-know-the-season) | Would "Vegetation loss" be better if it knew how much the ground strays at this time of the year? | On squares drawn at random that takes away 73 % of what is wrong, but also 19 % of the real losses. 5 % had been allowed | Left out. A by-product: of what the method confirms in ordinary forest, about three quarters is real |
+| [14](#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns) | Does battle damage do elsewhere what it did in its own towns? | No. Of seven other destroyed towns it marks 4 to 94 % of the ground, 24 % in the middle. Of nine quiet towns, drawn at random, it marks 1 to 25 %, the most where frost lasts for months and after a rainy season | The app and the documents say so. The averages stay: without them it is 2 % in the middle |
+| [15](#15-how-much-of-a-clearing-does-vegetation-loss-outline) | How much of a clearing does "Vegetation loss" outline? | 91 % in 14 squares, but a fifth or a third in some places. To draw the outline on over what nearly reaches the limit takes in 172 ha more of the clearings and 771 ha of something else | Left out. The alert says how much ground right next to the outline lost nearly as much |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -45,8 +47,8 @@ So this says for each what its numbers are worth:
 | 11 White ground | all six places | seven rules | *none* |
 | 12 Vegetation loss | 36 places | a dozen variants | 15 places |
 | 13 A spread by season | twelve of those places | 33 variants | 30 squares drawn at random, one rule, a mark set beforehand: missed |
-| 14 Battle damage elsewhere | nothing was chosen | | seven destroyed towns named beforehand, ten quiet ones drawn at random |
-| 15 Outlines | D2, P3 and a live site | three ways | 14 squares, one rule, a mark set beforehand |
+| 14 Battle damage elsewhere | nothing was chosen | | seven destroyed towns named beforehand, ten quiet ones drawn at random, marks set beforehand: it does worse there |
+| 15 Outlines | D2, P3 and a live site | three ways | 14 squares, one rule, a mark set beforehand: missed |
 
 - *The places were picked by hand,* except in sections 13 and 14: because something is known to have happened
   there, or because they are of a kind that gives trouble. "Of 100 clearings" means of those in these squares.
@@ -1337,7 +1339,79 @@ where the archive put it.
 - *What follows.* If 3.0 does not mark at least twice as much ground as 2.0 in the middle of the seven, the
   averages go out again.
 
-**Result.** Not known yet.
+**Result** ([results/replays.json](results/replays.json), `towns.py table`). In other towns it does worse.
+
+| | Ground ever confirmed, 3.0 | 2.0 | Confirmed places a year on 10 km², 3.0 | 2.0 | Dates with a message, 3.0 | 2.0 |
+|---|---|---|---|---|---|---|
+| Khan Yunis | 94 % | 15 % | 17 | 18 | 52 % | 69 % |
+| Mariupol | 62 % | 5.2 % | 14 | 10 | 56 % | 62 % |
+| Siverskodonetsk | 32 % | 1.8 % | 13 | 10 | 42 % | 29 % |
+| Soledar | 24 % | 3.1 % | 14 | 13 | 36 % | 24 % |
+| Volnovakha | 21 % | 1.2 % | 11 | 6.9 | 64 % | 28 % |
+| Izium | 11 % | 0.3 % | 9.7 | 4.5 | 39 % | 13 % |
+| Lysychansk | 4.2 % | 0.1 % | 6.6 | 1.3 | 29 % | 11 % |
+| ***Destroyed, in the middle*** | **24 %** | **1.8 %** | **13.4** | **10.0** | 42 % | 28 % |
+| Tiébo, Senegal | 25 % | 1.3 % | 19 | 4.5 | 53 % | 16 % |
+| Qiaotou, China | 21 % | 3.7 % | 13 | 16 | 53 % | 47 % |
+| Khlong Sam Wa, Thailand | 8.0 % | 0.4 % | 17 | 7.8 | 63 % | 30 % |
+| Rio de Mouro, Portugal | 5.6 % | 0.6 % | 12 | 4.2 | 47 % | 26 % |
+| Tychy, Poland | 4.0 % | 0.4 % | 9.0 | 4.9 | 22 % | 14 % |
+| Slawi, Indonesia | 3.0 % | 0.2 % | 8.8 | 4.1 | 49 % | 32 % |
+| Kissimmee, Florida | 2.6 % | 0.5 % | 3.5 | 3.0 | 51 % | 38 % |
+| Baruipur, India | 1.4 % | 0.4 % | 1.8 | 2.4 | 16 % | 15 % |
+| Tokushima, Japan | 0.9 % | 0.3 % | 4.9 | 2.7 | 30 % | 22 % |
+| ***Quiet, in the middle*** | **4.0 %** | **0.4 %** | **9.0** | **4.2** | 49 % | 26 % |
+
+(Not judged: Cazombo in Angola. The archive has too few radar images of it from the year before.)
+
+- *Destroyed.* In the middle of the seven 24 % of the ground was ever confirmed, and not 37. In the five of
+  section 2 the middle is 64 %. It can be nearly everything, as in Khan Yunis, or next to nothing, as in
+  Lysychansk.
+- *Quiet.* In the middle of the nine there are 9 confirmed places a year on 10 km², so not above 15. The most
+  are 19, in Tiébo.
+- *Much marked ground does not prove that a town was destroyed.* In Tiébo and Qiaotou 25 and 21 % of the
+  ground was confirmed at some time, though nothing is known to have happened there. That is more than in
+  Soledar, Volnovakha, Izium or Lysychansk. Of the 63 pairs of a destroyed and a quiet town more is marked in
+  the destroyed one in 55.
+- *Seasons.* (Looked at when the result was known.) In Qiaotou, high up in the west of China, the marked
+  ground grew to 15 % by March and fell to 5.0 % in April. In both winters the town as a whole returned up to
+  1 dB less than usual, which looks like frost. In Tiébo, in the Sahel, marks come after the rains: 20 % in
+  October 2026, none in February. The method holds every image against the whole year before, and knows no
+  seasons.
+- *Slow.* The fighting over Mariupol ended in May 2022. On the images of May 24 % was marked, in July 38 %, in
+  December 44 % and in March 2023 62 %. Over Siverskodonetsk it ended in June 2022, with 0.5 % marked. In
+  August it was 11 %, in December 20 % and in March 2023 30 %. What is added so late may as well be the
+  clearing of rubble, or building.
+
+*Are the averages worth their price?* They mark more of everything: about 13 times as much in the middle of
+the destroyed towns, and about 10 times as much in the middle of the quiet ones, with twice as many confirmed
+places there. The mark that was set beforehand asks only for the first. That was too easy, and to have passed
+it says little. More is said by the comparison of a destroyed town with a quiet one. For the ground it was
+planned, for the other two it was only made when the result was known:
+
+| | Destroyed, in the middle: 3.0, 2.0 | Quiet: 3.0, 2.0 | More in the destroyed town, of 63 pairs: 3.0 | 2.0 | Difference (90 %) |
+|---|---|---|---|---|---|
+| Ground ever confirmed | 24 %, 1.8 % | 4.0 %, 0.4 % | 55 | 42.5 | 1 more to 24 more |
+| Confirmed places a year on 10 km² | 13, 10 | 9.0, 4.2 | 41.5 | 45.5 | 20 fewer to 10 more |
+| Dates with a message | 42 %, 28 % | 49 %, 26 % | 34 | 32 | 12 fewer to 16 more |
+
+The last column says what comes out in 90 % of the cases when the towns are drawn again and again. By chance
+the pairs would be 31.5. By the ground that they mark, 3.0 tells a destroyed town from a quiet one better than
+2.0 does, though how much better is unsure with so few towns. By the number of confirmed places neither of
+them does it well. And how often there is news says nothing at all: with both versions a quiet town brings
+about as many messages as a destroyed one.
+
+**What follows,** as planned. The middle of the seven lies below 37 %. So the app, the README and BUILD.md now
+say that the method can find nearly all of a destroyed town or next to nothing, and that it can mark up to a
+quarter of a quiet one where winters are long or a rainy season follows a dry one. 3.0 marks 13 times as much
+as 2.0 in the middle of the seven, more than the two that were asked for. So the averages stay. But whoever
+gets an alert has to know that quiet towns bring them too. So its text says that now, and not only the
+description of the method.
+
+**Not settled.** Why so much is found in one town and so little in another. How much of each lies in ruins is
+not known here, and the squares lie around the middle of the towns, not around the fighting. And whether it
+would help to compare every image with the same season of the year before. That takes a plan of its own, and
+other towns than these.
 
 ## 15. How much of a clearing does "Vegetation loss" outline?
 

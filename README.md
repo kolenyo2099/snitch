@@ -23,11 +23,12 @@ images come from archives that are open to everybody, and alerts reach your phon
 | General change | Has anything at all changed here? |
 
 **What it cannot do.** One pixel is 10 metres wide: a new road or a large building shows, a car or a
-fence does not. Of battle damage it finds destroyed streets within days, shelled neighbourhoods after
-some weeks, and single houses not at all. There is a new photograph every two to five days, clouds
-permitting, and a new radar image every six to twelve days, each published some hours to a day later.
-So this is for things that last, not for watching live. An alert means "somebody should look at this",
-and every one of them comes with the pictures to do that.
+fence does not. Of battle damage it finds streets that burnt down within days. Of a shelled town it
+finds nearly everything or next to nothing, after weeks or months, and single houses not at all. There
+is a new photograph every two to five days, clouds permitting, and a new radar image every six to
+twelve days, each published some hours to a day later. So this is for things that last, not for
+watching live. An alert means "somebody should look at this", and every one of them comes with the
+pictures to do that.
 
 ## Start
 

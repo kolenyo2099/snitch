@@ -89,7 +89,7 @@ three continents. What was tried on them, with the numbers and what did not work
 | ESA takes the haze off every photograph. On a day of dense smoke it took off more blue than there was, on two thirds of the site, and what was left counted as ground | Ground without any blue in the light of day was not seen. The same rule stands behind the note about the 1,000: should another wrong one slip through, the forest is "not visible" and not gone |
 | A change that radar had found was "under cloud" when the satellite had only looked elsewhere, and one that radar had confirmed still asked for three clear photographs | The sentences are made from the rule that applies |
 | Houses in Bakhmut that had been ruins since 2023 were said to have been destroyed "between 27 and 29 November 2026". The image of the 27th was taken from the other side, from where radar never saw it. For the same reason the photograph "from before" was one of last month and showed the same ruins | Only images from the same side can say that something was not there yet. Looking back dates a change, and the photographs follow |
-| A shelled town goes down house by house, and no single image shows that. Of Bakhmut and Gaza City, which lie in ruins, 5% and 3% were ever reported | The average of the last images counts as well: 66% and 95%. The price is 9 instead of 6 places a year on 10 km² of a town where nothing happened (BUILD.md §8, R9) |
+| A shelled town goes down house by house, and no single image shows that. Of Bakhmut and Gaza City, which lie in ruins, 5% and 3% were ever reported | The average of the last images counts as well: 66% and 95%. The price is 9 instead of 6 places a year on 10 km² of a town where nothing happened. In seven other destroyed towns, which had no part in choosing it, it is 4 to 94%, and 24% in the middle (BUILD.md §8, R9) |
 | The archive puts its radar images up to 50 m beside each other. They stay there for months, and then every wall and every river bank looks changed | Each is moved to where the others lie before it is compared. A small site is read with two kilometres around it, or there is too little to go by |
 | From 29 May to 1 June 2026 the clock of one radar satellite was wrong by a fifth of a second, and its images show ground 1.2 km further on. ESA has written that down, but the images do not say so. With one of them, 1,369 hectares of quiet Uzhhorod were reported as destroyed | Images from those days are left out, and the site says why. Should it happen again, Snitch knows such an image by its picture: it only fits those before it if it is moved |
 | A large flood was taken for bad weather, the more so the larger it was. Three days after the Kakhovka dam broke, a site that was half under water had an eighth of that marked, and one that was mostly under water nothing | The hills and the land around tell what the weather did, and what is under water does not count for that. Up to half of a site under water, two thirds to four fifths of it are marked now |
@@ -108,7 +108,7 @@ years.
 |---|---|
 | Open water passed for the weather. The wind moves its echo by several decibels. So by the sea a flood on a calm day was not seen, a wood seemed to be felled in a storm, and a harbour to be busy | Open water is told by its echo, and the land says what the weather did |
 | What had just been felled was part of the forest that the rest is held against, and hid itself. Where the forest around a small site went too, nothing on the site was ever reported | A second look leaves it out, and what was felled around the site is remembered. On sites of 1 km², 46 of 100 clearings of half a hectare to two are reported on the first image instead of 37, for one more place in two years on 10 km² that is reported for nothing. If all of a forest goes at once, radar cannot tell that from a drought, and the site says so |
-| On a large forest site a shower over one part of it looked like felling there: 41 places on one day | The weather is asked for in every kilometre. On the two large squares, which had no part in this, it reports 128 places for nothing in three and a half years instead of 251 |
+| On a large forest site a shower over one part of it looked like felling there: 41 places on one day | The weather is asked for in every kilometre. On the two large squares, which had no part in this, it reports 130 places for nothing in three and a half years instead of 253 |
 | A clearing had "happened between" two radar images, the first of which did not show it. But felled trees that lie there can return as much as standing ones. Of 365 clearings 31 % had been bare on photographs before that | The date starts at the last clear photograph on which the trees still stand. That was right for 99 of 100 |
 | A new white roof over more than two thirds of a small site was a cloud, on every image, and the site was never judged again | Images from fair days may show that it is none, however little they showed. South-east of Berlin a new factory hall is seen from the second clear image on |
 | If another radar orbit was chosen while a method was learning, every image after that was a change. After an update, images from two orbits could be compared with each other | What was learned from the other orbit is thrown away, and old images keep their old result |
@@ -158,11 +158,15 @@ opening it. What changed, is it real, and is anything being missed?
 - Months of monitoring were replayed on the real images above, and one installation with Docker was run
   from an empty folder to a delivered email.
 - Battle damage was replayed on real radar images: two towns that burnt down, five that were shelled, and
-  nine towns and cities in which nothing happened. BUILD.md §8 has what it found, and what it marked for
-  nothing.
+  nine towns and cities in which nothing happened. Then on seventeen others that had no part in making it:
+  seven destroyed ones, and ten quiet ones drawn at random. It does worse there. BUILD.md §8 has what it
+  found, and what it marked for nothing.
 - Forest disturbance by radar was tried on 19 squares of forest in South America, Africa and Asia, and on
   two of 15 by 15 km. The published method was rebuilt from its two papers and followed through the same
-  images, step by step, to see what each step of Snitch's own is worth.
+  images, step by step, to see what each step of Snitch's own is worth. The dates by which the clearings are
+  known were wrong at first: smoke, drought and fires that went through forest without felling it had passed
+  for clearings. They were corrected, checked against photographs without knowing what the new dates say, and
+  everything was measured again.
 - Alerts were sent to a real ntfy server, with pictures and without, and looked at in its web app.
 - Three installations that the first version had run itself were taken over: verdicts and notes are
   still there, old problems are closed, and the work it had queued up a dozen times over is done once.

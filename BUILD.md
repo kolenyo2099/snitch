@@ -605,8 +605,8 @@ alert:
 | Rubizhne | until May 2022 | 3% | 38% |
 | Popasna | until May 2022 | 3% | 37% |
 
-The averages need some weeks: half of what is marked in Rubizhne in the end was marked a month after the
-fighting was over there, and in Popasna two to three months after.
+The averages need weeks to months: half of what is marked in Rubizhne in the end was marked a month after
+the fighting was over there, and in Popasna two to three months after.
 
 Which house was hit when is not known there, only that these towns lie in ruins. In Santa Rosa
 (October 2017) and Talent (September 2020) wildfires burnt down parts of a town, and photographs of
@@ -646,6 +646,25 @@ been built or cleared. At the others nothing stood out, and some were winter wea
 The test sees
 that something changed, and not what. And what changes in a town adds up over the years. So this is a
 method for a town where there is fighting, not for one that might see some.
+
+All of these towns had a part in choosing the averages. So the method was shown seventeen others
+afterwards: seven destroyed ones, named beforehand, and ten quiet ones of 30,000 to 500,000 people,
+drawn at random
+([experiments/](experiments/README.md#14-does-battle-damage-do-elsewhere-what-it-did-in-its-own-towns)).
+It does worse there:
+
+- *Destroyed:* 94% of the ground in Khan Yunis and 62% in Mariupol, but 32% in Siverskodonetsk, 24% in
+  Soledar, 21% in Volnovakha, 11% in Izium and 4% in Lysychansk. In the middle that is 24%. With the
+  newest image alone it is 2%.
+- *Quiet:* 2 to 19 confirmed places a year on 10 km². In seven of the nine that could be judged, 1 to 8%
+  of the ground was marked at some time. In a town in the west of China, where frost lasts for months,
+  it was 21%, and in one in Senegal, after the rains, 25%. The method compares with the whole year
+  before, and knows no seasons.
+
+Whether a town was destroyed shows best in how much ground is marked: of the 63 pairs of a destroyed and
+a quiet town it is more in the destroyed one in 55, and with the newest image alone in 42.5. The number
+of confirmed places tells little, and how often there is news tells nothing. So the text of every alert
+says that it is no proof.
 
 Heavy rain, frost and wet snow move the echo of a whole town. In the test of the newest image, taking
 such a shift out, as R4 and R7 do, would be a mistake, because mass destruction is one as well: where
@@ -1193,10 +1212,12 @@ from the image or when the data folder cannot be written to.
 - **Radar depends on one archive.** If the Planetary Computer closed, or asked for an account after
   all, R2, R4, R7 and R9 would have no images, and R6 no second opinion. Every site would say so, but
   nothing could stand in.
-- **Nobody has compared R9 with a list of damaged houses in a war.** In the five shelled towns it is
-  known that they lie in ruins, not which house does. House by house it was only tried on wildfires,
-  with images from another archive, Sentinel-1 RTC by Indigo on AWS, which only covers the United
-  States.
+- **R9 knows no seasons.** It compares with the whole year before the fighting. To compare with the same
+  season of that year has not been tried.
+- **Nobody has compared R9 with a list of damaged houses in a war.** Of the twelve destroyed towns it is
+  known that they lie in ruins, not which house does, nor how much of each. House by house it was only
+  tried on wildfires, with images from another archive, Sentinel-1 RTC by Indigo on AWS, which only covers
+  the United States.
 - **Where the radar images really belong** nobody knows. They are moved to where the first one lies (§4.3).
 - **Narrow valleys.** Near Altenahr on the Ahr, 44% of the ground less than 10 m above the river is
   steeper than 5°, and floods are not looked for there.

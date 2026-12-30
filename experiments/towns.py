@@ -38,6 +38,18 @@ QUIET = {"a": 5, "b": 5}
 TIMES = {"a": WAR["Ukraine"], "b": ("2025-06-30", "2026-12-28", "2025-07-05", 540)}
 #: People in the town, and how much of the square has to be built up on the land cover map.
 PEOPLE, BUILT = (30_000, 500_000), 0.3
+
+
+def news(result: dict) -> float:
+    """On how many of 100 images there was a message: "44 of 83"."""
+    told, of = map(int, result["dates_with_a_message"].split(" of "))
+    return 100 * told / max(of, 1)
+
+
+#: What two towns are compared by. For that the plan named only the first.
+MEASURES = {"Ground ever confirmed, %": lambda r: r["ever_confirmed_percent"],
+            "Confirmed places a year on 10 km²": lambda r: r["confirmed_a_year_per_10_km2"],
+            "Dates with a message, %": news}
 #: Not from countries in which there was war at the time.
 AT_WAR = set("UA RU PS IL LB SY IQ IR YE SD SS ET SO MM AF LY ML BF NE NG CD CF HT".split())
 
@@ -91,11 +103,28 @@ def run(names: list[str], former: str | None = None) -> None:
                           else ("--tag", "unseen"))])
 
 
+def pairs(destroyed: np.ndarray, quiet: np.ndarray) -> float:
+    """In how many pairs of a destroyed and a quiet town it is more in the destroyed one. By chance
+    it would be half of them, and a tie counts as half."""
+    above, below = np.asarray(destroyed)[:, None], np.asarray(quiet)[None]
+    return float(((above > below) + (above == below) / 2).sum())
+
+
+def compare(now: list[np.ndarray], former: list[np.ndarray]) -> tuple[float, float, list[float]]:
+    """The pairs of both versions, each given as (destroyed, quiet), and how far they lie apart in
+    90 % of the cases when the towns are drawn again and again."""
+    rng = np.random.default_rng(1)
+    draws = [[rng.integers(0, len(v), len(v)) for v in now] for _ in range(4000)]
+    apart = [pairs(*(v[i] for v, i in zip(now, d))) - pairs(*(v[i] for v, i in zip(former, d)))
+             for d in draws]
+    return pairs(*now), pairs(*former), [float(x) for x in np.percentile(apart, [5, 95])]
+
+
 def table() -> None:
     known = json.loads((RESULTS / "replays.json").read_text())
     towns = json.loads((RESULTS / TOWNS).read_text())
+    seen: dict = {}
     for tag in ("unseen", "unseen-former"):
-        marked = {}
         for kind in ("destroyed", "quiet"):
             print(f"\n| {kind.capitalize()} ({tag}) | Images | Ground ever confirmed | Confirmed "
                   "places a year on 10 km² | Dates with a message |\n|---|---|---|---|---|")
@@ -106,14 +135,19 @@ def table() -> None:
                         f"{r['scored']} | {r['ever_confirmed_percent']} % | "
                         f"{r['confirmed_a_year_per_10_km2']} | {r['dates_with_a_message']} |"
                         if r else "not judged | | | |"))
-            marked[kind] = [known[f"{tag} {n}"]["ever_confirmed_percent"] for n in towns
-                            if towns[n]["kind"] == kind and known.get(f"{tag} {n}", {}).get(
-                                "scored")]
-        pairs = [(a > b) + (a == b) / 2 for a in marked["destroyed"] for b in marked["quiet"]]
-        if pairs:
-            print(f"\nIn the middle {np.median(marked['destroyed']):.1f} % of the destroyed and "
-                  f"{np.median(marked['quiet']):.1f} % of the quiet towns. Of {len(pairs)} pairs, "
-                  f"more is marked in the destroyed one in {sum(pairs):g}.")
+                    if r and r["scored"]:
+                        seen.setdefault((tag, kind), []).append(r)
+    if len(seen) < 4 or len({len(v) for (_, kind), v in seen.items() if kind == "quiet"}) > 1:
+        return print("\nThe two versions have not watched the same towns yet.")
+    print("\nIs it more in a destroyed town than in a quiet one? This version, and the former one")
+    for words, value in MEASURES.items():
+        now, former = ([np.array([value(r) for r in seen[tag, kind]])
+                        for kind in ("destroyed", "quiet")] for tag in ("unseen", "unseen-former"))
+        a, b, (low, high) = compare(now, former)
+        print(f"{words}: in the middle {np.median(now[0]):.1f} and {np.median(now[1]):.1f}, former "
+              f"{np.median(former[0]):.1f} and {np.median(former[1]):.1f}. In {a:g} of "
+              f"{len(now[0]) * len(now[1])} pairs, former {b:g}, apart by {a - b:g} "
+              f"({low:.0f} to {high:.0f})")
 
 
 if __name__ == "__main__":

@@ -535,6 +535,7 @@ def test_destruction_is_seen_in_the_first_image_and_confirmed_from_another_side(
     text = alerts[1]["explanation_text"]
     assert "images from before the fighting, taken from the same angle between" in text
     assert "The radar echo rose by" in text and "Destruction can do either" in text
+    assert "So can building work" in text and "this alone is no proof" in text
     area = geo.area_km2(json.loads(alerts[1]["geometry_geojson"])) * 1e6
     assert 16_000 < area < 60_000, "160 by 160 m, and some of what is next to it"
     before, after = (_picture(con, alerts[1], k) for k in ("before", "after"))

@@ -1,0 +1,401 @@
+{
+ "C1": {
+  "km2_years": 6.67,
+  "false": {
+   "code, middle": [
+    3,
+    3
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    32,
+    36
+   ],
+   "paper, greenest": [
+    5,
+    3
+   ]
+  }
+ },
+ "D2": {
+  "km2_years": 5.79,
+  "false": {
+   "code, middle": [
+    4,
+    1
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    7,
+    0
+   ],
+   "paper, greenest": [
+    5,
+    0
+   ]
+  }
+ },
+ "G1": {
+  "km2_years": 5.81,
+  "false": {
+   "code, middle": [
+    11,
+    2
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    17,
+    5
+   ],
+   "paper, greenest": [
+    11,
+    3
+   ]
+  }
+ },
+ "K1": {
+  "km2_years": 7.33,
+  "false": {
+   "code, middle": [
+    6,
+    0
+   ],
+   "code, greenest": [
+    6,
+    0
+   ],
+   "paper, middle": [
+    3,
+    0
+   ],
+   "paper, greenest": [
+    3,
+    0
+   ]
+  }
+ },
+ "K2": {
+  "km2_years": 25.01,
+  "false": {
+   "code, middle": [
+    11,
+    0
+   ],
+   "code, greenest": [
+    8,
+    0
+   ],
+   "paper, middle": [
+    44,
+    4
+   ],
+   "paper, greenest": [
+    28,
+    4
+   ]
+  }
+ },
+ "L1": {
+  "km2_years": 40.75,
+  "false": {
+   "code, middle": [
+    17,
+    1
+   ],
+   "code, greenest": [
+    17,
+    1
+   ],
+   "paper, middle": [
+    53,
+    11
+   ],
+   "paper, greenest": [
+    50,
+    10
+   ]
+  }
+ },
+ "M1": {
+  "km2_years": 11.8,
+  "false": {
+   "code, middle": [
+    1,
+    0
+   ],
+   "code, greenest": [
+    0,
+    0
+   ],
+   "paper, middle": [
+    0,
+    0
+   ],
+   "paper, greenest": [
+    0,
+    0
+   ]
+  }
+ },
+ "P1": {
+  "km2_years": 8.09,
+  "false": {
+   "code, middle": [
+    6,
+    0
+   ],
+   "code, greenest": [
+    2,
+    0
+   ],
+   "paper, middle": [
+    5,
+    1
+   ],
+   "paper, greenest": [
+    3,
+    1
+   ]
+  }
+ },
+ "P2": {
+  "km2_years": 31.31,
+  "false": {
+   "code, middle": [
+    17,
+    1
+   ],
+   "code, greenest": [
+    10,
+    1
+   ],
+   "paper, middle": [
+    56,
+    15
+   ],
+   "paper, greenest": [
+    46,
+    14
+   ]
+  }
+ },
+ "P3": {
+  "km2_years": 43.28,
+  "false": {
+   "code, middle": [
+    5,
+    0
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    50,
+    2
+   ],
+   "paper, greenest": [
+    50,
+    2
+   ]
+  }
+ },
+ "P4": {
+  "km2_years": 18.91,
+  "false": {
+   "code, middle": [
+    11,
+    0
+   ],
+   "code, greenest": [
+    6,
+    0
+   ],
+   "paper, middle": [
+    18,
+    2
+   ],
+   "paper, greenest": [
+    12,
+    2
+   ]
+  }
+ },
+ "P5": {
+  "km2_years": 20.87,
+  "false": {
+   "code, middle": [
+    9,
+    3
+   ],
+   "code, greenest": [
+    4,
+    2
+   ],
+   "paper, middle": [
+    19,
+    6
+   ],
+   "paper, greenest": [
+    16,
+    5
+   ]
+  }
+ },
+ "P6": {
+  "km2_years": 26.61,
+  "false": {
+   "code, middle": [
+    5,
+    0
+   ],
+   "code, greenest": [
+    5,
+    0
+   ],
+   "paper, middle": [
+    19,
+    1
+   ],
+   "paper, greenest": [
+    19,
+    1
+   ]
+  }
+ },
+ "R1": {
+  "km2_years": 3.24,
+  "false": {
+   "code, middle": [
+    0,
+    0
+   ],
+   "code, greenest": [
+    0,
+    0
+   ],
+   "paper, middle": [
+    1,
+    1
+   ],
+   "paper, greenest": [
+    1,
+    1
+   ]
+  }
+ },
+ "U1": {
+  "km2_years": 6.75,
+  "false": {
+   "code, middle": [
+    7,
+    2
+   ],
+   "code, greenest": [
+    7,
+    2
+   ],
+   "paper, middle": [
+    10,
+    3
+   ],
+   "paper, greenest": [
+    8,
+    2
+   ]
+  }
+ },
+ "U2": {
+  "km2_years": 25.16,
+  "false": {
+   "code, middle": [
+    10,
+    7
+   ],
+   "code, greenest": [
+    10,
+    7
+   ],
+   "paper, middle": [
+    58,
+    16
+   ],
+   "paper, greenest": [
+    57,
+    14
+   ]
+  }
+ },
+ "V0": {
+  "km2_years": 70.53,
+  "false": {
+   "code, middle": [
+    30,
+    4
+   ],
+   "code, greenest": [
+    22,
+    2
+   ],
+   "paper, middle": [
+    143,
+    9
+   ],
+   "paper, greenest": [
+    126,
+    5
+   ]
+  }
+ },
+ "V1": {
+  "km2_years": 6.38,
+  "false": {
+   "code, middle": [
+    3,
+    0
+   ],
+   "code, greenest": [
+    3,
+    0
+   ],
+   "paper, middle": [
+    11,
+    1
+   ],
+   "paper, greenest": [
+    9,
+    1
+   ]
+  }
+ },
+ "V2": {
+  "km2_years": 51.74,
+  "false": {
+   "code, middle": [
+    9,
+    0
+   ],
+   "code, greenest": [
+    8,
+    0
+   ],
+   "paper, middle": [
+    86,
+    1
+   ],
+   "paper, greenest": [
+    75,
+    1
+   ]
+  }
+ }
+}

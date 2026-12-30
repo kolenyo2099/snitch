@@ -1036,6 +1036,54 @@ clear images 35 are, all but the first.
 **Not settled.** 38 sites are still never judged within 200 days, most of them in Shanghai. There haze
 often covers the site on days for which the archive notes 1 to 5 % of cloud.
 
+## 13. A fair test: does it help to know the season?
+
+**Why.** In a plantation that sheds its leaves (`K2`, section 12) version 2.0 of "Vegetation loss" fails:
+46 % of the ground that still stands was at some time confirmed as a loss. So 33 variants of the rule were
+tried, on `K2` itself and eleven of the old places, and some of them take nearly all of that away. That says
+little. Out of 33 rules one always does well on the places they are tried on. Hence this test, on squares that
+nobody picked, of one rule, with a mark that was set beforehand.
+
+**The plan.** Written and committed before any of the squares was drawn (`drawn.py`).
+
+- *Question.* Of the places that version 2.0 confirms in ordinary forest, how many does the new rule take
+  away, and how many of those were real? (It can do nothing else: it asks for more than 2.0 does.)
+- *The one rule.* Version 2.0 with one thing changed. A pixel has to fall three times as far as it normally
+  strays from its curve. Now that is asked of the time of the year as well: the spread is no smaller than what
+  the pixel strayed by, as the root of the mean square, on the images of the years before that were taken
+  within 45 days of this day of the year. It is kept for eight days of the year. This one was taken out of the
+  33 for its reasons and not for its numbers: a season around the day, no factor to be tuned, and the COLD
+  method for Landsat (Zhu et al. 2020, [doi](https://doi.org/10.1016/j.rse.2019.03.009)) recommends the same
+  according to its abstract, a spread by the time of the year together with a least one.
+- *Squares.* 3 km wide, at 10 m, as Snitch works. 16 of forest in the tropics, 8 of forest elsewhere, 6 of
+  fields. They are the first points in a fixed row of random ones, spread evenly over the globe between 60°
+  south and 65° north, on which the land cover map of 2023 shows trees (or crops) on at least half of the
+  square. None is replaced afterwards. If Snitch finds too few clear photographs on one to learn from, it
+  counts as that.
+- *Time.* Learned from the two years before July 2024, or up to four if they show too little. Watched until
+  29 December 2026.
+- *What is looked at.* From each square of forest up to four confirmed places that the new rule keeps, up to
+  four that it takes away, and one outline laid on ground that 2.0 never confirmed. It keeps a place if it
+  confirms at least a fifth of it within 30 days. They are drawn at random, mixed and numbered. The sheets show
+  the photographs of the year before, shortly before, of that day, weeks later and a year later, and do not
+  say which is which. That matters, because who looks at them also wrote the rule.
+- *Real* is where vegetation is gone or badly hurt on the outlined ground: felled, burnt, dug up, built over,
+  flooded, dried up. It need not last. *Not real* is what looks the same, what looks as it does in the same
+  season of another year, such as trees without leaves, and a cloud, a shadow or haze. What cannot be told is
+  left out and counted.
+- *The mark.* The rule goes into Snitch if it takes away at least a third of what is not real and at most 5 %
+  of what is. Each square counts with all of its places, and those that were looked at stand for the others.
+  Drawing the squares again and again gives an interval of 90 % for both. It has to lie above 10 % for the
+  first and below 10 % for the second. Otherwise version 2.0 stays as it is.
+- *Once.* No other rule is tried on these squares, and the result stands as it comes out. What the former
+  version and the other photo methods mark there is counted too, but decides nothing.
+
+Before that, the way of looking was practised on three of the old squares (`K2`, `V1`, `P3`): of 8 places that the
+new rule takes away none looked real, of 12 that it keeps 8 did and one could not be told, of 3 that were never
+marked none did. (It had 60 days there instead of 30.) All three had a part in choosing the rule.
+
+**Result.** Not known yet.
+
 ## Running them
 
 ```bash

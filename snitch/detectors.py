@@ -113,6 +113,10 @@ class HarmonicResidual:
         level of an index, and what this image shows of it."""
         return baseline["coef"]["NDVI"][0], index(target, *self.INDICES["NDVI"])
 
+    def spread(self, baseline, name: str, day) -> np.ndarray:
+        """How far an index normally strays from its curve."""
+        return np.maximum(baseline["sigma"][name], self.LEAST)
+
     def score(self, day, target, baseline, params):
         usual = {name: seasons.expected(of, day) for name, of in baseline["coef"].items()}
         off = {name: index(target, *bands) - usual[name] for name, bands in self.INDICES.items()}
@@ -126,7 +130,7 @@ class HarmonicResidual:
                 less = float(np.median(tells)) if tells.size >= 100 else 0.0
                 weather[name.lower()] = float(np.clip(less, 0, self.WEATHER))
                 gone.append(lost - weather[name.lower()])
-                times.append(gone[-1] * had / np.maximum(baseline["sigma"][name], self.LEAST))
+                times.append(gone[-1] * had / self.spread(baseline, name, day))
             lost = np.min(gone, axis=0)
             score = np.minimum(self.ALL * lost, np.min(times, axis=0))
             score = np.where(green, score, np.minimum(score, 0))

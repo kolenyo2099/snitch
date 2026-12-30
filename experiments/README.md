@@ -141,6 +141,30 @@ and 77), and 4.1 places a year for nothing on 10 km², of which 0.6 are confirme
 The published method: 36 and 77 (it had been 33 and 70), and 15.2 and 2.7 for nothing (it had been 15.5 and
 2.5).
 
+**A second doubt, and the plan to settle it.** Written and committed before the photographs were looked at. In
+`C1` "Vegetation loss" (section 12) confirmed as lost most of what this section takes for standing forest.
+Photographs of four days show why. The forest in the west of the square was felled between November 2025 and
+January 2026. In April something green stood there again, so it was never seen bare three times in a row, which
+is what the dates ask for. A place reported in such ground is excused if it fell behind the middle of the
+standing forest on the photographs. But here the middle fell with it. So reports of a real felling counted as
+reports for nothing: 36 of the 71 places that the published method confirmed for nothing on the eight squares
+without a part. The mistake makes Snitch look better beside the published method than it is.
+
+- *Question.* Should a place be held against the greenest tenth of the forest that is left, as the dates are
+  since the correction above, and not against the middle? Known beforehand is what would follow: on those eight
+  squares Snitch's detector would come to 4.6 places a year for nothing instead of 5.4, and to 0.9 confirmed
+  instead of 1.4, the published method to 12.5 instead of 16.4, and to 2.9 instead of 6.5.
+- *What is looked at* (`standing.py`). Places that Snitch or the published method reported in standing forest,
+  drawn at random: 24 on which the two levels disagree, at most four from a square, eight that both call
+  nothing, and eight that both excuse. And 15 pieces of standing forest in `G1`, `P5` and `V0` that "Vegetation
+  loss" confirmed as lost, because the same mistake may lie there. Each is shown on four photographs: a year
+  before, some weeks before, when it was least green, and some months after, in mixed order and without a word
+  on what it is. It has *changed* if its trees were felled or burnt or stand in water. It *stands* if it looks
+  like the forest around it, even if all of that is paler or barer than usual.
+- *Rule.* If of the places on which the two disagree, and which can be told, at least 8 in 10 have changed, the
+  greenest tenth becomes the level and the tables are made anew. If at most 2 in 10 have, the middle stays. In
+  between, both numbers are given.
+
 **The published method.** The alerts called RADD, by Reiche and others in
 [2018](https://doi.org/10.3390/rs10050777) and [2021](https://doi.org/10.1088/1748-9326/abd0a8). For each
 pixel they learn the median and the spread of its echo while it is forest. Each new image gives the odds
@@ -1538,6 +1562,46 @@ other flood had been looked at.
   nowhere more than three times. Otherwise it stays out, and the app says that such a flood brings no message.
 - *What follows from the first question.* The app and the documents give the share on photographs, whatever it
   is, and no longer that of section 7 alone.
+
+**Result** ([results/floods.json](results/floods.json), "elsewhere", `flood.py --table`). A photograph can have a
+radar image on either side, and then both count. The last four columns are the squares that are more than half
+under new water on the photograph.
+
+| Flood | Photographs | Of the new water marked | Of what is marked, dry | Squares | half of the water marked | the message comes | one or the other |
+|---|---|---|---|---|---|---|---|
+| Khairpur Nathan Shah | 18 | 61 % (42 to 71) | 3 % | 821 | 608 | 821 | 821 |
+| Conselice | 2 | 43 % (24 to 50) | 14 % | 30 | 16 | 0 | 16 |
+| Palamas | 2 | 22 % (17 and 64) | 10 % | 24 | 1 | 0 | 1 |
+| Lewin Brzeski | 2 | 18 % (8 to 29) | 23 % | 24 | 0 | 0 | 0 |
+| Eldorado do Sul | none | cannot be judged | | | | | |
+
+- *How much is marked.* A fifth to three fifths of the new water, and 11 to 37 % on the six dates at the Platte.
+  Measured as in section 7, by the method's own limits, it would have been 97 to 100 % at Conselice and Lewin
+  Brzeski, and 81 to 97 % at Palamas, as long as less than half of a square was under water. So that yardstick
+  says nothing about what a photograph shows. Why the radar does not see the rest was not looked into. Known
+  reasons are plants, trees and houses that stand out of the water, and wind on it.
+- *Little water is hardly seen.* Where 5 to 20 % of a square is newly under water, 18 % of that is marked, where
+  it is 20 to 50 %, 30 %.
+- *Eldorado do Sul could not have been watched at all.* The archive has four radar images of it from before the
+  flood, and the next one is from 11 May 2024, eight days after it had begun.
+- *The message.* At Khairpur Nathan Shah it would have come on every image from 27 August on. At Palamas it
+  would have come on 7 September, in 38 of 49 squares. No photograph within 60 hours of that shows the town, so
+  it does not count above. On the other images of that flood, and at Conselice and Lewin Brzeski, it would not
+  have come.
+- *Without a flood* it would have come at one of 22 places, Soledar, 0.44 times a year per site. That is 0.02 a
+  year on average. (Cazombo cannot be judged, there is no radar image of it since December 2021.)
+
+**Held against the marks.** First: 838 of 899 squares, 93 in 100, and 80 had been asked for. Second: 0.02 a year
+on average and 0.44 at most, and 1 and 3 had been allowed. Both are met, so the message is built in (version
+2.2).
+
+But the first mark was badly set. It counts squares, and 821 of the 899 are one town on 18 photographs. At the
+other three it is 17 of 78. Asked flood by flood, one of four would have passed. So this does not show that
+Snitch notices most large floods. It shows that the message helps where nearly all the land in sight is under
+water, and that it costs next to nothing.
+
+**What follows.** The app says how little of a flood may be marked, that no mark is no proof of dry ground, and
+when it cannot tell.
 
 ## Running them
 

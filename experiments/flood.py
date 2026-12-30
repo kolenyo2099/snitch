@@ -69,10 +69,7 @@ def table() -> None:
     kept = json.loads((places.RESULTS / "floods.json").read_text())
     total: dict = {}
     for name in FLOODS:
-        r = kept.get(f"elsewhere {name}")
-        if not r:
-            print(name, "has no result")
-            continue
+        r = kept.get(f"elsewhere {name}", {})
         for key, v in r.items():
             if key.startswith("photograph of"):
                 print(f"| `{name}` | {key[14:24]} | {key[-10:]} "
@@ -80,22 +77,29 @@ def table() -> None:
                       f"| {v['of_the_new_water_marked_percent']:.0f} % "
                       f"| {v['of_what_is_marked_dry_percent']:.0f} % |")
             elif key.startswith("squares with"):
-                t = total.setdefault(key, [0, 0.0, 0, 0, 0])
                 n = v["squares"]
-                for i, x in enumerate((n, n * v["of_the_new_water_marked_percent"],
-                                       v["half_of_the_water_marked"], v["too_dark_to_tell"],
-                                       v["one_or_the_other"])):
-                    t[i] += x
+                for of in (key, f"{name}, {key}"):
+                    t = total.setdefault(of, [0, 0.0, 0, 0, 0])
+                    for i, x in enumerate((n, n * v["of_the_new_water_marked_percent"],
+                                           v["half_of_the_water_marked"], v["too_dark_to_tell"],
+                                           v["one_or_the_other"])):
+                        t[i] += x
+        seen = [(v["new_water_ha"], v["of_that_marked_percent"]) for k, v in r.items()
+                if k.startswith("photographs, ")]
+        water = sum(ha for ha, _ in seen)
+        share = sum(ha * marked for ha, marked in seen) / (water or np.nan)
+        print(f"{name}: of the new water on all photographs together {share:.0f} % is marked")
     for key in sorted(total):
         n, share, half, dark, either = total[key]
         print(f"{key}: {n}, of the water marked {share / n:.0f} %, half of it or more in "
               f"{half}, too dark to tell {dark}, one or the other {either}")
-    rate = {name: kept[f"elsewhere {name}"]["dry"] for name in QUIET
-            if f"elsewhere {name}" in kept}
-    begins = {n: r["too_dark_to_tell_begins_a_year_per_site"] for n, r in rate.items()}
+    dry = {name: kept.get(f"elsewhere {name}", {}).get("dry", {"judged": 0}) for name in QUIET}
+    begins = {n: r["too_dark_to_tell_begins_a_year_per_site"] for n, r in dry.items()
+              if r["judged"]}
     print(f"{len(begins)} places without a flood, such a message a year per site:",
           f"mean {np.mean(list(begins.values())):.2f}, most {max(begins.values())}",
-          dict(sorted(begins.items(), key=lambda x: -x[1])))
+          {n: x for n, x in begins.items() if x},
+          "not judged:", *(n for n, r in dry.items() if not r["judged"]))
 
 
 if args.table:
@@ -255,7 +259,8 @@ for orbit in np.unique(place.orbit):
                                  land.sum(), (found & land).sum(), darker, day, d))
             if flood:
                 water = under_water(image, usual, part)
-                wet.append((water.mean(), (found & water).sum() / max(water.sum(), 1), darker))
+                wet.append((water.mean(), (found & water).sum() / max(water.sum(), 1), darker,
+                            day))
             else:
                 dry.append((float(found.mean()), day))
                 dark.append((int(orbit), n, place.at[i], *darker))
@@ -283,6 +288,10 @@ for least, most in ((0.02, 0.2), (0.2, 0.35), (0.35, 0.5), (0.5, 1.01)):
             "judged": len(some), "of_that_marked_percent": round(100 * float(np.mean(
                 [w[1] for w in some]))),
             **{rule: sum(w[2][n] for w in some) for rule, n in RULES.items()}}
+if any(w[2][1] for w in wet):
+    result["too_dark_to_tell_on"] = {
+        day: f"{sum(w[2][1] for w in wet if w[3] == day)} of {sum(w[3] == day for w in wet)}"
+        for day in sorted({w[3] for w in wet})}
 for least, most in ((0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)):
     some = np.array([c[1:5] for c in compared if least <= c[0] < most], float).sum(axis=0)
     if some.any():

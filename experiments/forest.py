@@ -391,17 +391,35 @@ class Square:
                 if len(spot[0]) >= 50:
                     self.clearings.append((spot, float(np.nanmedian(gone[spot]))))
 
-        #: On each photograph, how far behind the standing forest every spot had fallen since the
-        #: year of learning, there and on the photograph of it before.
-        green = np.where(z["green"] == UNSEEN, np.nan, z["green"] / 100).astype("float32")
-        self.seen_at, some, before = z["seen_at"], self.stands[::2, ::2], np.nan
-        self.green, self.behind = green.copy(), np.empty_like(green)
-        green -= np.array([np.nanmedian(g[some]) if np.isfinite(g[some]).sum() > 300 else np.nan
-                           for g in green])[:, None, None]
-        green -= np.nanmedian(green[self.seen_at < START], axis=0)
-        for i, g in enumerate(green):
-            self.behind[i] = np.maximum(g, before)
+        self.seen_at, self.forest = z["seen_at"], forest
+        self.green = np.where(z["green"] == UNSEEN, np.nan, z["green"] / 100).astype("float32")
+        self.behind = self.fallen("middle")
+
+    def fallen(self, level: str) -> np.ndarray:
+        """On each photograph, how far behind the rest of the forest every spot had fallen since the
+        year of learning, there and on the photograph of it before. The rest is the ``middle`` of
+        the standing forest, or the ``greenest`` tenth of all forest that is left."""
+        early, green = self.seen_at < START, self.green
+        if level == "middle":
+            some = self.stands[::2, ::2]
+            off = green - np.array([np.nanmedian(g[some]) if np.isfinite(g[some]).sum() > 300
+                                    else np.nan for g in green])[:, None, None]
+            off -= np.nanmedian(off[early], axis=0)
+        else:
+            forest, gone = self.forest[::2, ::2], self.gone[::2, ::2]
+            off, best, usual = green - np.nanmedian(green[early], axis=0), [], []
+            for at, g in zip(self.seen_at, off):
+                left = g[forest & ~(gone <= at)]
+                enough = np.isfinite(left).sum() > 300
+                best.append(np.nanpercentile(left, 90) if enough else np.nan)
+                usual.append(np.nanmedian(left) if enough else np.nan)
+            best = np.array(best)
+            off -= (best + np.nanmedian((np.array(usual) - best)[early]))[:, None, None]
+        behind, before = np.empty_like(off), np.nan
+        for i, g in enumerate(off):
+            behind[i] = np.maximum(g, before)
             before = np.where(np.isfinite(g), g, before)
+        return behind
 
     def changed(self, place: np.ndarray, t: float) -> bool:
         """Did a place in what looks like standing forest lose its green after all, such as a small

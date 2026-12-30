@@ -45,9 +45,6 @@ PARAMS: dict[str, Param] = {
     "exit_ratio": Param(
         "Closing level", "An event stays open while its ground still scores above this share "
         "of the threshold. Lower keeps events open longer.", least=0.05, most=1),
-    "harmonics": Param(
-        "Seasonal detail", "How closely the seasonal curve follows the ground: 1 is a plain "
-        "yearly wave, 3 follows two harvests a year.", "integer", least=1, most=3),
     "water_index": Param(
         "Water cutoff", "Pixels with a water index (MNDWI) above this count as water.",
         least=-1, most=1),

@@ -130,7 +130,7 @@ def caveats(codes: list[str]) -> list[dict]:
 
 DIRECTION_READINGS = [
     (lambda d: d.get("ndvi", 0) < -0.05 and d.get("nbr", 0) < -0.05,
-     "vegetation that was cleared or burnt"),
+     "vegetation that was cut down, burnt or dried up"),
     (lambda d: d.get("ndvi", 0) < -0.05, "less green vegetation"),
     (lambda d: d.get("ndvi", 0) > 0.05, "more green vegetation"),
     (lambda d: d.get("mndwi", 0) > 0.05, "water that has spread"),
@@ -207,6 +207,8 @@ def _direction(direction: dict) -> str:
     if deltas:
         text = ", ".join(f"{_INDEX_LABEL[k]} {'fell' if v < 0 else 'rose'} by {abs(v):.2f}"
                          for k, v in deltas.items())
+        if isinstance(direction.get("green"), (int, float)):
+            text = f"{min(-direction['green'], 1):.0%} of its usual green is gone, {text}"
         parts.append(reads(text, next((looks for fits, looks in DIRECTION_READINGS
                                        if fits(deltas)), None)))
     for key in ("vh_db", "vv_db"):

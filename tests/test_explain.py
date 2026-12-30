@@ -6,20 +6,25 @@ from snitch import explain
 BASE = dict(compared="the image of 2026-12-22 with what was normal here from 2024-10-30 to "
             "2026-11-14", changed_area_m2=1_820_000, aoi_area_m2=3_982_000, n_components=1,
             largest_component_m2=1_820_000, score=9.0, history=[1.0, 2.0, 3.0],
-            valid_fraction=1.0, caveats=[], direction={"ndvi": -0.51, "nbr": -0.66})
+            valid_fraction=1.0, caveats=[],
+            direction={"ndvi": -0.51, "nbr": -0.66, "green": -0.876})
 
 
 def test_what_changed_comes_first_and_what_it_rests_on_after_it():
     assert explain.explain(**BASE, lead="First sighting.") == (
         "First sighting. 182 hectares (45.7% of the site) changed, in a single patch. It looks "
-        "like vegetation that was cleared or burnt: NDVI fell by 0.51, NBR fell by 0.66. "
-        "Compared: the image of 2026-12-22 with what was normal here from 2024-10-30 to "
-        "2026-11-14. This is the strongest change on 4 dates at this site. 100% of the site "
-        "could be seen that day.")
+        "like vegetation that was cut down, burnt or dried up: 88% of its usual green is gone, NDVI "
+        "fell by 0.51, NBR fell by 0.66. Compared: the image of 2026-12-22 with what was normal "
+        "here from 2024-10-30 to 2026-11-14. This is the strongest change on 4 dates at this site. "
+        "100% of the site could be seen that day.")
 
 
 @pytest.mark.parametrize("direction, words", [
     ({"ndvi": -0.2, "nbr": 0.0}, "It looks like less green vegetation: NDVI fell by 0.20."),
+    # Below what bare ground shows: burnt ground can have less than nothing left.
+    ({"ndvi": -0.5, "nbr": -0.9, "green": -1.2},
+     "It looks like vegetation that was cut down, burnt or dried up: 100% of its usual green is "
+     "gone, NDVI fell by 0.50, NBR fell by 0.90."),
     ({"ndbi": 0.02, "brightness": 0.1}, "NDBI rose by 0.02, visible brightness rose by 0.10."),
     ({"vh_db": -6.04}, "It looks like open water, or ground that has turned smooth: the radar "
                        "echo (VH) fell by 6.0 dB."),

@@ -1702,24 +1702,24 @@ def test_a_pass_that_was_cut_short_goes_on_where_it_stopped(site):
     assert _used(con, "threshold") == [2.0] * 3 and len(sky.loads) == 4
 
 
-def test_learning_does_not_take_back_what_was_saved_meanwhile(site):
+def test_learning_does_not_take_back_what_was_saved_meanwhile(site, shaping):
     con, sky, pipeline = site
-    p = _project(con)
+    p = _project(con, enl=4.4)
 
     def meanwhile(scene):
         sky.on_load = lambda scene: None
-        _save(con, p, threshold=4.0, harmonics=1)
+        _save(con, p, threshold=4.0, enl=5)
     sky.on_load = meanwhile
     night(con, p)
     params = json.loads(method(con, p)["params_json"])
-    assert params["threshold"] == 4.0 and params["harmonics"] == 1 and params["_stretch"]
+    assert params["threshold"] == 4.0 and params["enl"] == 5 and params["_stretch"]
     # The images were first compared with what had been learned the old way, and it says so
     # on record. Then it learned again.
     first = con.execute("SELECT params_json FROM run WHERE kind='forward'").fetchone()
-    assert json.loads(first["params_json"])["harmonics"] == 2
-    assert _used(con, "harmonics") == [1] * 3
+    assert json.loads(first["params_json"])["enl"] == 4.4
+    assert _used(con, "enl") == [5] * 3
     m = method(con, p)
-    assert baseline.meta(con, m["baseline_artifact_id"])["settings"] == {"harmonics": 1}
+    assert baseline.meta(con, m["baseline_artifact_id"])["settings"] == {"enl": 5}
 
 
 @pytest.mark.parametrize("alerts, restarted", [(1, False), (2, False), (2, True)])
@@ -1798,14 +1798,14 @@ def test_a_stricter_threshold_takes_back_events_it_would_not_have_raised(site):
     assert not con.execute(f"SELECT 1 FROM alert WHERE {db.live_alert()}").fetchall()
 
 
-def test_a_setting_that_shapes_the_baseline_makes_it_learn_again(site):
+def test_a_setting_that_shapes_the_baseline_makes_it_learn_again(site, shaping):
     con, sky, pipeline = site
     p = _project(con)
     night(con, p)
     first = method(con, p)["baseline_artifact_id"]
     _again(con, p, threshold=3.5)
     assert method(con, p)["baseline_artifact_id"] == first
-    _again(con, p, harmonics=1)
+    _again(con, p, enl=5)
     m = method(con, p)
     assert m["baseline_artifact_id"] != first
     used = {json.loads(r["summary_json"])["baseline_artifact_id"]

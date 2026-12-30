@@ -120,7 +120,7 @@ def _project(con, **kw):
         (db.new_uuid(), "test", json.dumps(AOI), geo.area_km2(AOI), CRS,
          "vegetation_loss_optical", "1.0",
          json.dumps({"threshold": 3.0, "min_mapping_unit_m2": 2000,
-                     "consecutive_confirmations": 1, "harmonics": 2, **kw}),
+                     "consecutive_confirmations": 1, **kw}),
          json.dumps(["fake"]), "0 3 */5 * *", now, now)).lastrowid
     return con.execute("SELECT * FROM project WHERE id=?", (pid,)).fetchone()
 
@@ -195,7 +195,7 @@ def test_clearing_raises_one_explained_alert(env):
     assert a["changed_area_m2"] > 20_000
     assert a["n_components"] == 1
     assert "hectares" in a["explanation_text"]
-    assert "It looks like vegetation that was cleared" in a["explanation_text"]
+    assert "It looks like vegetation that was cut down" in a["explanation_text"]
     assert json.loads(a["geometry_geojson"])["type"] == "MultiPolygon"
     # Real rendered chips, not stubs: the overlay must be an actual PNG artifact.
     for col in ("before_chip_id", "after_chip_id", "overlay_chip_id"):
@@ -209,7 +209,7 @@ def test_clearing_raises_one_explained_alert(env):
             "largest_component_m2", "direction", "notes", "valid_fraction"} <= s.keys()
 
 
-def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
+def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client, shaping):
     """Counting threshold crossings is not enough: a clearing is one event, however many
     images show it, and the answer has to be the one the alerts would have given."""
     con, fake, _ = env
@@ -230,7 +230,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
     assert got["then"] == {"events": 0, "confirmed": 0, "told": []}
     assert got["not_shown"] == []
 
-    got = client.post(url, json={"params": {"harmonics": 3}}).json()
+    got = client.post(url, json={"params": {"enl": 5}}).json()
     assert got["then"] == got["now"] and len(got["not_shown"]) == 1
     assert client.post(url, json={"params": {"threshold": -1}}).status_code == 400
 

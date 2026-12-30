@@ -150,8 +150,7 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
         for idx in sorted(part["sigma"]):
             names.append(f"{prefix}{idx}:sigma")
             planes.append(part["sigma"][idx])
-    meta = {"bands": names, "harmonics": baseline["harmonics"],
-            "n_obs": baseline["n_obs"], "day0": baseline["day0"],
+    meta = {"bands": names, "n_obs": baseline["n_obs"], "day0": baseline["day0"],
             "observation_ids": observation_ids,
             "fitted_from": date_range[0], "fitted_to": date_range[1],
             "detector_id": detector_id, "detector_version": detector_version,
@@ -181,8 +180,8 @@ def load(con, artifact_id: int) -> dict:
     row = con.execute("SELECT meta_json FROM artifact WHERE id=?",
                       (artifact_id,)).fetchone()
     meta = json.loads(row["meta_json"])
-    out = {"harmonics": meta["harmonics"], "n_obs": meta["n_obs"],
-           "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None, "meta": meta}
+    out = {"n_obs": meta["n_obs"], "day0": meta["day0"], "coef": {}, "sigma": {}, "sky": None,
+           "meta": meta}
     sky = {"coef": {}, "sigma": {}}
     coefs: dict[str, list[int]] = {}
     with rasterio.open(artifacts.local_path(con, artifact_id)) as src:

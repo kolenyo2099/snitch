@@ -284,7 +284,7 @@ def packed(before: dict[int, Before], built: np.ndarray, fewest: int) -> dict:
         for b in BANDS:
             coef[f"{b}@{orbit}"] = p.mean[b][None]
             sigma[f"{b}@{orbit}"] = np.sqrt(p.variance(b))
-    return {"harmonics": 0, "day0": 0, "n_obs": sum(p.images for p in before.values()),
+    return {"day0": 0, "n_obs": sum(p.images for p in before.values()),
             "coef": coef, "sigma": sigma}
 
 

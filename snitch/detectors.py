@@ -65,107 +65,79 @@ def index(data: dict, a: str, b: str) -> np.ndarray:
         return (x - y) / (x + y)
 
 
-def _design(days: np.ndarray, harmonics: int) -> np.ndarray:
-    cols = [np.ones_like(days), days / YEAR]
-    for k in range(1, harmonics + 1):
-        w = 2 * np.pi * k * days / YEAR
-        cols += [np.cos(w), np.sin(w)]
-    return np.stack(cols, axis=1)
-
-
-def _least_squares(X: np.ndarray, Y: np.ndarray, good: np.ndarray) -> np.ndarray:
-    """One regression per column of ``Y`` (dates by pixels), each over its own clear dates.
-    NaN where a pixel has too few of them to say anything."""
-    w = good.astype("float64")
-    normal = np.einsum("tp,ti,tj->pij", w, X, X, optimize=True)
-    rhs = np.einsum("tp,ti->pi", Y * w, X, optimize=True)
-    # The pseudo-inverse is the same minimum-norm answer lstsq gives when a pixel was only
-    # ever clear in one season and its seasonal terms cannot be told apart.
-    coef = np.einsum("pij,pj->ip", np.linalg.pinv(normal, rcond=1e-12, hermitian=True), rhs,
-                     optimize=True)
-    coef[:, good.sum(0) < X.shape[1] + 2] = np.nan
-    return coef
-
-
 class HarmonicResidual:
-    """CCDC-style: fit a harmonic model per pixel per index over the baseline,
-    score new observations as residual / robust sigma (Zhu & Woodcock 2014)."""
+    """How much of its green the ground has lost, against what grows there on that day of the year.
+
+    The idea is that of CCDC (Zhu & Woodcock 2014): every pixel has a seasonal curve of its own,
+    and what lies far below it on image after image is a change. CCDC fits its curves again with
+    every image. Fitted once, they went on along their trend, and within two years a fifth to a
+    half of quiet ground counted as lost (experiments/README.md, section 12). The rest is Snitch's
+    own: no trend, both indices have to fall, a real share of the green has to be gone and not
+    only more than usual, and what the whole site lost on that day is taken for weather."""
 
     spec = DetectorSpec(
-        id="harmonic_residual", version="1.1",
-        display_name="Harmonic residual (CCDC-style)", sensor="S2",
-        required_bands=["B04", "B08", "B11", "B12"],
+        id="harmonic_residual", version="2.0",
+        display_name="Green lost against the seasonal normal (S2)", sensor="S2",
+        required_bands=["B04", "B08", "B12"],
         needs_baseline=True, min_baseline_observations=30,
         score_units="z", score_polarity="higher_is_more_change",
         default_threshold=3.0,
-        threshold_semantics=("How many times its normal spread the ground lies below its "
-                             "seasonal normal, in the vegetation index or the burn ratio, "
-                             "whichever fell further. The spread is 1.4826 times the median "
-                             "absolute deviation from the seasonal curve."),
+        threshold_semantics=("3 means that a quarter of the usual green is gone, and that this is "
+                             "three times as much as the ground normally varies. 4 asks for a "
+                             "third and four times, 6 for half and six times. The vegetation "
+                             "index and the burn ratio must both show it. What the whole site "
+                             "lost on that day is left out, up to 15 % of its green."),
         reference={"citation": "Zhu, Z. & Woodcock, C.E. (2014), RSE 144, 152-171.",
                    "url": "https://doi.org/10.1016/j.rse.2014.01.011"},
-        param_schema={"harmonics": {"type": "integer", "default": 2, "refit": True},
-                      "threshold": {"type": "number", "default": 3.0}},
+        param_schema={"threshold": {"type": "number", "default": 3.0}},
     )
 
     INDICES = {"NDVI": ("B08", "B04"), "NBR": ("B08", "B12")}
+    #: What bare ground shows in each of them. What lies above that is the green.
+    BARE = {"NDVI": 0.15, "NBR": 0.0}
+    #: Ground with a lower usual NDVI than this on that day has nothing to lose.
+    GREEN = 0.25
+    #: So many normal spreads weigh as much as all of the green.
+    ALL = 12.0
+    #: The least spread to assume, in either index.
+    LEAST = 0.02
+    #: Drought, smoke and haze take up to this share of the green from a whole site.
+    WEATHER = 0.15
 
-    def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
-        """stack: list of (day_number, {band: 2D array}) sorted by date."""
-        harmonics = params.get("harmonics", 2)
-        days = np.array([d for d, _ in stack], dtype="float64")
-        X = _design(days, harmonics)
-        out = {"harmonics": harmonics, "n_obs": len(stack), "day0": days[0],
-               "coef": {}, "sigma": {}}
-        for name, (a, b) in self.INDICES.items():
-            Y = np.stack([index(d, a, b) for _, d in stack])       # (t, y, x)
-            t, ny, nx = Y.shape
-            Yf = Y.reshape(t, -1).astype("float64")
-            good = np.isfinite(Yf)
-            coef = _least_squares(X, np.where(good, Yf, 0.0), good).astype("float32")
-            resid = Yf - X @ coef
-            resid[~good] = np.nan
-            with _quiet():
-                mad = np.nanmedian(np.abs(resid - np.nanmedian(resid, 0)), 0)
-            sigma = np.where(np.isfinite(mad) & (mad > 0), 1.4826 * mad, np.nan)
-            out["coef"][name] = coef.reshape((X.shape[1], ny, nx))
-            out["sigma"][name] = sigma.reshape(ny, nx).astype("float32")
-        return out
+    def fit_baseline(self, stack, params):
+        return _seasonal_normal(stack, {name: (lambda d, a=a, b=b: index(d, a, b))
+                                        for name, (a, b) in self.INDICES.items()})
 
-    def alignment_pair(self, target: dict, baseline: dict):
-        """Comparable rasters for the check that images lie on top of each other: the model's
-        mean-level plane and the observed index it predicts."""
-        name = "NDVI"
-        a, b = self.INDICES[name]
-        return baseline["coef"][name][0], index(target, a, b)
+    def alignment_pair(self, target, baseline):
+        """Comparable rasters for the check that images lie on top of each other: the usual
+        level of an index, and what this image shows of it."""
+        return baseline["coef"]["NDVI"][0], index(target, *self.INDICES["NDVI"])
 
-    def score(self, day: float, target: dict, baseline: dict,
-              params: dict) -> DetectorResult:
-        notes = _too_short(baseline, self.spec)
-        X = _design(np.array([day]), baseline["harmonics"])[0]
-        zs, direction, residuals = [], {}, {}
-        for name, (a, b) in self.INDICES.items():
-            obs = index(target, a, b)
-            coef, sigma = baseline["coef"][name], baseline["sigma"][name]
-            pred = np.tensordot(X, coef, axes=(0, 0))
-            resid = obs - pred
-            with np.errstate(invalid="ignore", divide="ignore"):
-                zs.append(resid / sigma)
-            residuals[name.lower()] = resid
-            direction[name.lower()] = float(np.nanmedian(resid))
-        z = np.stack(zs)
-        # change-consistent direction only: a *drop* in NDVI/NBR
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            score = np.nanmax(-z, axis=0)
+    def score(self, day, target, baseline, params):
+        usual = {name: seasons.expected(of, day) for name, of in baseline["coef"].items()}
+        off = {name: index(target, *bands) - usual[name] for name, bands in self.INDICES.items()}
+        gone, times, weather = [], [], {}
+        with np.errstate(invalid="ignore"):
+            green = usual["NDVI"] >= self.GREEN
+            for name, bare in self.BARE.items():
+                had = np.maximum(usual[name] - bare, 0.1)
+                lost = -off[name] / had
+                tells = lost[green & np.isfinite(lost)]
+                less = float(np.median(tells)) if tells.size >= 100 else 0.0
+                weather[name.lower()] = float(np.clip(less, 0, self.WEATHER))
+                gone.append(lost - weather[name.lower()])
+                times.append(gone[-1] * had / np.maximum(baseline["sigma"][name], self.LEAST))
+            lost = np.minimum(*gone)
+            score = np.minimum(self.ALL * lost, np.minimum(*times))
+            score = np.where(green, score, np.minimum(score, 0))
         valid = np.isfinite(score)
-        score = np.where(valid, score, np.nan).astype("float32")
-        if valid.sum() and np.nanmean(np.abs(np.stack(zs))[np.isfinite(np.stack(zs))]) > 10:
-            notes.append("The whole site looks unlike anything before. That may be haze or "
-                         "a faulty image rather than the ground.")
-        return DetectorResult(score, valid, direction,
-                              {"baseline_n_obs": baseline["n_obs"],
-                               "_residuals": residuals}, notes)
+        residuals = {name.lower(): v for name, v in off.items()}
+        return DetectorResult(
+            np.where(valid, score, np.nan).astype("float32"), valid,
+            {k: float(np.nanmedian(v)) for k, v in residuals.items() if np.isfinite(v).any()},
+            {"baseline_n_obs": baseline["n_obs"], "green_lost_everywhere": weather,
+             "_residuals": {**residuals, "green": -lost}},
+            _too_short(baseline, self.spec))
 
 
 # --- radar detectors -------------------------------------------------------
@@ -303,7 +275,7 @@ def _seasonal_normal(stack, quantities: dict[str, callable]) -> dict:
     """What each quantity normally is on every day of the year, pixel by pixel, and how far
     clear dates stray from it."""
     days = [day for day, _ in stack]
-    out = {"harmonics": 0, "n_obs": len(stack), "day0": days[0], "coef": {}, "sigma": {}}
+    out = {"n_obs": len(stack), "day0": days[0], "coef": {}, "sigma": {}}
     for name, of in quantities.items():
         out["coef"][name], out["sigma"][name] = seasons.learn(
             days, np.stack([of(data) for _, data in stack]))
@@ -437,8 +409,7 @@ class RaddProbabilistic:
 
     def fit_baseline(self, stack, params):
         levels = params.get("_levels") or self.levels(stack, params)
-        out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-               "coef": {}, "sigma": {}}
+        out = {"n_obs": len(stack), "day0": stack[0][0], "coef": {}, "sigma": {}}
         for pol in self.POLS:
             y = np.stack([_db(_average(d[pol], self.spec.kernel_radius_px)) - shift
                           for (_, d), shift in zip(stack, levels[pol])])
@@ -675,7 +646,7 @@ class BuiltupDual:
             watched = int(baseline["coef"]["_RADAR_COUNT"][0, 0, 0])
             wishart = WishartOmnibus().score(
                 day, {p: target[p] for p in WishartOmnibus.POLS},
-                {"n_obs": watched, "harmonics": 0, "day0": baseline["day0"],
+                {"n_obs": watched, "day0": baseline["day0"],
                  **{part: {k.removeprefix("RADAR_"): v for k, v in baseline[part].items()
                            if k.startswith("RADAR_")} for part in ("coef", "sigma")}},
                 {"enl": params.get("enl", 4.4)})
@@ -815,8 +786,7 @@ class S1RatioFlood:
 
     def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
         levels = params.get("_levels") or self.levels(stack, params)
-        out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-               "coef": {}, "sigma": {}}
+        out = {"n_obs": len(stack), "day0": stack[0][0], "coef": {}, "sigma": {}}
         for pol in self.POLS:
             y = np.stack([_db(_average(d[pol], self.spec.kernel_radius_px)) - shift
                           for (_, d), shift in zip(stack, levels[pol])])
@@ -935,8 +905,7 @@ class WishartOmnibus:
         observations that went into it."""
         enl = float(params.get("enl", 4.4))
         levels = params.get("_levels") or self.levels(stack, params)
-        out = {"harmonics": 0, "n_obs": len(stack), "day0": stack[0][0],
-               "coef": {}, "sigma": {}}
+        out = {"n_obs": len(stack), "day0": stack[0][0], "coef": {}, "sigma": {}}
         power, total, count = {}, {}, {}
         for pol in self.POLS:
             y = np.stack([d[pol] / 10 ** (shift / 10)

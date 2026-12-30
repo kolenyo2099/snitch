@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS job (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
 -- What each scored date showed at the place of each open event: seen, faint (below the
--- threshold but not gone), hidden (that ground was under cloud) or gone. Confirmation and
+-- threshold but not gone), hidden (that ground was under cloud), gone, or unjudged (the method
+-- has stopped looking at that ground, so the event ends). Confirmation and
 -- closing are decided from these rows, so "not seen again" is never confused with "could
 -- not look".
 CREATE TABLE IF NOT EXISTS sighting (
@@ -163,15 +164,17 @@ def judged_run(alias: str = "run") -> str:
             f" json_extract({alias}.summary_json, '$.valid_pixels') IS NOT 0)")
 
 
-def live_run(alias: str = "run", of_version: bool = False) -> str:
+def live_run(alias: str = "run", of_version: bool = False, alike: bool = False) -> str:
     """SQL condition: this is the result that counts for its scene.
 
     Nothing is ever overwritten, so a scene that was re-scored has several runs. The one
     that counts is the newest that finished, per methodology and scene, but a look back never
     takes the place of what monitoring found. Every reader that ranks, counts, plots or alerts
     must say so, or old results are counted twice. Readers that compare scores ask for the one
-    that counts among those by the same version of the method (``of_version``)."""
-    same = f" AND newer.detector_version={alias}.detector_version" if of_version else ""
+    that counts among those whose scores mean the same (``alike``, see :func:`comparable`), or
+    among those by the very same version of the method (``of_version``)."""
+    same = (f" AND newer.detector_version={alias}.detector_version" if of_version else
+            f" AND {comparable('newer', alias)}" if alike else "")
     return ("NOT EXISTS (SELECT 1 FROM run newer"
             f" WHERE newer.methodology_id={alias}.methodology_id"
             f" AND newer.scene_id={alias}.scene_id AND {_replaces('newer', alias)}{same})")

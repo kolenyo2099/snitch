@@ -244,6 +244,7 @@ function Where({ a, e }: { a: AlertDetail; e: Event }) {
 const LATEST: Record<Now, string> = {
   seen: "The change is there", faint: "The change is fading",
   hidden: "This ground was not in view", gone: "The change is not visible",
+  unjudged: "This method does not judge this ground any more",
 };
 
 /** Between which images it happened. Looking back can find it years before the first alert. */
@@ -277,6 +278,7 @@ function Numbers({ e }: { e: Event }) {
 
 const SAW: Record<Now, string> = {
   seen: "Change visible", faint: "Fading", hidden: "Ground not in view", gone: "Not visible",
+  unjudged: "Ground not judged any more",
 };
 
 function told(messages: Message[]): string | null {

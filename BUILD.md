@@ -86,6 +86,8 @@ There is no broker and no database server. The queue is a table in SQLite:
   waiting for the answer. A check is never given up: it is made again every four hours until it
   works, as the next one on the schedule may be a week away.
 - One that takes its worker down with it each time is given up and reported.
+- Whoever pauses or deletes a site means the work that is under way as well. Learning goes on to its
+  end while a site is paused, but no new image is looked at. Nothing goes on for a deleted one.
 - A worker that is told to stop puts its job back in the queue.
 
 A check is due when the schedule has come round since the last one (`scheduler.queue_due`). Once a
@@ -258,7 +260,8 @@ brought up to date when it is opened.
 
 Which result counts, when an image was scored more than once, is decided in one place:
 `db.live_run` and `db.live_alert`. It is the newest, but a look back never takes the place of what
-monitoring found. Whoever compares scores with each other asks for results by the same version.
+monitoring found. Whoever compares scores with each other asks for results whose numbers mean the
+same: those by the same detector whose version begins with the same number (`db.comparable`).
 
 ---
 
@@ -266,8 +269,8 @@ monitoring found. Whoever compares scores with each other asks for results by th
 
 | | Stage | What can come of it |
 |---|---|---|
-| 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90). Images are published days late | No image lately, or source not reachable |
-| 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered | Turned away with a reason |
+| 1 | **Ask** the catalogue for the last 30 days, or further back after an outage (at most 90; that the time before was not watched is said). Images are published days late | No image lately, or source not reachable |
+| 2 | **Admit** what this method has not scored yet: right orbit, enough of the site covered. If only part of it is, the neighbouring tile has ten hours from the listing of the first to follow | Turned away with a reason |
 | 3 | **Load** the needed bands on the site's grid. A radar image is put in its place at once (§4.3) | Tried again, also at the next checks (§4.1). Left out, if it shows other ground |
 | 4 | **Mask** what could not be seen (§8.1). A picture of the whole site is kept either way | |
 | 5 | **Gate**: is enough of the site visible? | "Could not see". A normal result, on record |
@@ -286,6 +289,8 @@ the history would read as a quiet day.
 that end a month before the start (that month is left out, so that whatever is going on right now
 is compared with normal instead of becoming part of it). If too few images were clear it goes up to
 two more years back. If that is still too few, the site says so and Snitch tries again every week.
+If it had been tried once more, with other settings or later years, watching goes on with what was
+learned before, and the site says that. After every learning new images are looked for.
 
 **Settings.** `threshold`, `min_mapping_unit_m2`, `consecutive_confirmations` and `exit_ratio`
 decide what is reported from the scores; the interface can play other values over the stored
@@ -356,7 +361,10 @@ of a version goes up when scores come to mean something else (`db.comparable`). 
   alert and sees the change on it. If it has never seen that ground without the change, the change
   happened "before" its first image.
 - What the new version reports may have been there for years, and the one before it saw it less well
-  or not at all. So its alerts say that, until it has confirmed the event.
+  or not at all. So its alerts say that, until it has confirmed the event. The same goes for what it
+  says about an event of the version before in its first 90 days: "has grown" can mean that it sees
+  more.
+- An event on ground that the new version leaves out ends (§10).
 
 Battle damage judges an image together with those of the last 100 days. Those that another version had
 judged, or that the archive did not hand out at the time, are read once more, as company for the next
@@ -648,10 +656,11 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | Code | |
 |---|---|
 | `NO_ACQUISITION` | The catalogue has no new image of this site |
+| `NOT_WATCHED` | Snitch was off, or the site paused, for longer than it makes up for |
 | `ACQUISITION_OVERDUE` | No image has shown enough of this site for three expected visits (at least 15 days, at most 30). How often radar comes by is read from the images so far |
 | `LOW_VALID_FRACTION`, `PERSISTENT_OCCLUSION` | The last image, or three and more in a row, were too cloudy. An image that ends inside the site is not counted |
 | `ORBIT_MISMATCH` | No radar image from the chosen orbit |
-| `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all |
+| `BASELINE_TOO_SHORT` | Few images to learn from: a warning, or an error if they were not enough to learn at all. Also that a site has no forest or no buildings for the method to watch |
 | `RADAR_MISSING` | "Construction" has no radar images to check its finds against |
 | `SOURCE_UNREACHABLE`, `ADAPTER_FALLBACK` | No source answered, or only the second one |
 | `RUN_FAILED` | A job failed for good. An error only if the site is not watched without it, so not for a look at past years, nor for one image when a newer one was scored |
@@ -674,7 +683,8 @@ hidden before, a source that stepped in.
 
 Each site has one state, worked out and not assumed: being watched, learning, blind, not being
 watched, not started, paused. In the list of sites those that are not being watched or cannot see
-come first, whatever has changed at the others.
+come first, whatever has changed at the others. A site also counts as learning while a new version of
+its only method learns anew, because its new images wait for that.
 
 ---
 
@@ -686,7 +696,8 @@ Each scored date is compared with every open event, and that event was, on that 
 - **seen**: a patch above the threshold stands on its ground,
 - **faint**: below the threshold, but above the lower bar for calling it over,
 - **hidden**: too much of its ground was masked to say anything,
-- **gone**: its ground was visible and looked normal.
+- **gone**: its ground was visible and looked normal,
+- **not judged**: the method leaves this ground out for good.
 
 1. **Size.** Connected patches smaller than `min_mapping_unit_m2` do not count. A date is judged by
    the highest level at which a patch of that size still stands, not by its most extreme pixel.
@@ -711,6 +722,9 @@ Each scored date is compared with every open event, and that event was, on that 
    Otherwise a night of frost that marked a whole town would hide all that is destroyed there later,
    for as long as a single block of it lies in ruins. A radar orbit that never showed an event cannot
    say that it is over, unless none of those that did has come by for a month (`alerting.LOST`).
+   An event also ends, and at once, when the method does not judge its ground any more, because a new
+   version or another setting leaves it out: a field that a new map does not call forest, say. No
+   image would ever show it there again, and it would stay open for good.
 5. **News.** An alert is raised when an event opens, is confirmed, grows, or rises to high severity
    or past a bar that somebody has set for messages. Growth is new ground that has been seen often
    enough and is at least a tenth of what was known, or new ground seen once that is at least as
@@ -718,9 +732,12 @@ Each scored date is compared with every open event, and that event was, on that 
    is decided in §13.4.
 6. **Severity** is how unusual this is *for this site*, by strength or by size: above 90% of the
    dates before the event began is medium, above 99% high. With fewer than ten such dates, size
-   alone decides, and what an earlier version of the method measured does not count. An event keeps
-   the worst it has been, and one that stays as it is stays as severe as it is. New ground counts
-   for it once it is confirmed.
+   alone decides, and what an earlier version of the method measured counts only if its numbers mean
+   the same (§5.2). An event keeps the worst it has been, and one that stays as it is stays as severe
+   as it is. New ground counts for it once it is confirmed. A look back adds dates to compare with, and
+   the same change can be more unusual than it had seemed. That is no news: nobody is told that a change
+   "is now high severity" when all that has changed is what is known about the site. Only somebody who
+   was told nothing before, because it had seemed too small, is told now, and why.
 
 The newest alert stands for the event, on screen and in messages. Growth that one image showed and
 the next one did not is the exception: a cloud's shadow must not double a clearing for good
@@ -853,6 +870,10 @@ have been, how many confirmed, and on which dates somebody would have been told.
   from after, the one from before shows what kind of place it is. "Before" goes by when the change
   happened (§13.1). If a look back shows that to be earlier than thought, another photograph is
   looked for: two pictures of the same ruins would make a real alert look like a false one.
+  Photographs are listed late: at Earth Search half of them after 4.7 hours and the last after 18.6,
+  at the Planetary Computer half after 38 and the last after 46.5 (eight places, November and December
+  2026). So the last ten days are asked for again each time, also behind a photograph that has been
+  looked at in vain.
 - The whole site is kept as every image showed it, clouds included. "Nothing changed" and "too
   cloudy" are claims, and this is what they were made from.
 

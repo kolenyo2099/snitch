@@ -310,14 +310,14 @@ def test_when_the_archive_shifts_its_images_nothing_has_changed(ordinary, method
 @pytest.mark.parametrize("method", METHODS)
 def test_images_are_learned_from_where_the_first_one_lies(ordinary, method, monkeypatch):
     """Learned as they came, every wall would seem to come and go, and hide what happens there."""
-    from snitch import artifacts, pipeline
+    from snitch import artifacts, baseline
     con, radar = ordinary
 
     def spread():
         import rasterio
         m = _follow(con, radar, method)
         with rasterio.open(artifacts.local_path(con, m["baseline_artifact_id"])) as src:
-            names = pipeline._baseline_meta(con, m["baseline_artifact_id"])["bands"]
+            names = baseline.meta(con, m["baseline_artifact_id"])["bands"]
             planes = [src.read(n) for n, name in enumerate(names, 1) if name.endswith(":sigma")
                       and name.startswith(("VV", "VH", "UNREST"))]
         assert planes
@@ -344,7 +344,7 @@ def test_an_image_of_other_ground_is_left_out_and_says_so(ordinary, method):
     learned = {(radar.now - timedelta(days=d)).isoformat() for d in range(122, 900, 120)}
     radar.lies_off = lambda scene: 90 * (scene.datetime in learned | {late})
     m = _follow(con, radar, method)
-    from snitch import pipeline, status
+    from snitch import baseline, status
     runs = {r["sensed_at"]: r for r in con.execute("SELECT * FROM run ORDER BY sensed_at")}
     assert runs[late]["status"] == "skipped" and runs[late]["skip_reason"] == "misplaced"
     assert {r["status"] for at, r in runs.items() if at != late} == {"ok"}
@@ -356,7 +356,7 @@ def test_an_image_of_other_ground_is_left_out_and_says_so(ordinary, method):
     assert not con.execute("SELECT COUNT(*) FROM alert").fetchone()[0]
     wrong = {r["code"] for r in con.execute("SELECT code FROM diagnostic")}
     assert not wrong & {"LOW_VALID_FRACTION", "PERSISTENT_OCCLUSION", "RUN_FAILED"}
-    used = pipeline._baseline_meta(con, m["baseline_artifact_id"])["observation_ids"]
+    used = baseline.meta(con, m["baseline_artifact_id"])["observation_ids"]
     days = [r["sensed_at"] for r in con.execute(
         "SELECT sensed_at FROM observation WHERE id IN (SELECT value FROM json_each(?))",
         (json.dumps(used),))]

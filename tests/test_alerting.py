@@ -3,6 +3,7 @@
 Everything here is about one promise: a change is reported once, at the right moment, and
 never lost. The dates go through the same judge/commit pair the pipeline uses."""
 import json
+import types
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -46,7 +47,7 @@ class Site:
             score[where] = np.nan
         return score
 
-    def see(self, day, score, kind="forward", scene=None, orbit=None):
+    def see(self, day, score, kind="forward", scene=None, orbit=None, left_out=None):
         at = day if "T" in day else f"{day}T10:30:00Z"
         power = alerting.strength(score, self.polarity)
         level = float(alerting.strength(self.threshold, self.polarity))
@@ -68,7 +69,7 @@ class Site:
             at, before=before, after=after if kind == "forward" else (), power=power,
             transform=GRID, needed=self.needed, watched_m2=AOI_M2, polarity=self.polarity,
             past=alerting.history(self.con, self.methodology, at), side=orbit, **bars,
-            **self.orbits)
+            left_out=left_out, **self.orbits)
         best = alerting.patch_score(power, smallest)
         drafts = {i: Draft(geo.vectorise(s.mask, GRID, CRS), "text")
                   for i, s in enumerate(sightings) if s.reasons}
@@ -280,6 +281,43 @@ def test_a_change_whose_only_witness_has_failed_does_not_stay_open_for_ever(con)
     assert event["state"] == "closed" and event["closed_at"].startswith("2025-03-13")
 
 
+@pytest.mark.parametrize("orbits", [False, True])
+def test_an_event_ends_where_the_method_stops_looking(con, orbits):
+    """A new version of the forest method leaves out ground without trees. A field that the
+    old one had reported was "not in view" from then on, and went on for ever."""
+    site = Site(con, needed=2, orbits=orbits)
+    for day in ("2025-01-01", "2025-01-13"):
+        site.see(day, site.scene((HERE, 5.0), (THERE, 5.0)), orbit=64 if orbits else None)
+    fields = np.zeros(SHAPE, bool)
+    fields[HERE] = True
+    now = {"left_out": fields, "orbit": 137 if orbits else None}
+    assert site.see("2025-01-25", site.scene((THERE, 5.0), hidden=[HERE]), **now) == []
+    assert [s.state for s in site.last] == ["unjudged", "seen"]
+    assert [(e["state"], e["closed_at"]) for e in site.events()] == [
+        ("closed", "2025-01-25T10:30:00Z"), ("open", None)]
+    site.see("2025-02-06", site.scene((THERE, 5.0), hidden=[HERE]), **now)
+    assert [s.state for s in site.last] == ["seen"]
+
+
+def test_what_is_still_judged_of_an_event_decides_about_it(con):
+    """Three quarters of it are left out now. The rest is large enough to be seen, and its
+    ground is normal again."""
+    site = Site(con, needed=2)
+    for day in ("2025-01-01", "2025-01-13"):
+        site.see(day, site.scene((HERE, 5.0)))
+    fields = np.zeros(SHAPE, bool)
+    rows, cols = HERE
+    fields[rows.start:rows.stop - (rows.stop - rows.start) // 4, cols] = True
+    away = site.scene()
+    away[fields] = np.nan
+    states = []
+    for day in ("2025-01-25", "2025-02-06", "2025-02-18", "2025-03-02"):
+        site.see(day, away, left_out=fields)
+        states += [s.state for s in site.last]
+    assert states == ["gone"] * 4
+    assert [e["state"] for e in site.events()] == ["closed"]
+
+
 def test_a_late_image_is_not_confirmed_by_one_from_the_same_day(con):
     site = Site(con, needed=2, orbits=True)
     everywhere = np.s_[:, :], 5.0
@@ -430,6 +468,57 @@ def test_only_a_step_to_high_severity_is_news(con, busy):
     assert site.see("2025-01-06", site.scene((HERE, 4.9))) == []
     assert site.last[0].severity == "medium"
     assert site.see("2025-01-11", site.scene((HERE, 9.0))) == [("stronger", "confirmed")]
+
+
+@pytest.fixture
+def looked_back(monkeypatch):
+    """Says how many dates before the change there are to compare it with."""
+    past = []
+    monkeypatch.setattr(alerting, "history", lambda *a: past)
+
+    def now(n, area_m2=1000.0):
+        past[:] = [{"at": f"2023-{1 + i % 12:02d}-{1 + i // 12:02d}T00:00:00Z", "score": 3.1,
+                    "area_m2": area_m2} for i in range(n)]
+    now(3)
+    return now
+
+
+def test_a_look_back_does_not_make_a_change_worse_than_it_was(con, looked_back):
+    """Everybody heard "change is now high severity" on the night after they had asked for a
+    look at earlier years, about a clearing that had lain there unchanged for weeks."""
+    site, clearing = Site(con), (HERE, 5.0)
+    assert site.see("2025-01-01", site.scene(clearing)) == [("opened", "confirmed")]
+    assert site.last[0].severity == "medium", "2.8% of the site"
+    looked_back(100)
+    assert site.see("2025-01-06", site.scene(clearing)) == []
+    assert site.see("2025-01-11", site.scene((HERE, 4.9))) == []
+    assert site.last[0].severity == "high", "but the next news about it will say so"
+
+
+def test_a_change_that_does_get_worse_is_news_after_a_look_back_as_well(con, looked_back):
+    site = Site(con)
+    site.see("2025-01-01", site.scene((HERE, 3.05)))
+    looked_back(100, area_m2=1e9)
+    assert site.see("2025-01-06", site.scene((HERE, 3.05))) == []
+    assert site.see("2025-01-11", site.scene((HERE, 9.0))) == [("stronger", "confirmed")]
+    assert alerting.lead(site.last[0], alerting.Proof(1)) == (
+        "This event is now more severe than before.")
+
+
+def test_what_nobody_was_told_because_little_was_known_is_told_after_a_look_back(
+        con, looked_back, setting):
+    """Somebody wants to hear of what is severe. With three images to compare it with nobody
+    could say that it is."""
+    setting("notify_min_severity", "high")
+    site, clearing = Site(con), (HERE, 5.0)
+    site.see("2025-01-01", site.scene(clearing))
+    assert _told(con, 1, db.now()) == ("below the high severity you asked for", False)
+    looked_back(100)
+    assert site.see("2025-01-06", site.scene(clearing)) == [("stronger", "confirmed")]
+    assert alerting.lead(site.last[0], alerting.Proof(1)) == (
+        "With more images to compare it with, this change is more unusual than it seemed at "
+        "first.")
+    assert _told(con, 1, db.now()) == ("opened", True)
 
 
 def test_a_step_past_the_bar_somebody_set_is_news_too(con, busy, setting):
@@ -858,13 +947,17 @@ def test_history_counts_each_date_once_however_often_it_was_scored(con):
     assert len(alerting.history(con, site.methodology, "2025-02-01")) == 1
 
 
-def test_history_leaves_out_what_an_earlier_version_measured(con):
-    site = Site(con)
-    for n in range(1, 5):
+def test_history_leaves_out_what_an_earlier_version_measured_on_another_scale(con):
+    """With version 2.1 nothing but the start-up had changed, and the severity of a change was
+    judged by its size alone once more, beside a hundred dates to compare it with."""
+    site, now = Site(con), types.SimpleNamespace(id="d", version="1.2")
+    for n in range(1, 6):
         site.see(f"2025-01-0{n}", site.scene((HERE, 2.0)))
     con.execute("UPDATE run SET detector_version='0.9' WHERE sensed_at<'2025-01-03'")
-    assert len(alerting.history(con, site.methodology, "2025-02-01", "1")) == 2
-    assert len(alerting.history(con, site.methodology, "2025-02-01")) == 4
+    con.execute("UPDATE run SET detector_version='1.1' WHERE sensed_at LIKE '2025-01-03%'")
+    known = alerting.history(con, site.methodology, "2025-02-01", now)
+    assert [h["at"][:10] for h in known] == ["2025-01-03", "2025-01-04", "2025-01-05"]
+    assert len(alerting.history(con, site.methodology, "2025-02-01")) == 5
 
 
 # --- rule 5: telling someone --------------------------------------------------------------

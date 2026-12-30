@@ -1,5 +1,6 @@
 """What the screens are told. Did anything change, and would I know if it had?"""
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -637,23 +638,33 @@ def test_the_small_chart_only_shows_what_was_watched(client, records):
     assert [(r["area"], r["alert"]) for r in recent] == [(20.0, False), (30.0, True)]
 
 
-def test_results_that_cannot_be_compared_are_told_apart(client, records):
+def test_results_that_cannot_be_compared_are_told_apart(client, records, monkeypatch):
     """After an update the chart of a ruined town fell from 1,100 hectares to 20 for four weeks,
     and nothing had been rebuilt."""
     site, con = records.site(), records.con
+    det = status.DETECTORS["harmonic_residual"]
+
+    def updated(version):
+        monkeypatch.setattr(type(det), "spec", replace(det.spec, version=version))
 
     def judged(day, version, area, **kw):
         run = records.run(site, day, changed_area_m2=area, **kw)
-        con.execute("UPDATE run SET detector_version=? WHERE id=?", (version, run))
+        con.execute("UPDATE run SET detector_id='harmonic_residual', detector_version=?"
+                    " WHERE id=?", (version, run))
 
     def chart():
         return [(r["area"], r["older"]) for r in status.history(con, site["mid"])]
 
     def small_chart():
         return [r["area"] for r in look(client)["sites"][0]["methods"][0]["recent"]]
+    updated("2.1")
     judged("2025-05-01", "2.0", 20.0)
     judged("2025-05-06", "2.1", 21.0)
     assert chart() == [(20.0, False), (21.0, False)] and small_chart() == [20.0, 21.0]
+    # Nothing has been judged by the new version yet. The settings of the site offered to count
+    # events in results that it cannot make anything of.
+    updated("3.1")
+    assert chart() == [(20.0, True), (21.0, True)] and small_chart() == [20.0, 21.0]
     # Looked back at by the new version, before it has judged a new image.
     judged("2025-04-01", "3.0", 1100.0, kind="backtest")
     assert chart() == [(1100.0, False), (20.0, True), (21.0, True)] and small_chart() == []
@@ -688,6 +699,10 @@ def test_the_first_news_after_an_update_may_be_old(records):
 
     # Until it is confirmed, it goes on being the first news. Then the ground is what is new.
     event, first = records.event(site, "2025-05-06"), judged("2025-05-06")
+    assert fresh("2025-05-30", event=known), (
+        "a clearing was said to have grown, because it took the new version some images to see "
+        "all of it")
+    assert not fresh("2025-08-20", event=known), "by now it knows that ground"
     records.alert(site, "2025-05-06", event=event, run=first, confidence="provisional")
     assert fresh("2025-05-11", event=event) and not fresh("2025-05-11")
     records.alert(site, "2025-05-11", event=event, run=judged("2025-05-11"), reason="confirmed")

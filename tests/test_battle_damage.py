@@ -491,7 +491,7 @@ def _change(client, con, m, **params):
 
 def _known(con, m):
     """The orbits that a site knows from before the fighting."""
-    return pwtt.orbits((pipeline._baseline_meta(con, m["baseline_artifact_id"])
+    return pwtt.orbits((baseline.meta(con, m["baseline_artifact_id"])
                         or {"bands": ()})["bands"])
 
 
@@ -1351,10 +1351,11 @@ def test_a_wrong_date_that_was_corrected_leaves_no_problem_behind(town, client):
     right, first = json.loads(m["params_json"])["war_start"], m["baseline_artifact_id"]
     _change(client, con, m, war_start="2014-03-01")
     m = _work(con, m)
-    assert "there is no radar image of this site" in _problems(con)["BASELINE_TOO_SHORT", "error"]
+    said = _problems(con)["BASELINE_TOO_SHORT", "warning"]
+    assert "there is no radar image of this site" in said
     job = con.execute("SELECT * FROM job WHERE kind='reanalyse' ORDER BY id DESC").fetchone()
-    assert job["progress_note"].endswith(
-        "Until then, it goes on with what it learned before.")
+    for text in (said, job["progress_note"]):
+        assert text.endswith("Watching goes on with what was learned before.")
     assert _went_by(con) == {(right, first)}
     _change(client, con, m, war_start=right)
     m = _work(con, m)
@@ -1480,13 +1481,17 @@ def test_what_an_earlier_version_measured_is_not_compared_with(town, client):
                                                 *_grid_of(con, last))))
     p = con.execute("SELECT * FROM project").fetchone()
     n = len(_counting(con))
-    assert grid and before() == n == pipeline.rehearse(con, p, m, {})["images"]
+    def tried():
+        return len(pipeline.rehearse(con, p, m, {})["images"])
+    assert grid and before() == n == tried()
+    con.execute("UPDATE run SET detector_version='3.9' WHERE id=?", (last["id"],))
+    assert before() == n == tried(), "only the first number says that the scores mean another thing"
     con.execute("UPDATE run SET detector_version='1.9' WHERE id=?", (last["id"],))
-    assert before() == n - 1 == pipeline.rehearse(con, p, m, {})["images"]
+    assert before() == n - 1 == tried()
     # Nor with one that had nothing to judge. The first version stored "nothing differed".
     con.execute("UPDATE run SET detector_version='2.0', summary_json=json_set(summary_json,"
                 " '$.valid_pixels', 0) WHERE id=?", (last["id"],))
-    assert before() == n - 1 == pipeline.rehearse(con, p, m, {})["images"]
+    assert before() == n - 1 == tried()
 
 
 def _grid_of(con, run):

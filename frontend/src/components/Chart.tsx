@@ -51,10 +51,11 @@ export function usePeriod(items: Result[]) {
 /** Every image a method looked at, on a time line: how much of the site differed from normal,
  *  or how strongly. Images that showed nothing usable are marked too, because a gap would
  *  look like a quiet time. */
-export function Chart({ method, items, measure, since, until, told, table }: {
+export function Chart({ method, items, measure, since, until, tried, table }: {
   method: Method; items: Result[]; measure: Measure; since: number; until: number;
-  /** Dates that other settings would have reported something on, in place of the alerts. */
-  told?: string[];
+  /** Instead of the alerts: the images that other settings were tried on, and those of them
+   *  that would have been reported. */
+  tried?: { images: string[]; told: string[] };
   table?: boolean;
 }) {
   const [box, width] = useWidth<HTMLDivElement>();
@@ -87,7 +88,7 @@ export function Chart({ method, items, measure, since, until, told, table }: {
       <p className="legend">
         <span><i className="key" />{measure === "area" ? "Ground that differs from normal"
           : "The strongest change on the image"}</span>
-        <span><i className="key hit" />{told ? "Would have been reported"
+        <span><i className="key hit" />{tried ? "Would have been reported"
           : "An alert was raised"}</span>
         <span><i className="key off" />Could not be used</span>
         {marks.some((m) => m.older)
@@ -118,7 +119,7 @@ export function Chart({ method, items, measure, since, until, told, table }: {
             </>}
             {marks.map((m, i) => {
               const on = i === at ? " on" : "";
-              const hit = ((told ? told.includes(m.t) : m.alerts.length) ? " hit" : "")
+              const hit = ((tried ? tried.told.includes(m.t) : m.alerts.length) ? " hit" : "")
                 + (m.older ? " older" : "");
               if (m.y === null)
                 return <line key={m.run} className={`off${on}`} x1={m.x} x2={m.x}
@@ -139,9 +140,9 @@ export function Chart({ method, items, measure, since, until, told, table }: {
             </>}
           </svg>
         )}
-        {shown && <Tip m={shown} method={method} width={width} said={!told || shown.status !== "ok"
-          ? outcome(shown) : told.includes(shown.t) ? "Would have been reported"
-          : shown.older ? "Not tried" : "Nothing to report"} />}
+        {shown && <Tip m={shown} method={method} width={width} said={!tried || shown.status !== "ok"
+          ? outcome(shown) : tried.told.includes(shown.t) ? "Would have been reported"
+          : tried.images.includes(shown.t) ? "Nothing to report" : "Not tried"} />}
       </div>
       {width > 0 && !marks.length && <p className="dim">No image in this period.</p>}
       {table && marks.length > 0 && (

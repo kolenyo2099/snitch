@@ -240,6 +240,8 @@ def test_a_pause_takes_back_the_check_that_waits(client):
     p = make(client, start=True)
     client.post(f"{V1}/projects/{p['uuid']}/pause")
     assert jobs() == []
+    r = client.post(f"{V1}/projects/{p['uuid']}/run-now")
+    assert r.status_code == 409 and "paused" in r.json()["detail"] and jobs() == []
 
 
 def test_a_site_whose_schedule_cannot_be_read_says_so_once_it_is_started(client):
@@ -382,6 +384,23 @@ def test_looking_back_does_not_stop_the_watch(client):
     client.post(f"{V1}/projects/{draft['uuid']}/backtest")
     assert client.get(f"{V1}/projects/{draft['uuid']}").json()["state"]["title"] \
         == "Looking back"
+
+
+def test_a_look_back_that_waits_still_takes_another_number_of_years(client):
+    """The second wish was dropped, and the page said "Started"."""
+    url = f"/api/v1/projects/{make(client)['uuid']}/backtest"
+
+    def asked():
+        (_, wanted, _), = jobs("backtest")
+        return wanted["years"]
+    first = client.post(url, params={"years": 1}).json()
+    assert client.post(url, params={"years": 5}).json()["job_id"] == first["job_id"]
+    assert asked() == 5
+    db.connect().execute("UPDATE job SET status='leased' WHERE kind='backtest'")
+    assert client.post(url, params={"years": 5}).status_code == 202, "that is under way"
+    r = client.post(url, params={"years": 2})
+    assert r.status_code == 409 and "looking back already" in r.json()["detail"]
+    assert asked() == 5
 
 
 def test_the_look_back_of_one_method_is_not_the_other_ones(client):

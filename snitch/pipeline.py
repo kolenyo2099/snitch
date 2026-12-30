@@ -35,8 +35,10 @@ EPOCH = datetime(2015, 1, 1, tzinfo=timezone.utc)
 LOOK_BACK = timedelta(days=30)
 #: After a long outage, how much of the gap is worth catching up on.
 CATCH_UP = timedelta(days=90)
-#: How long to wait for the tile that covers the rest of the site.
-NEIGHBOUR_WAIT = timedelta(hours=12)
+#: How long to wait for the tile that covers the rest of the site, once the first one is listed.
+#: Of 359 passes in autumn 2026 the last tile came up to 2.3 hours after the first at Earth Search,
+#: and up to 8.6 at the Planetary Computer.
+NEIGHBOUR_WAIT = timedelta(hours=10)
 #: A site without enough clear images to learn from is asked about again this often.
 BASELINE_RETRY = timedelta(days=7)
 #: A radar satellite is back on the same orbit after twelve days. Before that nobody can say
@@ -210,7 +212,7 @@ def _learned_orbits(con, det, baseline_id: int | None) -> set | None:
     """The orbits a method can judge, if it is one that need not keep to the site's own."""
     if not det.spec.every_orbit:
         return None
-    return pwtt.orbits((_baseline_meta(con, baseline_id) or {"bands": ()})["bands"])
+    return pwtt.orbits((bl.meta(con, baseline_id) or {"bands": ()})["bands"])
 
 
 def _floor(recipe) -> float:
@@ -231,10 +233,11 @@ def poll(con, job, payload):
     methodologies may want different sensors and admit different scenes."""
     project = con.execute("SELECT * FROM project WHERE id=?",
                           (payload["project_id"],)).fetchone()
-    if project is None or project["status"] == "deleted" or (
+    if project is None or project["status"] in ("deleted", "paused") or (
             payload.get("scheduled") and project["status"] != "active"):
         return {"enqueued": 0, "skipped": project["status"] if project else "deleted"}
     db.drop_orphans(con, project["id"])
+    _report_gap(con, project)
     wanted = payload.get("methodology_id")
     ids = [r["id"] for r in db.ensure_methodologies(con, project["id"])
            if wanted in (None, r["id"]) and r["status"] != db.OFF]
@@ -255,6 +258,20 @@ def poll(con, job, payload):
     return {"enqueued": total}
 
 
+def _report_gap(con, project) -> None:
+    """Snitch does not make up for more than so much of an outage. What it leaves out must not
+    look like a quiet time."""
+    last = con.execute("SELECT MAX(updated_at) t FROM job WHERE kind='poll' AND project_id=? AND"
+                       " status='done'", (project["id"],)).fetchone()["t"]
+    since = _now() - CATCH_UP
+    if last and _dt(last) < since:
+        db.diagnostic(con, "NOT_WATCHED", "info",
+                      f"Nobody looked at the images from {last[:10]} to {since:%Y-%m-%d}, because "
+                      "Snitch was off or this site was paused. What changed in that time and is "
+                      "still there shows on the next images. What came and went was missed.",
+                      project_id=project["id"])
+
+
 def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> int:
     p, m, recipe, det, params, aoi = _ctx(con, project_id, methodology_id)
     if det.spec.needs_baseline and not m["baseline_artifact_id"]:
@@ -271,8 +288,8 @@ def _poll_one(con, job, project_id: int, methodology_id: int, patient: bool) -> 
     # What new images are judged together with has to be there. It is not on a new site, nor
     # where the method has got a new version since, nor after an outage while it was read.
     reach = timedelta(days=det.spec.together_with_days)
-    alone = bool(reach) and not _outdated(
-        det, _baseline_meta(con, m["baseline_artifact_id"]) or {}) and (
+    alone = bool(reach) and not bl.outdated(
+        det.spec, bl.meta(con, m["baseline_artifact_id"]) or {}) and (
             not last or _judged_by_another_version(con, det, m["id"], news - reach)
             or _some_unread(con, det, m["id"], news - reach))
     if alone:
@@ -419,7 +436,7 @@ def _admit(con, project, recipe, scenes, methodology_id: int, patient: bool = Fa
                 for name, at in done):
             continue
         cover = geo.coverage(s.footprints, aoi)
-        if cover < 0.99 and _now() - s.at < NEIGHBOUR_WAIT:
+        if cover < 0.99 and _now() - s.listed < NEIGHBOUR_WAIT:
             continue
         if cover < floor:
             _write_observation(con, project, s, valid_fraction=0.0, mask_summary={},
@@ -703,6 +720,23 @@ def _shows_other_ground(con, project, scene, data: dict, usual, read) -> str | N
     return explain.other_ground(far * abs(data["_transform"].a))
 
 
+def _still_there(con, project) -> None:
+    """A look at the past takes hours at a large site, and those of other sites wait for it. So
+    it ends if somebody deletes the site meanwhile."""
+    if con.execute("SELECT status FROM project WHERE id=?",
+                   (project["id"],)).fetchone()["status"] == "deleted":
+        raise worker.NobodyAsks
+
+
+def _images(con, job, project, recipe, adapter, scenes: list):
+    """Read these one after the other: (scene, look, why it could not be read)."""
+    for i, (s, look, error) in enumerate(_ahead(
+            scenes, lambda s: _read(project, recipe, adapter, s), _readers(adapter))):
+        _still_there(con, project)
+        db.progress(con, job, i, len(scenes), f"Image of {s.datetime[:10]}")
+        yield s, look, error
+
+
 def _ahead(items, read, readers: int = 1):
     """Yield (item, result, error) in order, with the next few already being read. Nearly
     all the time of a long job is spent waiting for the network."""
@@ -889,20 +923,22 @@ def _saturation(data: dict, threshold: float = 0.05) -> tuple[float, list[str]]:
 def _nearby_scores(con, det, methodology_id: int, sensed_at: str, transform, shape,
                    limit: int = 5, later: bool = False):
     """The dates before this one, or after it, nearest first: when, from which orbit, and the
-    scores, where they were made on the same grid by the same version of the method. The same
-    overpass under another name is not another date: a look at the past may have read it from a
-    different source."""
+    scores, where they were made on the same grid and mean the same as those of this version of
+    the method. The same overpass under another name is not another date: a look at the past may
+    have read it from a different source."""
     import rasterio
     side, order, edge = ((">", "ASC", adapters.SAME_PASS) if later else
                          ("<", "DESC", -adapters.SAME_PASS))
     last = None
     for r in con.execute(
-            "SELECT run.sensed_at, run.score_raster_id, o.relative_orbit FROM run"
+            "WITH mine(detector_id, detector_version) AS (VALUES (?, ?))"
+            " SELECT run.sensed_at, run.score_raster_id, o.relative_orbit FROM run JOIN mine"
             " LEFT JOIN observation o ON o.id=run.target_observation_id"
-            f" WHERE run.methodology_id=? AND run.detector_version=? AND {db.judged_run()}"
-            f" AND run.score_raster_id IS NOT NULL AND run.sensed_at{side}?"
-            f" AND {db.live_run(of_version=True)} ORDER BY run.sensed_at {order} LIMIT ?",
-            (methodology_id, det.spec.version, _iso(_dt(sensed_at) + edge), limit)).fetchall():
+            f" WHERE run.methodology_id=? AND {db.comparable('run', 'mine')} AND"
+            f" {db.judged_run()} AND run.score_raster_id IS NOT NULL AND run.sensed_at{side}?"
+            f" AND {db.live_run(alike=True)} ORDER BY run.sensed_at {order} LIMIT ?",
+            (det.spec.id, det.spec.version, methodology_id, _iso(_dt(sensed_at) + edge),
+             limit)).fetchall():
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path) or (
                 last and abs(_dt(r["sensed_at"]) - last) <= adapters.SAME_PASS):
@@ -930,11 +966,13 @@ def rehearse(con, p, m, *versions: dict) -> dict:
     det = DETECTORS[recipe["detector"]]
     polarity, looks, grid = det.spec.score_polarity, [], None
     for r in con.execute(
-            "SELECT run.sensed_at, run.score_raster_id, run.summary_json, o.relative_orbit FROM"
-            " run LEFT JOIN observation o ON o.id=run.target_observation_id"
-            f" WHERE run.methodology_id=? AND run.detector_version=? AND {db.judged_run()}"
-            f" AND run.score_raster_id IS NOT NULL AND {db.live_run(of_version=True)}"
-            " ORDER BY run.sensed_at DESC", (m["id"], det.spec.version)):
+            "WITH mine(detector_id, detector_version) AS (VALUES (?, ?))"
+            " SELECT run.sensed_at, run.score_raster_id, run.summary_json, o.relative_orbit"
+            " FROM run JOIN mine LEFT JOIN observation o ON o.id=run.target_observation_id"
+            f" WHERE run.methodology_id=? AND {db.comparable('run', 'mine')} AND"
+            f" {db.judged_run()} AND run.score_raster_id IS NOT NULL AND"
+            f" {db.live_run(alike=True)} ORDER BY run.sensed_at DESC",
+            (det.spec.id, det.spec.version, m["id"])):
         path = artifacts.local_path(con, r["score_raster_id"])
         if not path or not os.path.exists(path):
             continue
@@ -948,9 +986,8 @@ def rehearse(con, p, m, *versions: dict) -> dict:
         if (len(looks) + 1) * looks[0][1].size > REHEARSED_PX:
             break
     looks.reverse()
-    out = {"images": len(looks), "from": looks[0][0] if looks else None,
-           "to": looks[-1][0] if looks else None, "results": []}
-    past = alerting.history(con, m["id"], "9999", det.spec.version)
+    out = {"images": [at for at, *_ in looks], "results": []}
+    past = alerting.history(con, m["id"], "9999", det.spec)
     for params in versions:
         def dates():
             for at, score, aux, orbit in looks:
@@ -1052,15 +1089,17 @@ def _from_a_stand_in(project, recipe, meta: dict, look: Look) -> bool:
     return meta.get("adapter") not in (None, look.adapter) and usual[:1] == [look.adapter]
 
 
-def _outdated(det, meta: dict) -> bool:
-    """Learned by an earlier version of the method, which described normal in other terms."""
-    return (meta.get("detector_id"), meta.get("detector_version")) != \
-        (det.spec.id, det.spec.version)
+def _fell_short(con, project, m, recipe, det, reason: str, detail: dict) -> None:
+    """There is too little to learn from. Nothing is watched then, unless this was tried once
+    more and the method still has what it learned before."""
+    known = bl.meta(con, m["baseline_artifact_id"])
+    goes_on = known is not None and not bl.outdated(det.spec, known)
+    db.condition(con, "BASELINE_TOO_SHORT", "warning" if goes_on else "error",
+                 f"{reason} {_GOES_ON}" if goes_on else reason, project_id=project["id"],
+                 key=recipe["id"], detail=detail)
 
 
-def _baseline_meta(con, artifact_id: int | None) -> dict | None:
-    row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (artifact_id,)).fetchone()
-    return json.loads(row["meta_json"]) if row else None
+_GOES_ON = "Watching goes on with what was learned before."
 
 
 def _request_baseline(con, project, m, before: str | None = None,
@@ -1074,8 +1113,8 @@ def _request_baseline(con, project, m, before: str | None = None,
     if (m["baseline_error"] or not blocked) and _just_learned(m):
         return False
     payload = {"project_id": project["id"], "methodology_id": m["id"]}
-    db.enqueue(con, "baseline", {**payload, **({"before": before} if before else {}),
-                                 **({"then_poll": True} if blocked else {})}, project["id"])
+    db.enqueue(con, "baseline", {**payload, **({"before": before} if before else {})},
+               project["id"])
     return True
 
 
@@ -1084,10 +1123,10 @@ def _learn_what_is_missing(con, project, m, det, params) -> None:
     If the archive was down just then, somebody has to come back to it, or the date they
     corrected would count for nothing for ever. That there simply are not enough images is an
     answer, though, and not asked again."""
-    meta = _baseline_meta(con, m["baseline_artifact_id"]) or {}
+    meta = bl.meta(con, m["baseline_artifact_id"]) or {}
     if meta.get("unread"):
         _request_baseline(con, project, m, blocked=False)
-    if _outdated(det, meta) or not _learned_otherwise(det, meta, params) or \
+    if bl.outdated(det.spec, meta) or not _learned_otherwise(det, meta, params) or \
             db.pending(con, "reanalyse", project["id"], methodology_id=m["id"]):
         return
     last = con.execute("SELECT status FROM job WHERE kind='reanalyse' AND project_id=? AND"
@@ -1131,7 +1170,8 @@ def fit_baseline(con, job, payload):
         if changed and not db.pending(con, "reanalyse", p["id"], methodology_id=m["id"]):
             db.enqueue(con, "reanalyse", {"project_id": p["id"],
                                           "methodology_id": m["id"]}, p["id"])
-    if payload.get("then_poll"):
+    # Images may have been waiting for this.
+    if con.execute("SELECT 1 FROM project WHERE id=? AND status='active'", (p["id"],)).fetchone():
         scheduler.check_now(con, p["id"])
     return out
 
@@ -1145,12 +1185,12 @@ def _go_by(con, methodology_id: int, out: dict) -> None:
             "UPDATE project_methodology SET baseline_artifact_id=?, baseline_start=?,"
             " baseline_end=?, baseline_error=NULL,"
             " baseline_attempted_at=?, updated_at=? WHERE id=?",
-            (out["artifact_id"], *out["dates"], db.now(), db.now(), methodology_id))
+            (out["artifact_id"], *out["dates"], _iso(_now()), db.now(), methodology_id))
         _set_params(con, methodology_id, out["notes"])
     else:
         con.execute("UPDATE project_methodology SET baseline_error=?,"
                     " baseline_attempted_at=?, updated_at=? WHERE id=?",
-                    (out["reason"], db.now(), db.now(), methodology_id))
+                    (out["reason"], _iso(_now()), db.now(), methodology_id))
 
 
 def _shaping(det, params: dict) -> dict:
@@ -1162,7 +1202,7 @@ def _shaping(det, params: dict) -> dict:
 def _learned_otherwise(det, meta: dict, params: dict) -> bool:
     """Learned with other settings than these, or by an earlier version of the method."""
     wanted = _shaping(det, params)
-    return _outdated(det, meta) or (meta.get("settings") or wanted) != wanted
+    return bl.outdated(det.spec, meta) or (meta.get("settings") or wanted) != wanted
 
 
 def _set_params(con, methodology_id: int, values: dict) -> None:
@@ -1198,10 +1238,9 @@ def _fit_baseline(con, job, p, m, recipe, det, params, end: datetime, live: bool
 
 def _learn_normal(con, job, p, m, recipe, det, params, end: datetime, live: bool) -> dict:
     """What the site looks like in every season, by the images of its last years."""
-    def no(reason: str, learned_from: int = 0, remedy: str | None = None) -> dict:
+    def no(reason: str, learned_from: int = 0, **detail: str) -> dict:
         if live:
-            db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"],
-                         key=recipe["id"], detail={"remedy": remedy} if remedy else None)
+            _fell_short(con, p, m, recipe, det, reason, detail)
         stack.close()
         return {"fitted": False, "observations": learned_from, "reason": reason}
     spec = recipe.get("baseline", {})
@@ -1230,9 +1269,7 @@ def _learn_normal(con, job, p, m, recipe, det, params, end: datetime, live: bool
         looks = [s for s in _looks(con, p, recipe, scenes)
                  if _covers(p, recipe, s) and not constellation.fault(s)]
         found, matched = found + len(scenes), matched + len(looks)
-        for i, (s, look, error) in enumerate(_ahead(
-                looks, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
-            db.progress(con, job, i, len(looks), f"Image of {s.datetime[:10]}")
+        for s, look, error in _images(con, job, p, recipe, adapter, looks):
             if error is not None:
                 unread, why_unread = unread + 1, error
                 log.warning("baseline scene skipped", extra={"extra": {
@@ -1244,7 +1281,7 @@ def _learn_normal(con, job, p, m, recipe, det, params, end: datetime, live: bool
                     try:
                         trees, mapped = landcover.trees(*grid, end.year - 1)
                     except LookupError as e:
-                        return no(str(e), remedy=_NO_FOREST)
+                        return no(str(e), title="No map of forest", remedy=_NO_FOREST)
                 look.data["_trees"] = trees
             if frame:
                 if frame.shows_other_ground(look.data):
@@ -1255,7 +1292,7 @@ def _learn_normal(con, job, p, m, recipe, det, params, end: datetime, live: bool
             if trees is not None and not look.data["_scoreable_fraction"]:
                 return no(f"There is no forest at this site that could be watched. By the "
                           f"{landcover.SOURCE} there were no trees here in {mapped}, or only on "
-                          "steep ground.", remedy=_NO_FOREST)
+                          "steep ground.", title="No forest at this site", remedy=_NO_FOREST)
             if look.valid_fraction < _floor(recipe):
                 continue
             if frame:
@@ -1291,7 +1328,8 @@ def _learn_normal(con, job, p, m, recipe, det, params, end: datetime, live: bool
                   f"Found {len(clear)} {kind} of this site from before {end.date()}; "
                   f"{recipe['display_name']} needs at least {fewest}, and works best with "
                   f"{need}.")
-        return no(reason, len(clear), _OTHER_ORBIT if recipe["sensor"] == "S1" else None)
+        return no(reason, len(clear),
+                  **{"remedy": _OTHER_ORBIT} if recipe["sensor"] == "S1" else {})
     db.progress(con, job, len(stack), len(stack), "Working out what is normal in each season…")
     crs, transform = last.data["_crs"], last.data["_transform"]
     tells = det.reference(trees) if trees is not None else None
@@ -1338,8 +1376,7 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
 
     def no(reason: str, remedy: str | None = None) -> dict:
         if live:
-            db.condition(con, "BASELINE_TOO_SHORT", "error", reason, project_id=p["id"],
-                         key=recipe["id"], detail={"remedy": remedy} if remedy else None)
+            _fell_short(con, p, m, recipe, det, reason, {"remedy": remedy} if remedy else {})
         return {"fitted": False, "observations": 0, "reason": reason}
     db.progress(con, job, 0, None, "Looking up which images exist…")
     adapter, scenes = _search(con, p, recipe, since, war)
@@ -1352,9 +1389,7 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
     before: dict[int, pwtt.Before] = {}
     lately: dict[int, deque] = {}
     used, built, last, unread, why_unread = [], None, None, Counter(), None
-    for i, (s, look, error) in enumerate(_ahead(
-            enough, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
-        db.progress(con, job, i, len(enough), f"Image of {s.datetime[:10]}")
+    for s, look, error in _images(con, job, p, recipe, adapter, enough):
         if error is not None:
             unread[s.relative_orbit] += 1
             why_unread = error
@@ -1398,7 +1433,7 @@ def _learn_undamaged(con, job, p, m, recipe, det, params, live: bool) -> dict:
     # Those that would be known if everything could be read.
     missing = {o: n for o, n in unread.items() if o not in known
                and n + (before[o].images if o in before else 0) >= fewest}
-    have = _baseline_meta(con, m["baseline_artifact_id"] if live else None)
+    have = bl.meta(con, m["baseline_artifact_id"] if live else None)
     had = (set() if not have or _learned_otherwise(det, have, params)
            else pwtt.orbits(have["bands"]))
     if had & missing.keys():        # this was to add an orbit, not to lose one
@@ -1518,13 +1553,13 @@ def _learn_sky(stack, looks: list[Look], last: Look) -> dict:
 
 # --- the radar half of the construction method -------------------------------
 
-def _radar_scenes(con, project, start: datetime, end: datetime):
+def _radar_scenes(con, project, start: datetime, end: datetime, learned: set | None = None):
     if not config.get("adapters.planetary.enabled", True):
         raise RuntimeError("the only source of radar images is switched off under Settings")
     adapter = adapters.get_adapter("planetary")
     scenes = adapter.search(json.loads(project["aoi_geojson"]), start, end,
                             collection=adapters.COLLECTIONS["S1"])
-    return adapter, [s for s in _looks(con, project, {"sensor": "S1"}, scenes)
+    return adapter, [s for s in _looks(con, project, {"sensor": "S1"}, scenes, learned)
                      if not constellation.fault(s)]
 
 
@@ -1574,7 +1609,8 @@ def _add_radar_baseline(con, project, recipe, det, fitted, start, end, like: Loo
                                           adapter_name=adapter.name))
         if len(stack) >= MIN_RADAR:
             levels = det.radar_levels(stack.sample())
-            radar = bl.fit(lambda scenes: det.fit_radar_baseline(scenes, levels), stack)
+            radar = bl.fit(lambda scenes: det.fit_radar_baseline(scenes, levels), stack,
+                           reach=DETECTORS["wishart_omnibus"].spec.kernel_radius_px)
             shape = stack.shape
             fitted["coef"].update(radar["coef"])
             fitted["sigma"].update(radar["sigma"])
@@ -1625,12 +1661,17 @@ def _knows_radar(base) -> bool:
 def _pair_radar(con, project, recipe, look: Look, base) -> dict | None:
     """Add the radar image nearest in time to ``look``. Returns where it came from."""
     at, usual = look.scene.at, base["coef"]["_RADAR_PLACE"][0]
+    # The site may have been given another orbit since that was learned.
+    learned = {r["relative_orbit"] for r in con.execute(
+        "SELECT DISTINCT relative_orbit FROM observation WHERE id IN"
+        f" (SELECT value FROM json_each(?)) AND {_of_sensor('S1')}",
+        (json.dumps(base["meta"]["observation_ids"]),))}
 
     def read(adapter, scene):
         return _radar_on(project, recipe, adapter, scene, look)
     try:
         adapter, scenes = _radar_scenes(con, project, at - timedelta(days=6),
-                                        at + timedelta(days=6))
+                                        at + timedelta(days=6), learned)
         for scene in sorted(scenes, key=lambda s: abs(s.at - at)):
             image = read(adapter, scene)
             if not _shows_other_ground(con, project, scene, image, usual, read):
@@ -1878,6 +1919,8 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
     kind, supersedes = payload.get("kind", "forward"), payload.get("supersedes")
     if kind == "forward" and m["status"] == db.OFF:
         return {"skipped": "switched off"}
+    if kind == "forward" and p["status"] == "paused":   # the check after the pause finds it again
+        return {"skipped": "paused"}
     if kind == "forward" and not supersedes and _already_scored(con, m["id"], scene):
         return {"skipped": "already scored"}    # the worker died after storing the result
     # It may have waited while another orbit was chosen for the site.
@@ -1896,7 +1939,7 @@ def run_scene(con, job, payload, look: Look | None = None, recent: list | None =
            "supersedes_run_id": supersedes, "compute_backend": "local"}
     try:
         base = bl.load(con, baseline_id) if baseline_id else None
-        if base and _outdated(det, base["meta"]):
+        if base and bl.outdated(det.spec, base["meta"]):
             if kind != "forward":
                 raise ValueError("what is normal here was learned by an earlier version of "
                                  "this method; learn it again first")
@@ -2033,7 +2076,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
     summary = _summary(scored, look, det, ~standing, baseline_id)
     sightings: list[alerting.Sighting] = []
     if kind != "backtest":              # a rehearsal opens no events and alerts nobody
-        past = alerting.history(con, m["id"], scene.datetime, det.spec.version)
+        past = alerting.history(con, m["id"], scene.datetime, det.spec)
         events = alerting.open_events(con, m["id"], scene.datetime, crs, transform, grid,
                                       late=kind == "forward", looks=before, needed=needed)
         sightings = alerting.judge(
@@ -2043,7 +2086,7 @@ def _conclude(con, p, m, recipe, det, params, look: Look, base, scored: Scored, 
             confirms=_own_rule(det, scored.score, params, scored.layers),
             before=before, after=neighbours(later=True) if kind == "forward" else (),
             side=scene.relative_orbit if det.spec.every_orbit else None,
-            apart=alerting.apart(det.spec.id))
+            apart=alerting.apart(det.spec.id), left_out=look.data.get("_left_out"))
         reason = alerting.quiet_reason(sightings, bool(scored.crossing.any()))
     else:
         reason = (None if summary["new_area_m2"] else "continuing" if scored.areas else
@@ -2290,12 +2333,12 @@ def _backtest_baseline(con, job, p, m, recipe, det, params, split: datetime):
     already part of normal. Returns (artifact id, params), or (None, why not)."""
     if det.spec.every_orbit:        # the time before the fighting is the same for every replay
         for have in filter(None, (m["baseline_artifact_id"], m["backtest_baseline_id"])):
-            meta = _baseline_meta(con, have)
+            meta = bl.meta(con, have)
             if not _learned_otherwise(det, meta, params) and not meta.get("unread"):
                 return have, params
     have = None if det.spec.every_orbit else m["backtest_baseline_id"]
     if have:
-        meta = _baseline_meta(con, have)
+        meta = bl.meta(con, have)
         fitted_to = (None if not meta or _lacks_sky(recipe, meta)
                      or _learned_otherwise(det, meta, params) else meta["fitted_to"])
         if fitted_to and -90 <= (split - _dt(fitted_to)).days <= 90:
@@ -2345,10 +2388,7 @@ def _backtest(con, job, p, m, recipe, det, params, payload):
                               _learned_orbits(con, det, baseline_id))
             if s.at >= split and _covers(p, recipe, s) and not settled.get(s.scene_id)]
     counts, last_error, recent = Counter(), None, []
-    for i, (s, look, error) in enumerate(_ahead(
-            todo, lambda s: _read(p, recipe, adapter, s), _readers(adapter))):
-        db.progress(con, job, i, len(todo),
-                    f"Image of {s.datetime[:10]}")
+    for s, look, error in _images(con, job, p, recipe, adapter, todo):
         if _already_scored(con, m["id"], s):        # monitoring came first, a moment ago
             continue
         try:
@@ -2410,7 +2450,7 @@ def reanalyse(con, job, payload):
         describes the view from another orbit."""
         used = json.loads(r["summary_json"] or "{}").get("baseline_artifact_id")
         used = renewed.get(used, used)
-        if used and not _learned_otherwise(det, _baseline_meta(con, used) or {}, params):
+        if used and not _learned_otherwise(det, bl.meta(con, used) or {}, params):
             return used
         if recipe["sensor"] == "S1" and not det.spec.every_orbit and \
                 r["relative_orbit"] != p["s1_relative_orbit"]:
@@ -2432,6 +2472,7 @@ def reanalyse(con, job, payload):
         (m["id"],)) if not done(r)]
     n = failures = apart = 0
     for r in rows:
+        _still_there(con, p)
         db.progress(con, job, n + failures + apart, len(rows),
                     f"Image of {r['sensed_at'][:10]}")
         baseline_id = learned_from(r)
@@ -2479,7 +2520,7 @@ def _learn_again(con, job, p, m, recipe, det, params: dict, asked: bool | None
         have = m[column]
         if not have or have in renewed:
             continue
-        meta, live = _baseline_meta(con, have), column == "baseline_artifact_id"
+        meta, live = bl.meta(con, have), column == "baseline_artifact_id"
         if not _learned_otherwise(det, meta, params) and not meta.get("unread") and \
                 not (asked and not meta.get("settings")):
             if live:        # what was tried in between is no problem any more
@@ -2491,8 +2532,7 @@ def _learn_again(con, job, p, m, recipe, det, params: dict, asked: bool | None
             return renewed, out["reason"]
         if not out["fitted"]:
             if live:
-                return renewed, (f"{out['reason']} Until then, it goes on with what it learned "
-                                 "before.")
+                return renewed, f"{out['reason']} {_GOES_ON}"
             continue
         renewed[have] = out["artifact_id"]
         if live:

@@ -4,6 +4,7 @@ looked back at, or until weeks later, if the method needs several images to be s
 Reads only."""
 from __future__ import annotations
 import json
+from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -17,6 +18,11 @@ from .recipes import REGISTRY as RECIPES
 #: Where less than this share of a change is to be seen, it is not there yet. Between this and
 #: half of it, it is under way.
 CLEARLY_NOT = 0.2
+
+#: So long after a new version of a method has taken over, what it says for the first time about an
+#: event from before may still be what it sees better. The forest method adds up its evidence over
+#: about two months.
+TAKING_OVER = timedelta(days=90)
 
 
 def dated(con, first) -> dict:
@@ -42,14 +48,23 @@ def newly_judged(con, methodology_id: int, spec, sensed_at: str, incident_id: in
     Once it has confirmed an event, what follows is news about the ground."""
     ask = {"m": methodology_id, "id": spec.id, "version": spec.version, "event": incident_id}
     with_mine = "WITH mine(detector_id, detector_version) AS (VALUES (:id, :version)) "
+    alike = db.comparable("run", "mine")
     said = con.execute(
-        with_mine + "SELECT MIN(alert.sensed_at) first, MAX(alert.confidence='confirmed') sure"
-        f" FROM alert JOIN run ON run.id=alert.run_id JOIN mine ON {db.comparable('run', 'mine')}"
-        " WHERE alert.incident_id=:event", ask).fetchone()
+        with_mine + f"SELECT MIN(alert.sensed_at) FILTER (WHERE {alike}) first,"
+        f" MAX(alert.confidence='confirmed') FILTER (WHERE {alike}) sure,"
+        f" COUNT(*) FILTER (WHERE NOT {alike}) before"
+        " FROM alert JOIN run ON run.id=alert.run_id JOIN mine WHERE alert.incident_id=:event",
+        ask).fetchone()
     if said["sure"]:
         return False
+    if said["before"]:                  # the version before has found it already
+        since = con.execute(
+            with_mine + "SELECT MIN(run.sensed_at) t FROM run JOIN mine WHERE"
+            f" run.methodology_id=:m AND run.kind!='backtest' AND {db.judged_run()} AND {alike}",
+            ask).fetchone()["t"] or sensed_at
+        return datetime.fromisoformat(sensed_at) <= datetime.fromisoformat(since) + TAKING_OVER
     last = con.execute(
-        with_mine + f"SELECT {db.comparable('run', 'mine')} alike FROM run JOIN mine WHERE"
+        with_mine + f"SELECT {alike} alike FROM run JOIN mine WHERE"
         f" run.methodology_id=:m AND run.kind!='backtest' AND {db.judged_run()} AND"
         f" {db.live_run()} AND run.sensed_at<:t ORDER BY run.sensed_at DESC LIMIT 1",
         {**ask, "t": said["first"] or sensed_at}).fetchone()
@@ -99,6 +114,7 @@ def _looks(con, alert, which: str, orbit: int | None = None, echoes: bool = Fals
     """The results that an alert can be compared with. What the radar saw (``echoes``) is only
     comparable within one version."""
     alike = "run.detector_version=its.detector_version" if echoes else db.comparable("run", "its")
+    live = db.live_run(of_version=echoes, alike=not echoes)
     return con.execute(
         "SELECT run.uuid, run.sensed_at, run.kind, a.sha256, o.relative_orbit,"
         " json_extract(run.summary_json, '$.aux.echo_artifact_id') echo,"
@@ -107,7 +123,7 @@ def _looks(con, alert, which: str, orbit: int | None = None, echoes: bool = Fals
         f" FROM run JOIN run its ON its.id=:run AND {alike}"
         " LEFT JOIN artifact a ON a.id=run.score_raster_id"
         " LEFT JOIN observation o ON o.id=run.target_observation_id"
-        f" WHERE run.methodology_id=:m AND {db.judged_run()} AND {db.live_run(of_version=True)}"
+        f" WHERE run.methodology_id=:m AND {db.judged_run()} AND {live}"
         f" AND (:echoes=0 OR echo IS NOT NULL) AND (:orbit IS NULL OR o.relative_orbit=:orbit)"
         f" AND {which}",
         {"m": alert["methodology_id"], "t": alert["sensed_at"], "orbit": orbit,

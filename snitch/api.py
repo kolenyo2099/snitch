@@ -598,7 +598,10 @@ def soft_delete(uuid: str, c=Depends(con)):
 
 @app.post(f"{V1}/projects/{{uuid}}/run-now", status_code=202)
 def run_now(uuid: str, c=Depends(con)):
-    return {"job_id": scheduler.check_now(c, _project(c, uuid)["id"])}
+    p = _project(c, uuid)
+    if p["status"] == "paused":
+        raise HTTPException(409, "This site is paused. Resume it, and it is checked right away.")
+    return {"job_id": scheduler.check_now(c, p["id"])}
 
 
 @app.get(f"{V1}/projects/{{uuid}}/jobs")
@@ -796,8 +799,7 @@ def relearn(uuid: str, methodology_id: int, c=Depends(con)):
         raise HTTPException(400, "This method compares images directly and learns nothing "
                                  "beforehand.")
     if not db.pending(c, "baseline", p["id"], methodology_id=m["id"]):
-        db.enqueue(c, "baseline", {"project_id": p["id"], "methodology_id": m["id"],
-                                   "then_poll": p["status"] == "active"}, p["id"])
+        db.enqueue(c, "baseline", {"project_id": p["id"], "methodology_id": m["id"]}, p["id"])
     return {"ok": True}
 
 
@@ -824,11 +826,17 @@ def start_backtest(uuid: str, years: int | None = None, methodology: int | None 
         warning = (f"The rectangle around this site is {ground:,.0f} km². Looking back that far "
                    f"over it will take about {max(ground * span / 900, 1):.0f} hours. New images "
                    "go first in the meantime.")
-    waiting = c.execute("SELECT id FROM job WHERE kind='backtest' AND project_id=? AND"
-                        " status IN ('queued','leased') AND"
+    waiting = c.execute("SELECT id, payload_json FROM job WHERE kind='backtest' AND project_id=?"
+                        " AND status IN ('queued','leased') AND"
                         " json_extract(payload_json,'$.methodology_id')=?",
                         (p["id"], m["id"])).fetchone()
     if waiting:
+        asked = json.loads(waiting["payload_json"])
+        if asked.get("years") != years and not c.execute(
+                "UPDATE job SET payload_json=? WHERE id=? AND status='queued'",
+                (json.dumps({**asked, "years": years}), waiting["id"])).rowcount:
+            raise HTTPException(409, "Snitch is looking back already. When it is done, you can "
+                                     "start again with another number of years.")
         return {"job_id": waiting["id"], "warning": warning}
     # A site that is being watched goes on being watched.
     c.execute("UPDATE project SET status='calibrating', updated_at=? WHERE id=? AND"

@@ -17,6 +17,9 @@ DIAGNOSTICS = {
     "MISREGISTRATION": ("Image slightly out of place",
                         "Look at the edges of the change first. The image was shifted back "
                         "into place where that improved the match."),
+    "NOT_WATCHED": ("Not watched for a while",
+                    "To see what happened then, look back at earlier years in the settings of "
+                    "this site."),
     "ORBIT_MISMATCH": ("No radar images from the chosen orbit",
                        "The satellite may no longer pass here on this orbit. Choose another "
                        "orbit in the settings of this site."),

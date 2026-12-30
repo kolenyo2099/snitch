@@ -284,6 +284,79 @@ def test_after_two_months_offline_the_gap_is_filled(site):
     assert 64 <= (NOW - oldest).days <= 66
 
 
+@pytest.mark.parametrize("days", [80, 150])
+def test_it_is_said_when_an_outage_was_too_long_to_make_up_for(site, days):
+    """The images of the last 90 days are read. The time before that would have looked quiet."""
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    assert "NOT_WATCHED" not in problems(con), "a new site has missed nothing"
+    con.execute("UPDATE job SET created_at=:t, updated_at=:t", {"t": ago(days).isoformat()})
+    night(con, p)
+    if days < 90:
+        assert "NOT_WATCHED" not in problems(con)
+        return
+    told = problems(con)["NOT_WATCHED"]
+    assert f"from {ago(150):%Y-%m-%d} to {ago(90):%Y-%m-%d}" in told["message"]
+    assert told["severity"] == "info", "watching goes on, and what is still there will show"
+    night(con, p)
+    assert len(con.execute("SELECT 1 FROM diagnostic WHERE code='NOT_WATCHED'").fetchall()) == 1
+
+
+def test_learning_again_that_falls_short_leaves_the_site_watched(site, client):
+    """It said "Not being watched", though watching went on with what had been learned before."""
+    con, sky, _ = site
+    p = _project(con)
+    night(con, p)
+    known = method(con, p)["baseline_artifact_id"]
+    sky.cloudy = lambda day: day < str(ago(5).date())
+    uuid, m = p["uuid"], method(con, p)["id"]
+    assert client.post(f"/api/v1/projects/{uuid}/methodologies/{m}/relearn").status_code == 202
+    _drain(con)
+    assert method(con, p)["baseline_artifact_id"] == known
+    assert client.get(f"/api/v1/projects/{uuid}").json()["state"]["level"] == "watching"
+    told = problems(con)["BASELINE_TOO_SHORT"]
+    assert told["severity"] == "warning"
+    assert told["message"].endswith("Watching goes on with what was learned before.")
+
+
+def test_new_images_are_looked_for_after_every_learning(site, client):
+    """Learning that did not hold anything up was queued already when a check began to wait for
+    it. The check was forgotten, and the images waited until the next day."""
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    db.enqueue(con, "baseline", {"project_id": p["id"], "methodology_id": method(con, p)["id"]},
+               p["id"])
+    con.execute("DELETE FROM run WHERE id=(SELECT MAX(id) FROM run)")
+    before = len(runs(con))
+    _drain(con)
+    assert len(runs(con)) == before + 1
+
+
+def test_a_method_that_learns_anew_after_an_update_does_not_count_as_watching(
+        site, client, monkeypatch):
+    con, sky, pipeline = site
+    p = _project(con)
+    night(con, p)
+    url = f"/api/v1/projects/{p['uuid']}"
+
+    def state():
+        got = client.get(url).json()
+        return got["state"]["level"], got["methods"][0]["state"]
+    assert state() == ("watching", "watching")
+    det = pipeline.DETECTORS["harmonic_residual"]
+    monkeypatch.setattr(type(det), "spec", replace(det.spec, version="9.0"))
+    assert state() == ("watching", "watching"), "the next image sets it off"
+    con.execute("DELETE FROM run WHERE id=(SELECT MAX(id) FROM run)")
+    during = []
+    sky.on_load = lambda scene: during.append(state()) if db.pending(
+        con, "baseline", p["id"]) else None
+    night(con, p)
+    assert set(during) == {("learning", "learning")}
+    assert state() == ("watching", "watching")
+
+
 def test_a_paused_or_deleted_site_is_not_checked(site):
     con, sky, pipeline = site
     p = _project(con)
@@ -292,6 +365,58 @@ def test_a_paused_or_deleted_site_is_not_checked(site):
     con.execute("UPDATE project SET status='deleted'")
     assert pipeline.poll(con, None, {"project_id": p["id"]})["enqueued"] == 0
     assert not sky.searches
+
+
+@pytest.mark.parametrize("while_", ["it learns", "images wait"])
+def test_a_pause_counts_for_what_is_under_way_already(site, while_):
+    """Paused while it was still learning, a site was checked right after that all the same. The
+    page said "Paused", and messages went out."""
+    con, sky, _ = site
+    p = _project(con)
+    if while_ == "images wait":
+        night(con, p)
+        con.execute("DELETE FROM run")
+
+    def meanwhile(scene):
+        if len(sky.loads) == (40 if while_ == "it learns" else 1):
+            con.execute("UPDATE project SET status='paused'")
+    sky.loads.clear()
+    sky.on_load = meanwhile
+    night(con, p)
+    begun = len(runs(con))
+    assert begun == (0 if while_ == "it learns" else 1)
+    assert method(con, p)["baseline_artifact_id"], "what it had learned by then is kept"
+    con.execute("UPDATE project SET status='active'")
+    night(con, p)
+    assert len(runs(con, status="ok")) == 3, "and nothing is lost by it"
+
+
+@pytest.mark.parametrize("job", ["learning", "backtest", "reanalyse"])
+def test_nothing_goes_on_for_a_site_that_was_deleted(site, job):
+    """Every image of the last years was read all the same, for hours at a large site, while the
+    others waited."""
+    con, sky, _ = site
+    p = _project(con)
+    if job != "learning":
+        night(con, p)
+        db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
+        if job == "reanalyse":
+            _drain(con, 400)
+            db.enqueue(con, "reanalyse", {"project_id": p["id"]}, p["id"])
+    before = len(con.execute("SELECT id FROM run").fetchall())
+
+    def meanwhile(scene):
+        if len(sky.loads) == 10:
+            con.execute("UPDATE project SET status='deleted'")
+    sky.loads.clear()
+    sky.on_load = meanwhile
+    if job == "learning":
+        night(con, p)
+    _drain(con, 400)
+    assert 10 <= len(sky.loads) <= 12
+    assert len(con.execute("SELECT id FROM run").fetchall()) - before <= 10
+    assert {r["status"] for r in con.execute("SELECT status FROM job")} == {"done"}
+    assert "RUN_FAILED" not in problems(con)
 
 
 # --- when the site cannot be seen --------------------------------------------
@@ -442,6 +567,11 @@ def test_an_image_of_half_the_site_waits_for_the_other_half(site):
     scene.item["geometry"]["coordinates"] = [
         [[-1, -1], [0.01, -1], [0.01, 1], [-1, 1], [-1, -1]]]
     assert pipeline._admit(con, p, recipe, [scene], mid) == []
+    # The second archive lists its images a day and a half late, and the other half with them.
+    slow = sky._scene(NOW - timedelta(hours=40))
+    slow.item["geometry"] = scene.item["geometry"]
+    slow.item["properties"]["created"] = (NOW - timedelta(hours=2)).isoformat()
+    assert pipeline._admit(con, p, recipe, [slow], mid) == []
     assert con.execute("SELECT COUNT(*) n FROM observation").fetchone()["n"] == 0
 
     late = sky._scene(NOW - timedelta(hours=30))
@@ -952,6 +1082,53 @@ def building_site(site, monkeypatch):
     con.execute("DELETE FROM project_methodology")
     _drawn_to_fit(con, sky)
     return con, sky, p
+
+
+class TwoOrbits(BothEyes):
+    """The radar passes on two orbits. From each of them some houses shine that the other one
+    hardly sees."""
+
+    def load(self, scene, aoi, bands, resolution, target_crs, buffer_px):
+        data = super().load(scene, aoi, bands, resolution, target_crs, buffer_px)
+        if "VV" in bands:
+            size = data["VV"].shape
+            blocks = np.random.default_rng(scene.relative_orbit).normal(
+                0, 0.3, [n // 6 + 1 for n in size])
+            shine = 10 ** np.kron(blocks, np.ones((6, 6)))[:size[0], :size[1]]
+            data |= {b: (data[b] * shine).astype("float32") for b in ("VV", "VH")}
+        return data
+
+    def search(self, aoi, start, end, collection=None, **asked):
+        self.orbits = (110, 37) if collection == "sentinel-1-rtc" else (None,)
+        return Sky.search(self, aoi, start, end, collection, **asked)
+
+
+def test_a_photograph_goes_with_radar_from_the_orbit_that_was_learned_from(
+        building_site, client, monkeypatch):
+    """Somebody chose another orbit and had past images scored again later. Those from before
+    were judged by what had been learned from the old orbit, beside radar images from the new
+    one, and more than two hectares had been built where nothing had."""
+    con, _, p = building_site
+    sky = TwoOrbits()
+    _drawn_to_fit(con, sky)
+    monkeypatch.setattr(pipeline.adapters, "first_healthy", lambda prefs, sensor=None: sky)
+    monkeypatch.setattr(pipeline.adapters, "get_adapter", lambda name: sky)
+    night(con, p)
+
+    def seen():
+        return [(s["aux"]["radar_scene"]["relative_orbit"], s["changed_area_m2"]) for s in (
+            json.loads(r["summary_json"]) for r in con.execute(
+                f"SELECT * FROM run WHERE status='ok' AND {db.live_run()}"))]
+    before = seen()
+    assert before and set(before) == {(110, 0)}
+    url = f"/api/v1/projects/{p['uuid']}"
+    assert client.patch(url, json={"s1_relative_orbit": 37}).status_code == 200
+    _drain(con, 400)
+    client.patch(f"{url}/methodologies/{db.methodology(con, p['id'])['id']}",
+                 json={"rescore": True})
+    _drain(con, 400)
+    assert {r["kind"] for r in con.execute("SELECT kind FROM run")} == {"forward", "reanalysis"}
+    assert seen() == before
 
 
 def _streams(con):
@@ -1535,7 +1712,7 @@ def test_learning_does_not_take_back_what_was_saved_meanwhile(site):
     assert json.loads(first["params_json"])["harmonics"] == 2
     assert _used(con, "harmonics") == [1] * 3
     m = method(con, p)
-    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["settings"] == {"harmonics": 1}
+    assert baseline.meta(con, m["baseline_artifact_id"])["settings"] == {"harmonics": 1}
 
 
 @pytest.mark.parametrize("alerts, restarted", [(1, False), (2, False), (2, True)])

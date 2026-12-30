@@ -196,19 +196,23 @@ def exit_level(threshold: float, ratio: float, polarity: str) -> float:
 
 # --- history and severity --------------------------------------------------
 
-def history(con, methodology_id: int, before: str, version: str | None = None) -> list[dict]:
+def history(con, methodology_id: int, before: str, spec=None) -> list[dict]:
     """What earlier dates at this site looked like: the ``score`` and ``area_m2`` of the
     change that was new on each of them.
 
     New, because a clearing stays cleared. If every later date counted the same clearing
-    again, the next one would look ordinary beside it. Only results of this ``version`` of the
-    method: an earlier one may have measured on another scale."""
+    again, the next one would look ordinary beside it. Only results that can be compared with
+    those of this version of the method (``spec``): an earlier one may have measured on
+    another scale."""
     out = []
     for r in con.execute(
-            "SELECT sensed_at, summary_json FROM run WHERE methodology_id=? AND"
-            f" {db.judged_run()} AND sensed_at<? AND {db.live_run(of_version=bool(version))}"
-            " AND (? IS NULL OR detector_version=?)",
-            (methodology_id, before, version, version)):
+            "WITH mine(detector_id, detector_version) AS (VALUES (:id, :version))"
+            " SELECT run.sensed_at, run.summary_json FROM run JOIN mine WHERE"
+            f" run.methodology_id=:m AND {db.judged_run()} AND run.sensed_at<:before AND"
+            f" {db.live_run(alike=bool(spec))}"
+            f" AND (:id IS NULL OR {db.comparable('run', 'mine')})",
+            {"m": methodology_id, "before": before, "id": spec and spec.id,
+             "version": spec and spec.version}):
         s = json.loads(r["summary_json"] or "{}")
         # Results from before patch scores existed hold a single-pixel extreme, which is
         # not comparable with a patch.
@@ -297,6 +301,9 @@ class Event:
     severity: str
     severity_basis: str
     opened_at: str
+    #: The numbers that made it as severe as it is.
+    score: float | None = None
+    area_m2: float = 0.0
     #: The orbits that have shown it. No other can say that it is over.
     sides: frozenset = frozenset()
     #: What was part of it until now and has looked normal for long enough.
@@ -314,7 +321,7 @@ class Event:
 
 @dataclass
 class Sighting:
-    state: str                              # seen, faint, hidden, gone
+    state: str                              # seen, faint, hidden, gone, unjudged
     event: Event | None = None              # None: this date opens a new one
     mask: np.ndarray | None = None
     areas: list[float] = field(default_factory=list)
@@ -326,6 +333,8 @@ class Sighting:
     streak: int = 0
     #: What there is to tell: opened, confirmed, grew, stronger. Empty means nothing new.
     reasons: list[str] = field(default_factory=list)
+    #: It is no stronger than before. There are more images to compare it with, that is all.
+    only_compared: bool = False
 
     @property
     def area_m2(self) -> float:
@@ -364,7 +373,7 @@ def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
     logs: dict[int, list[Entry]] = {}
     for a in con.execute(
             "SELECT a.incident_id, a.sensed_at, a.geometry_geojson, a.confidence, a.severity,"
-            " a.severity_basis, i.opened_at FROM alert a"
+            " a.severity_basis, a.score, a.changed_area_m2, i.opened_at FROM alert a"
             " JOIN incident i ON i.id=a.incident_id"
             " WHERE i.methodology_id=:m AND (i.closed_at IS NULL OR i.closed_at>:at)"
             f"{known.format('a')} AND {db.live_alert('a')} ORDER BY a.sensed_at, a.id", which):
@@ -394,7 +403,8 @@ def open_events(con, methodology_id: int, sensed_at: str, crs: str, transform,
         out.append(Event(
             id=i, **held, opened_at=rows[0]["opened_at"], sides=frozenset(sides[i]),
             confidence="confirmed" if sure else "provisional",
-            severity=worst["severity"], severity_basis=worst["severity_basis"] or ""))
+            severity=worst["severity"], severity_basis=worst["severity_basis"] or "",
+            score=worst["score"], area_m2=worst["changed_area_m2"]))
     return out
 
 
@@ -549,7 +559,8 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
           past: list[dict], polarity: str,
           confirms: Callable[[np.ndarray], bool | np.ndarray | None] = lambda mask: None,
           before: Iterable[Look] = (), after: Iterable[Look] = (), side: int | None = None,
-          apart: timedelta = timedelta(0)) -> list[Sighting]:
+          apart: timedelta = timedelta(0), left_out: np.ndarray | None = None
+          ) -> list[Sighting]:
     """Compare one scored date with the open events (rules 1 to 4 and 6). Stores nothing.
 
     ``power``, ``level`` and ``exit_at`` run upwards towards more change; see
@@ -557,7 +568,8 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
     there is something after this date only when its image came late. ``side`` and ``apart``
     are for a method that uses several orbits; see :func:`stood`. ``confirms`` lets a method
     decide by its own published rule which ground of a given footprint is confirmed: all, none,
-    or a mask. None leaves it to counting dates."""
+    or a mask. None leaves it to counting dates. ``left_out`` is ground that the method does not
+    judge here on any date: too steep, or without trees."""
     px = geo.pixel_area_m2(transform)
     labels, sizes = patches(power >= level, smallest)
     n = len(sizes)
@@ -579,7 +591,8 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
         if not mine.any():
             # A date from before the event began cannot say that it is over.
             if event is not None and event.opened_at <= sensed_at:
-                out.append(_not_seen(event, near[i], labels > 0, faint, power, px, side))
+                out.append(_not_seen(event, near[i], labels > 0, faint, power, px, side,
+                                     left_out, smallest))
             continue
         s = Sighting("seen", event, mask=mine,
                      areas=[float(size) * px for size, o in zip(sizes, owner[1:])
@@ -598,11 +611,12 @@ def judge(events: list[Event], sensed_at: str, *, power: np.ndarray, level: floa
             sure = patches(mine & (firm | event.near_settled), smallest)[0] > 0
             if sure.any() and int(sure.sum()) < int(mine.sum()):
                 weighed, by = sure, score_of(sure)
-        s.severity, s.severity_basis = severity(
-            by, float(weighed.sum()) * px, watched_m2,
-            [h for h in past if h["at"] < event.opened_at] if event else past, polarity)
+        earlier = [h for h in past if h["at"] < event.opened_at] if event else past
+        s.severity, s.severity_basis = severity(by, float(weighed.sum()) * px, watched_m2,
+                                                earlier, polarity)
         if event:
-            _worst_so_far(s)
+            _worst_so_far(s, event.severity if event.score is None else
+                          severity(event.score, event.area_m2, watched_m2, earlier, polarity)[0])
         out.append(s)
     return out
 
@@ -635,33 +649,42 @@ def _news(s: Sighting, firm: np.ndarray, smallest: int, px: float) -> None:
         s.confidence = "confirmed"
 
 
-def _worst_so_far(s: Sighting) -> None:
-    """An event keeps the worst it has been."""
+def _worst_so_far(s: Sighting, known: str) -> None:
+    """An event keeps the worst it has been. ``known`` is how severe that would be called
+    today: once somebody has looked back at earlier years there is more to compare it with."""
     event, was = s.event, LEVELS.get(s.event.severity, 0)
     if LEVELS[s.severity] < was:
         # Not what one image claimed, once others confirm how much of that is true.
         if event.confidence == "confirmed" or s.confidence != "confirmed":
             s.severity, s.severity_basis = event.severity, event.severity_basis
         return
-    # A step to the top is news, and so is one past a bar that kept this event from being
-    # told so far.
-    bars = ["high", config.get("alerts.notify_min_severity", "low")]
+    # A step to the top is news if the change has taken it, and so is one past a bar that kept
+    # this event from being told so far.
+    bars = [config.get("alerts.notify_min_severity", "low")]
     if s.confidence != "confirmed":
         bars.append(config.get("alerts.notify_first_sighting", "medium"))
-    if any(was < LEVELS.get(bar, 0) <= LEVELS[s.severity] for bar in bars):
+    s.only_compared = LEVELS[known] >= LEVELS[s.severity]
+    if (not s.only_compared and was < LEVELS["high"] <= LEVELS[s.severity]
+            or any(was < LEVELS.get(bar, 0) <= LEVELS[s.severity] for bar in bars)):
         s.reasons.append("stronger")
 
 
 def _not_seen(event: Event, near: np.ndarray, kept: np.ndarray, faint: np.ndarray,
-              power: np.ndarray, px: float, side: int | None) -> Sighting:
+              power: np.ndarray, px: float, side: int | None, left_out: np.ndarray | None,
+              smallest: int) -> Sighting:
     """An open event with no patch of its own on this date: why not?"""
     if (kept & near).any():                 # its patch now belongs to a larger event
         return Sighting("seen", event, areas=[float((kept & near).sum()) * px])
     if (faint & near).any():
         return Sighting("faint", event, areas=[float((faint & near).sum()) * px])
+    ground = event.ground
+    if left_out is not None and (ground & left_out).any():
+        ground = ground & ~left_out
+        if int(ground.sum()) < smallest:    # no image will ever show it here again
+            return Sighting("unjudged", event)
     if side is not None and event.sides and side not in event.sides:
         return Sighting("hidden", event)    # it could not be seen from there before either
-    visible = np.isfinite(power[event.ground])
+    visible = np.isfinite(power[ground])
     return Sighting("hidden" if visible.size and visible.mean() < MIN_VISIBLE else "gone",
                     event)
 
@@ -768,7 +791,9 @@ def lead(s: Sighting, proof: Proof) -> str | None:
                 else f"Seen on {s.streak} clear images in a row")
         return f"{seen}, so this change is now confirmed."
     if "stronger" in s.reasons:
-        return "This event is now more severe than before."
+        return ("With more images to compare it with, this change is more unusual than it "
+                "seemed at first." if s.only_compared else
+                "This event is now more severe than before.")
     if s.confidence == "provisional":
         return f"First sighting. {proof.wanted()}"
     return f"{own}, so this change is confirmed at once." if own else None
@@ -908,7 +933,7 @@ def _successors(con, old: int, decided_at: str) -> list[int]:
 def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
            polarity: str, needed: int = 1, over: dict | None = None) -> None:
     """Note what this date showed at the event's place, and close the event if its ground
-    has now looked normal for long enough."""
+    has now looked normal for long enough, or if the method does not judge it any more."""
     con.execute("INSERT OR REPLACE INTO sighting(incident_id,run_id,state,area_m2,score,"
                 "over_geojson) VALUES (?,?,?,?,?,?)",
                 (incident_id, run_id, s.state, s.area_m2, s.score, over and json.dumps(over)))
@@ -918,12 +943,12 @@ def record(con, run_id: int, incident_id: int, s: Sighting, sensed_at: str,
                     " cumulative_area_m2=MAX(cumulative_area_m2,?),"
                     " opened_at=MIN(opened_at,?) WHERE id=?",
                     (s.score, s.area_m2, sensed_at, incident_id))
-    elif s.state == "gone":
-        if _over(_day(sensed_at) - _day(last_seen(con, incident_id) or sensed_at),
-                 _gone_in_a_row(con, incident_id, sensed_at),
-                 s.event.confidence == "confirmed", needed):
-            con.execute("UPDATE incident SET state='closed', closed_at=? WHERE id=?",
-                        (sensed_at, incident_id))
+    elif s.state == "unjudged" or s.state == "gone" and _over(
+            _day(sensed_at) - _day(last_seen(con, incident_id) or sensed_at),
+            _gone_in_a_row(con, incident_id, sensed_at),
+            s.event.confidence == "confirmed", needed):
+        con.execute("UPDATE incident SET state='closed', closed_at=? WHERE id=?",
+                    (sensed_at, incident_id))
 
 
 def _gone_in_a_row(con, incident_id: int, sensed_at: str) -> int:

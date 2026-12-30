@@ -66,7 +66,8 @@ def put_cog(con, planes: np.ndarray | list[np.ndarray], crs: str, transform,
     dtype = {"bool": "uint8", "int16": "int16"}.get(planes[0].dtype.name, "float32")
     profile = dict(driver="GTiff", height=planes[0].shape[0], width=planes[0].shape[1],
                    count=len(planes), dtype=dtype, crs=crs, transform=transform, tiled=True,
-                   blockxsize=256, blockysize=256, compress="deflate", interleave="band")
+                   blockxsize=256, blockysize=256, compress="deflate", interleave="band",
+                   BIGTIFF="IF_SAFER")      # what is normal on 2,500 km² can take over 4 GB
     if dtype != "uint8":
         profile["nodata"] = nodata
     if dtype == "int16":

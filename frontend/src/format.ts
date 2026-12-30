@@ -137,6 +137,7 @@ export const resting = (s: { state: { level: Level } }) =>
 
 const NOW: Record<Now, string> = {
   seen: "still there", faint: "fading", hidden: "not in view", gone: "no longer visible",
+  unjudged: "not judged any more",
 };
 
 /** The life of an event in a line: since when, and what the latest image that could tell

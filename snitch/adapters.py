@@ -81,13 +81,29 @@ class SceneRef:
 
     @property
     def at(self) -> datetime:
-        d = datetime.fromisoformat(self.datetime.replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return _moment(self.datetime)
+
+    @property
+    def tiles(self) -> list[dict]:
+        """The entries of the catalogue that this look at the ground is assembled from."""
+        return [self.item, *self.item.get(MOSAIC, [])]
 
     @property
     def footprints(self) -> list[dict]:
-        """Outlines of every tile this look at the ground is assembled from."""
-        return [i.get("geometry") for i in (self.item, *self.item.get(MOSAIC, []))]
+        """Outlines of all of them."""
+        return [i.get("geometry") for i in self.tiles]
+
+    @property
+    def listed(self) -> datetime:
+        """When the archive had the first of them, or, where it does not say, when the image was
+        taken."""
+        said = [i["properties"].get("created") for i in self.tiles]
+        return min((_moment(t) for t in said if t), default=self.at)
+
+
+def _moment(iso: str) -> datetime:
+    d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def scene_ref(item: dict, adapter: str, scene_id: str | None = None,

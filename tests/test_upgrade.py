@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from snitch import db, recipes, status
+from snitch import baseline, db, recipes, status
 from test_monitoring import method, night, problems, runs, site  # noqa: F401
 from test_pipeline import _drain, _project
 from test_pipeline import env  # noqa: F401 - the fixture
@@ -253,15 +253,14 @@ def test_normal_is_learned_again_before_the_next_image_is_scored(newer_method):
     night(con, p)
     m = method(con, p)
     assert m["baseline_artifact_id"] != before
-    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["detector_version"] == "9.0"
+    assert baseline.meta(con, m["baseline_artifact_id"])["detector_version"] == "9.0"
     now = runs(con)
     assert len(now) == scored
     assert json.loads(now[-1]["summary_json"])["baseline_artifact_id"] == \
         m["baseline_artifact_id"]
     assert not con.execute("SELECT 1 FROM run WHERE status='failed'").fetchone()
     # It learns from the same years as before, not from whatever has happened since.
-    old, new = (pipeline._baseline_meta(con, i)
-                for i in (before, m["baseline_artifact_id"]))
+    old, new = (baseline.meta(con, i) for i in (before, m["baseline_artifact_id"]))
     assert new["fitted_to"][:7] == old["fitted_to"][:7]
 
 
@@ -286,7 +285,7 @@ def test_a_rehearsal_after_the_update_does_not_reuse_the_old_normal(site, monkey
         db.enqueue(con, "backtest", {"project_id": p["id"], "years": 1}, p["id"])
         _drain(con)
         kept.append(method(con, p)["backtest_baseline_id"])
-        assert pipeline._baseline_meta(con, kept[-1])["detector_version"] == version
+        assert baseline.meta(con, kept[-1])["detector_version"] == version
     assert kept[0] == kept[1] != kept[2]
 
 

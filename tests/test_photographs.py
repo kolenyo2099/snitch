@@ -2,6 +2,7 @@
 import io
 import json
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -29,6 +30,7 @@ class Archive:
 
     def __init__(self):
         self.cloudy = lambda day: False
+        self.listed = lambda day: True
         self.bare_from = "9999"
         self.down = False
         self.asked, self.opened, self.visits = [], [], 0
@@ -42,7 +44,7 @@ class Archive:
              "geometry": {"type": "Polygon", "coordinates":
                           [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]]},
              "properties": {"datetime": d.isoformat()}, "assets": {}}, self.name)
-            for d in days if start.date() <= d.date() <= end.date()]
+            for d in days if start.date() <= d.date() <= end.date() and self.listed(str(d.date()))]
 
     def load(self, scene, aoi, bands, resolution, target_crs, buffer_px):
         day = scene.datetime[:10]
@@ -341,24 +343,60 @@ def test_the_photograph_from_after_follows_when_the_sky_clears(records, archive,
     site, event, alert = found
     con = records.con
     archive.cloudy = lambda day: day > ago(31)
+    archive.listed = lambda day: day < ago(0)
     look(con, site)
     p = shown(con, event)
     assert p["before"]["taken"] == p["outlined"]["taken"] == ago(45) and p["after"] is None
     assert p["looked_at"] and not p["error"]
     first = p["before"]["id"]
 
-    # Two days later there is a clear one.
-    con.execute("UPDATE alert SET photographs_json=json_set(photographs_json,"
-                " '$.looked_until', ?)", (f"{ago(2)}T12:00:00+00:00",))
+    # Then there is a clear one.
+    archive.listed = lambda day: True
     archive.cloudy, archive.bare_from = lambda day: False, ago(1)
-    archive.asked.clear(), archive.opened.clear()
+    archive.opened.clear()
     assert photographs.wanted(con, site["id"])
     look(con, site)
     p = shown(con, event)
     assert p["before"]["id"] == first and p["after"]["taken"] == p["outlined"]["taken"] == ago(0)
-    assert [start for start, _ in archive.asked] == [ago(2)], "nothing is looked through twice"
+    assert {day for day, _ in archive.opened} == {ago(0)}, "nothing is looked through twice"
     assert len(stretches(con)) == 1
     assert photographs.wanted(con, site["id"]) == []
+
+
+@pytest.mark.parametrize("gone", [False, True])
+@pytest.mark.parametrize("late", [1, 2, 9])
+def test_a_photograph_that_is_listed_late_is_found(records, archive, found, monkeypatch, late,
+                                                   gone):
+    """Whatever had been taken before the last look was never asked for again. By the night after
+    it was taken, one in twenty is not listed yet, and at the stand-in archive none."""
+    site, event, _ = found
+    con = records.con
+    archive.cloudy = lambda day: day not in (ago(15), ago(45))
+    if gone:
+        records.sighting(event, records.run(site, ago(14)), state="gone")
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return LAST - timedelta(days=15) + timedelta(days=night, hours=17)
+    monkeypatch.setattr(photographs, "datetime", Clock)
+    archive.listed = lambda day: day <= str(Clock.now().date()) and (
+        day != ago(15) or night >= late)
+    nights = []
+    for night in range(12):
+        if photographs.wanted(con, site["id"]):
+            nights.append(night)
+            look(con, site)
+    p = shown(con, event)
+    assert p["after"] and p["after"]["taken"] == ago(15) and nights == list(range(late + 1))
+    assert len(archive.opened) == len(set(archive.opened)), "nothing is looked at twice"
+
+
+def test_another_tile_of_the_same_pass_is_looked_at_as_well():
+    one = adapters.scene_ref({"id": "A", "collection": "sentinel-2-l2a", "assets": {},
+                              "properties": {"datetime": f"{ago(1)}T10:00:00Z"}}, "archive")
+    both = replace(one, item={**one.item, adapters.MOSAIC: [{"id": "B"}]})
+    assert photographs._files(one) == "A" and photographs._files(both) == "A+B"
 
 
 def test_a_photograph_from_after_it_was_gone_is_no_photograph_of_it(records, archive, found):

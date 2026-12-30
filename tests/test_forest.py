@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from snitch import (
-    adapters, baseline, db, dem, geo, landcover, pipeline, recipes, scheduler, worker,
+    adapters, baseline, db, dem, geo, landcover, pipeline, recipes, scheduler, status, worker,
 )
 from snitch.adapters import SceneRef
 from snitch.detectors import REGISTRY
@@ -367,6 +367,8 @@ def test_a_site_without_forest_is_told_so(woods):
     assert m["baseline_error"].startswith("There is no forest at this site that could be watched")
     assert not m["baseline_artifact_id"]
     assert ("BASELINE_TOO_SHORT", "error") in _problems(con)
+    said, = [p for p in status.problems(con) if p["blocking"]]
+    assert said["title"] == "No forest at this site" and "“Vegetation loss”" in said["remedy"]
 
 
 def test_ground_without_trees_is_left_out_and_that_is_said(woods, monkeypatch):
@@ -389,6 +391,28 @@ def test_ground_without_trees_is_left_out_and_that_is_said(woods, monkeypatch):
     first, second = _alerts(con)
     assert second["confidence"] == "confirmed"
     assert "of the ground this method judges could be seen that day" in second["explanation_text"]
+
+
+def test_an_event_ends_where_no_trees_stand_any_more(woods, monkeypatch, client):
+    """The first version watched fields as well. What it had reported there stayed "going on",
+    and "not in view" on every image, after the new one had stopped looking."""
+    con, radar = woods
+    m = _watch(con, _site(con))
+    radar.felled = [(radar.newest() + 1, FIELD)]
+    m = _next(con, radar, m, monkeypatch, images=2)
+
+    def page():
+        event, = client.get("/api/v1/events").json()["items"]
+        return event["state"], event["now"], event["blind_since"]
+    assert page() == ("open", "seen", 0)
+    radar.trees = lambda shape: np.indices(shape)[0] < shape[0] // 2 - 25     # north of it
+    site = con.execute("SELECT uuid FROM project").fetchone()["uuid"]
+    url = f"/api/v1/projects/{site}/methodologies/{m['id']}/relearn"
+    assert client.post(url).status_code == 202
+    m = _next(con, radar, _work(con, m), monkeypatch, images=2)
+    assert page() == ("closed", "unjudged", 0)
+    story = client.get(f"/api/v1/alerts/{_alerts(con)[-1]['uuid']}").json()
+    assert [s["state"] for s in story["event"]["sightings"]] == ["seen", "seen", "unjudged"]
 
 
 def test_how_certain_it_has_to_be_can_be_tried_out(woods, monkeypatch, client):
@@ -428,5 +452,5 @@ def test_a_site_watched_with_the_old_version_moves_to_the_new_one(woods, monkeyp
     radar.mapped.clear()
     m = _next(con, radar, m, monkeypatch)
     assert m["baseline_artifact_id"] != learned and radar.mapped
-    assert pipeline._baseline_meta(con, m["baseline_artifact_id"])["detector_version"] \
+    assert baseline.meta(con, m["baseline_artifact_id"])["detector_version"] \
         == DET.spec.version

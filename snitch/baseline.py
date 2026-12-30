@@ -165,6 +165,17 @@ def save(con, baseline: dict, crs: str, transform, observation_ids: list[int],
     return artifacts.put_cog(con, planes, crs, transform, meta=meta)
 
 
+def meta(con, artifact_id: int | None) -> dict | None:
+    """What is known about a baseline, without the numbers themselves."""
+    row = con.execute("SELECT meta_json FROM artifact WHERE id=?", (artifact_id,)).fetchone()
+    return json.loads(row["meta_json"]) if row else None
+
+
+def outdated(spec, about: dict) -> bool:
+    """Learned by an earlier version of the method, which described normal in other terms."""
+    return (about.get("detector_id"), about.get("detector_version")) != (spec.id, spec.version)
+
+
 def load(con, artifact_id: int) -> dict:
     import rasterio
     row = con.execute("SELECT meta_json FROM artifact WHERE id=?",

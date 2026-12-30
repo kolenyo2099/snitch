@@ -210,6 +210,6 @@ def apply_chain(data: dict, names: list[str], params: dict | None = None, hide=N
     if inside is not None:
         invalid |= ~inside
     data["_mask_components"] = {n: m & counted for n, m in found.items() if m is not None}
-    data["_inside"] = inside
+    data["_inside"], data["_left_out"] = inside, excluded
     data["_scoreable_fraction"] = float(total / max(int(counted.sum()), 1))
     return invalid, summary, valid_fraction

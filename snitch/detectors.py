@@ -195,16 +195,36 @@ def _db(x):
         return 10.0 * np.log10(np.where(np.asarray(x) > 0, x, np.nan))
 
 
-def _shifts(sample, pols) -> dict[str, np.ndarray]:
-    """How far each whole scene lies above or below the usual, in decibels. ``sample`` is a
-    coarse copy of every scene, so this also works for sites read in strips."""
-    out = {}
-    for pol in pols:
-        y = np.stack([_db(d[pol]) for _, d in sample])
-        with _quiet():
-            off = np.nanmedian((y - np.nanmedian(y, axis=0)).reshape(len(y), -1), axis=1)
-        out[pol] = np.clip(np.nan_to_num(off), -WEATHER_DB, WEATHER_DB)
-    return out
+#: Open water usually sends less than this back in VH, in decibels, and in VV its echo differs
+#: from image to image by more than that, with the wind. Dry sand is as dark, and stays the same.
+#: (experiments/README.md, section 10)
+WATER_DB, WIND_DB = -20.0, 1.0
+
+
+def _open_water(vh_db: np.ndarray, vv_spread: np.ndarray) -> np.ndarray:
+    """By the usual echo in VH, and by how much the one in VV varies."""
+    with np.errstate(invalid="ignore"):
+        return (vh_db < WATER_DB) & (vv_spread > WIND_DB)
+
+
+def _enough(ground: np.ndarray, m2: float, seen: np.ndarray) -> np.ndarray:
+    """This ground, or all there is if less than 4 ha of it are in sight. ``m2`` is the size of
+    one of its squares."""
+    return ground if int((ground & seen).sum()) * m2 >= 40_000 else np.ones_like(ground)
+
+
+def _shifts(sample, block: int = 5) -> dict[str, np.ndarray]:
+    """How far the land in each scene lies above or below the usual, in decibels. ``sample`` is
+    a coarse copy of every scene, so this also works for sites read in strips. Open water does
+    not count: its echo goes with the wind, and by the sea that would pass for the weather of
+    everything."""
+    y = {pol: np.stack([_db(d[pol]) for _, d in sample]) for pol in ("VV", "VH")}
+    with _quiet():
+        usual = {pol: np.nanmedian(v, axis=0) for pol, v in y.items()}
+        water = _open_water(usual["VH"], np.nanstd(y["VV"], axis=0))
+        tells = _enough(~water, 100 * block ** 2, np.isfinite(usual["VH"]))
+        off = {pol: np.nanmedian((v - usual[pol])[:, tells], axis=1) for pol, v in y.items()}
+    return {pol: np.clip(np.nan_to_num(v), -WEATHER_DB, WEATHER_DB) for pol, v in off.items()}
 
 
 def _shift(now_db: np.ndarray, usual_db: np.ndarray) -> float:
@@ -340,7 +360,7 @@ class RaddProbabilistic:
         return trees & left if int((trees & left).sum()) >= self.ENOUGH else left
 
     def levels(self, sample, params) -> dict:
-        return _shifts(sample, self.POLS)
+        return _shifts(sample)
 
     def fit_baseline(self, stack, params):
         levels = params.get("_levels") or self.levels(stack, params)
@@ -364,6 +384,8 @@ class RaddProbabilistic:
             faded = 0.5 ** (params["_previous_days"] / self.HALF_LIFE)
             odds = np.nan_to_num(_logit(params["_previous_probability"]) - start) * faded
         tells = self.reference(trees, felled=odds + start >= _logit(0.975))
+        water = _open_water(baseline["coef"]["VH"][0], baseline["sigma"]["VV"])
+        tells = _enough(tells & ~water, 100, np.isfinite(seen["VH"]))
         evidence, weather, fell = np.zeros(trees.shape, "float32"), {}, {}
         for pol in self.POLS:
             usual = baseline["coef"][pol][0]
@@ -704,7 +726,7 @@ class S1RatioFlood:
     POLS = ("VV", "VH")
     #: Below normal by this many times the ground's own spread, or it is not news.
     SPREADS, LEAST = 2.0, 0.5
-    #: Water is darker than this in any wind, in decibels.
+    #: Water is darker than this, in decibels, unless the wind is strong.
     DARK = {"VH": -17.0, "VV": -12.0}
     #: So much, in decibels, is taken for frost or drought when all the ground is darker than
     #: usual. Frozen ground falls further, but hardly ever by as much more as water does. And
@@ -712,7 +734,7 @@ class S1RatioFlood:
     WEATHER = 2.5
 
     def levels(self, sample, params) -> dict:
-        return _shifts(sample, self.POLS)
+        return _shifts(sample)
 
     def fit_baseline(self, stack: list[tuple[float, dict]], params: dict) -> dict:
         levels = params.get("_levels") or self.levels(stack, params)
@@ -734,21 +756,29 @@ class S1RatioFlood:
         now = _db(_average(params.get("_recorded", target)[pol], self.spec.kernel_radius_px))
         spread = self.SPREADS * np.maximum(baseline["sigma"][pol], self.LEAST)
         valid = np.isfinite(now) & np.isfinite(usual)
+        # What is always under water cannot be flooded.
+        water = _open_water(baseline["coef"]["VH"][0], baseline["sigma"]["VV"])
+        land = _enough(~water, 100, valid)
 
         def against(weather: float) -> tuple[np.ndarray, np.ndarray]:
             drop = now - weather - usual
             with np.errstate(invalid="ignore", divide="ignore"):
                 ratio = (now - weather) / np.minimum(usual, -1.0)
-                news = (drop < -spread) & (now < self.DARK[pol])
+                news = (drop < -spread) & (now < self.DARK[pol]) & ~water
                 return drop, np.where(news, ratio, np.minimum(ratio, 1.0))
+
+        def fallen(seen: np.ndarray) -> float:
+            """By how much this ground is darker than usual. A calm day darkens the sea, and a
+            flood darkens the land. So go by the land alone or by all of it, whichever fell
+            less."""
+            return min(max(_shift(now[g], usual[g]) for g in (seen & land, seen)), 0.0)
         # Frost and drought darken everything, and a flood darkens some of it. What is under
         # water says nothing about the weather, or the larger a flood, the smaller it looks.
-        shift = min(_shift(now, usual), 0.0)
+        shift = fallen(valid)
         weather, better = max(shift, -self.WEATHER), 1.0
         while better > 0.01:
             drop, ratio = against(weather)
-            dry = valid & (ratio < self.spec.default_threshold)
-            better = min(_shift(now[dry], usual[dry]), 0.0) - weather
+            better = fallen(valid & (ratio < self.spec.default_threshold)) - weather
             weather += better if better > 0.01 else 0.0
         notes = _too_short(baseline, self.spec)
         if weather < -1.5:
@@ -802,14 +832,13 @@ class WishartOmnibus:
         param_schema={"enl": {"type": "number", "default": 4.4, "refit": True},
                       "threshold": {"type": "number", "default": 0.01, "minimum": 1e-12,
                                     "maximum": 0.2}},
+        kernel_radius_px=5,             # to tell the weather, and open water. The test does not.
     )
 
     POLS = ("VV", "VH")
-    #: Radius, in pixels, over which the scene's overall shift is averaged.
-    SURROUNDINGS = 5
 
     def levels(self, sample, params) -> dict:
-        return _shifts(sample, self.POLS)
+        return _shifts(sample)
 
     @classmethod
     def _statistic(cls, reference: dict, now: dict, n1, n2):
@@ -843,6 +872,11 @@ class WishartOmnibus:
                 mean = total[pol] / count[pol]
             out["coef"][pol] = np.stack([mean, usual]).astype("float32")
             out["sigma"][pol] = count[pol].astype("float32")
+        around = self.spec.kernel_radius_px
+        with _quiet():
+            spread = np.nanstd([_db(_average(p, around)) for p in power["VV"]], axis=0)
+        out["coef"]["WATER"] = _open_water(_db(_average(out["coef"]["VH"][0], around)),
+                                           spread)[None].astype("float32")
         # Each date against all the others: a pixel that keeps failing the test while nothing
         # happens varies by more than speckle.
         spare, terms = np.zeros(mean.shape), np.zeros(mean.shape)
@@ -866,11 +900,16 @@ class WishartOmnibus:
         from scipy.stats import chi2
 
         enl = float(params.get("enl", 4.4))
-        shifts = {p: _shift(_db(_average(target[p], self.SURROUNDINGS)),
-                            _db(_average(baseline["coef"][p][0], self.SURROUNDINGS)))
-                  for p in self.POLS}
-        now = {p: target[p] / 10 ** (shifts[p] / 10) for p in self.POLS}
         usual = {p: baseline["coef"][p][0] for p in self.POLS}
+        water = baseline["coef"]["WATER"][0] > 0.5
+        land = _enough(~water, 100, np.isfinite(target["VH"]))
+        now, shifts = {}, {}
+        for p in self.POLS:
+            a, b = (_db(_average(x, self.spec.kernel_radius_px)) for x in (target[p], usual[p]))
+            shifts[p] = wind = _shift(a[land], b[land])
+            if int(water.sum()) >= 400:         # what the wind does to all of it is no change
+                wind = _shift(a[water], b[water])
+            now[p] = target[p] / 10 ** (np.where(water, wind, shifts[p]) / 10)
         looks = enl * np.nanmax(np.stack([baseline["sigma"][p] for p in self.POLS]), 0)
         stat = self._statistic(usual, now, looks, enl)
         # The unrest of one pixel over a few dates is itself uncertain; its surroundings
@@ -893,7 +932,7 @@ class WishartOmnibus:
         by_chance = int(round(alpha * int(valid.sum())))
         assumptions = _too_short(baseline, self.spec)
         largest = max(shifts.values(), key=abs)
-        if abs(largest) > 1.5:
+        if abs(largest) > 1.5 and not (land & water).any():
             assumptions.append(
                 f"The whole site returned {abs(largest):.1f} dB "
                 f"{'more' if largest > 0 else 'less'} than usual, as wet, frozen or very dry "

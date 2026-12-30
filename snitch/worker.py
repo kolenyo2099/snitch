@@ -25,6 +25,11 @@ class Reported(RuntimeError):
     the first."""
 
 
+class NobodyAsks(Exception):
+    """The site has been deleted while this job was at work for it. That ends it, and nothing has
+    failed."""
+
+
 def _keep_alive(job_id: int, kind: str, stop: threading.Event,
                 interval: float = db.LEASE_SECONDS / 5) -> None:
     """Keep a running job's lease fresh. A lease that expires while its job is still
@@ -98,6 +103,10 @@ def run_one(con, kinds: tuple[str, ...] | None = None, within=None) -> bool:
         db.requeue(con, job["id"])
         log.info("job requeued for shutdown", extra={"extra": about})
         raise
+    except NobodyAsks:
+        _rollback(con)
+        db.finish(con, job["id"])
+        log.info("job dropped, its site is gone", extra={"extra": about})
     except Exception as e:
         _rollback(con)
         err = traceback.format_exc()

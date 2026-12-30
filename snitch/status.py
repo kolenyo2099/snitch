@@ -6,7 +6,8 @@ where nothing happens look the same until something says which it is."""
 from __future__ import annotations
 import json
 
-from . import alerting, artifacts, config, dating, db, explain, geo, notify, scheduler
+from . import (
+    alerting, artifacts, baseline, config, dating, db, explain, geo, notify, scheduler)
 from .detectors import REGISTRY as DETECTORS
 from .recipes import REGISTRY as RECIPES, NoRecipe
 from .worker import doing, in_a_line
@@ -36,7 +37,7 @@ def problems(con, project_id: int | None = None) -> list[dict]:
         key = detail.get("key")
         title = (f"{doing(key.partition(':')[0], {})} failed"
                  if r["code"] == "RUN_FAILED" and key
-                 else explain.problem_title(r["code"]))
+                 else detail.get("title") or explain.problem_title(r["code"]))
         g = groups.setdefault((r["project_id"], r["code"], key), {
             "code": r["code"], "title": title, "ids": [],
             "since": r["occurred_at"], "severity": r["severity"], "n": 0,
@@ -99,6 +100,11 @@ def methods(con, project_id: int) -> list[dict]:
         det = DETECTORS.get(recipe.get("detector"))
         params = json.loads(m["params_json"])
         learned = bool(m["baseline_artifact_id"]) or not (det and det.spec.needs_baseline)
+        # After an update new images wait until the method has learned in its new terms.
+        if m["baseline_artifact_id"] and det and (m["baseline_error"] or db.pending(
+                con, "baseline", project_id, methodology_id=m["id"])):
+            learned = not baseline.outdated(
+                det.spec, baseline.meta(con, m["baseline_artifact_id"]) or {})
         out.append({
             "id": m["id"], "recipe_id": m["recipe_id"], "recipe_version": m["recipe_version"],
             "name": recipe.get("display_name", m["recipe_id"]),
@@ -185,40 +191,39 @@ def _state(p, asked: list[dict], wrong: list[dict], busy: dict | None,
     return say("watching", "Being watched", "No clear image has come in yet.")
 
 
-#: For every result the latest one of the same method, as ``latest``. If the two cannot be compared,
-#: an earlier version of the method measured something else.
-_LATEST = (" LEFT JOIN (SELECT methodology_id, MAX(id) id FROM run WHERE status='ok' GROUP BY 1)"
-           " done ON done.methodology_id=run.methodology_id"
-           " LEFT JOIN run latest ON latest.id=done.id")
-
-
 def recent(con, methodology_id: int, limit: int = RECENT) -> list[dict]:
-    """How much of the site differed from normal on the latest scored dates."""
+    """How much of the site differed from normal on the latest scored dates, as far as that can be
+    compared with the last result."""
     rows = con.execute(
         "SELECT run.sensed_at, run.summary_json,"
         " EXISTS (SELECT 1 FROM alert WHERE run_id=run.id) hit"
-        f" FROM run {_LATEST} WHERE run.methodology_id=? AND {db.judged_run()} AND"
+        " FROM run JOIN run latest ON latest.id=(SELECT MAX(id) FROM run WHERE methodology_id=:m"
+        f" AND status='ok') WHERE run.methodology_id=:m AND {db.judged_run()} AND"
         f" run.kind!='backtest' AND {db.live_run()} AND {db.comparable('run', 'latest')}"
-        " ORDER BY run.sensed_at DESC LIMIT ?",
-        (methodology_id, limit)).fetchall()
+        " ORDER BY run.sensed_at DESC LIMIT :limit",
+        {"m": methodology_id, "limit": limit}).fetchall()
     return [{"t": r["sensed_at"], "alert": bool(r["hit"]),
              "area": json.loads(r["summary_json"] or "{}").get("changed_area_m2") or 0.0}
             for r in reversed(rows)]
 
 
-def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
+def _results(con, condition: str, args: tuple, spec=None) -> dict[tuple, dict]:
     """(method, image) -> the result that counts, for runs that meet ``condition``. A failure
-    does not undo what an earlier attempt found out."""
+    does not undo what an earlier attempt found out. ``older`` are results whose numbers mean
+    something else than those of the method as it is now (``spec``)."""
     out: dict[tuple, dict] = {}
     for r in con.execute(
-            "SELECT run.*, CASE WHEN o.status!='misplaced' THEN o.valid_fraction END seen,"
+            "WITH now(detector_id, detector_version) AS (VALUES (?,?))"
+            " SELECT run.*, CASE WHEN o.status!='misplaced' THEN o.valid_fraction END seen,"
             " o.platform, o.scene_id seen_scene,"
             " json_extract(o.picture_json, '$.artifact_id') picture,"
             " (SELECT json_group_array(uuid) FROM (SELECT uuid FROM alert WHERE"
             "  run_id=run.id ORDER BY changed_area_m2 DESC)) alerts,"
-            f" run.status='ok' AND NOT {db.comparable('run', 'latest')} older"
-            f" FROM run LEFT JOIN observation o ON o.id=run.target_observation_id{_LATEST}"
-            f" WHERE {db.live_run()} AND {condition} ORDER BY run.id", args):
+            " run.status='ok' AND now.detector_id NOT NULL"
+            f" AND NOT {db.comparable('run', 'now')} older"
+            " FROM run JOIN now LEFT JOIN observation o ON o.id=run.target_observation_id"
+            f" WHERE {db.live_run()} AND {condition} ORDER BY run.id",
+            (spec and spec.id, spec and spec.version, *args)):
         key = r["methodology_id"], r["scene_id"] or r["seen_scene"] or r["uuid"]
         if r["status"] == "failed" and out.get(key, {}).get("status") in ("ok", "skipped"):
             continue
@@ -243,7 +248,10 @@ def _results(con, condition: str, args: tuple) -> dict[tuple, dict]:
 
 def history(con, methodology_id: int) -> list[dict]:
     """Every image this method looked at, oldest first, with the result that counts."""
-    found = _results(con, "run.methodology_id=?", (methodology_id,)).values()
+    recipe = con.execute("SELECT recipe_id FROM project_methodology WHERE id=?",
+                         (methodology_id,)).fetchone()["recipe_id"]
+    det = DETECTORS.get((RECIPES.get(recipe) or {}).get("detector"))
+    found = _results(con, "run.methodology_id=?", (methodology_id,), det and det.spec).values()
     return sorted((x for x in found if x["t"]), key=lambda x: x["t"])
 
 
@@ -403,7 +411,7 @@ _STANDS = (
     "SELECT * FROM (SELECT alert.id alert_id, incident_id, sensed_at, severity,"
     " changed_area_m2, COUNT(*) OVER event n, MAX(confidence='confirmed') OVER event"
     " confirmed, ROW_NUMBER() OVER (PARTITION BY incident_id ORDER BY"
-    f" {alerting.speaks_first()}) k FROM alert WHERE {db.live_alert()}"
+    f" {alerting.speaks_first()}) k FROM alert WHERE {db.live_alert()} {{}}"
     " WINDOW event AS (PARTITION BY incident_id)) WHERE k=1")
 #: What a list of events can be ordered by, most of it first.
 SORTS = {"newest": ("l.sensed_at", str), "largest": ("l.changed_area_m2", float)}
@@ -417,18 +425,18 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     """Events, the latest news first. One event is one entry, however many alerts it led
     to. ``review`` is a verdict, "decided" for any of them, "waiting" for what somebody
     should look at, or "early" for what is small and not confirmed yet."""
-    sql = (f" FROM ({_STANDS}) l JOIN incident i ON i.id=l.incident_id"
+    of_the_site = "" if project_id is None else "AND alert.project_id=?"
+    sql = (f" FROM ({_STANDS.format(of_the_site)}) l JOIN incident i ON i.id=l.incident_id"
            " JOIN project p ON p.id=i.project_id"
            " LEFT JOIN project_methodology m ON m.id=i.methodology_id"
            " WHERE p.status!='deleted' AND i.state!='superseded'")
-    args: list = []
+    args: list = [project_id] if of_the_site else []
 
     def only(condition: str, value) -> None:
         nonlocal sql
         if value not in (None, ""):
             sql += f" AND {condition}"
             args.append(value)
-    only("i.project_id=?", project_id)
     only("m.recipe_id=?", recipe_id)
     if review == "decided":
         sql += " AND i.user_status!='new'"
@@ -444,6 +452,8 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     only("l.sensed_at>=?", since)
     only("l.sensed_at<?", f"{until}T99" if until else None)     # the whole last day
     total = con.execute("SELECT COUNT(*) n" + sql, args).fetchone()["n"]
+    if not limit:                           # how many there are was all that was asked
+        return {"items": [], "total": total, "next_cursor": None}
     by, kind = SORTS[sort]
     if cursor:
         last, _, last_id = cursor.rpartition("|")
@@ -455,7 +465,7 @@ def events(con, *, project_id: int | None = None, recipe_id: str | None = None,
     items = [_event(con, r, con.execute("SELECT * FROM alert WHERE id=?",
                                         (r["alert_id"],)).fetchone(),
                     r["n"], r["confirmed"], geometry) for r in rows[:limit]]
-    more = 0 < limit < len(rows)
+    more = limit < len(rows)
     return {"items": items, "total": total,
             "next_cursor": (f"{rows[limit - 1]['position']}|{rows[limit - 1]['id']}"
                             if more else None)}

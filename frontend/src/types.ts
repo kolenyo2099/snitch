@@ -89,7 +89,9 @@ export interface SiteDetail extends Site {
   s1_pass_direction: "ASCENDING" | "DESCENDING" | null;
 }
 
-export type Now = "seen" | "faint" | "hidden" | "gone";
+/** Not judged: the method has stopped looking at this ground, for example because no trees
+ *  stand there. */
+export type Now = "seen" | "faint" | "hidden" | "gone" | "unjudged";
 export interface Caveat { code: string; label: string; text: string }
 
 /** A picture of a change and its surroundings, with a caption drawn below it. Older ones do
@@ -251,16 +253,17 @@ export interface RunDetail extends Run {
   next: { uuid: string; sensed_at: string } | null;
 }
 
-/** What one method made of one image. */
 /** What the alert rules make of the stored scores, with nothing written. */
 export interface Rehearsal {
-  images: number; from: string | null; to: string | null;
+  /** When the images were taken that it went by, oldest first. */
+  images: string[];
   now: Rehearsed; then: Rehearsed;
   /** Changed settings that this leaves out, because they change the scores themselves. */
   not_shown: string[];
 }
 export interface Rehearsed { events: number; confirmed: number; told: string[] }
 
+/** What one method made of one image. */
 export interface Result {
   run: string;
   t: string;

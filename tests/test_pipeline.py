@@ -120,6 +120,15 @@ def _project(con, **kw):
     return con.execute("SELECT * FROM project WHERE id=?", (pid,)).fetchone()
 
 
+def _learn(con, project):
+    """What is normal here, from the years before. The check of new images that would follow is
+    left out."""
+    db.enqueue(con, "baseline", {"project_id": project["id"], "before": "2025-01-01"},
+               project["id"])
+    assert worker.run_one(con, kinds=("baseline",))
+    con.execute("DELETE FROM job WHERE kind='poll'")
+
+
 def _drain(con, limit=200):
     n = 0
     while worker.run_one(con) and n < limit:
@@ -167,8 +176,7 @@ def test_clearing_raises_one_explained_alert(env):
     con, fake, pipeline = env
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     assert con.execute("SELECT baseline_artifact_id FROM project_methodology"
                        " WHERE project_id=?",
                        (p["id"],)).fetchone()["baseline_artifact_id"]
@@ -202,7 +210,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
     con, fake, _ = env
     fake.event_date = (datetime.now(timezone.utc) - timedelta(days=25)).strftime("%Y-%m-%d")
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "then_poll": True}, p["id"])
+    db.enqueue(con, "baseline", {"project_id": p["id"]}, p["id"])
     _drain(con)
     m = db.methodology(con, p["id"])
     url = f"/api/v1/projects/{p['uuid']}/methodologies/{m['id']}/rehearse"
@@ -210,8 +218,8 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
               for t in ("run", "alert", "incident", "sighting", "job")]
 
     got = client.post(url, json={"params": {"threshold": 9000}}).json()
-    assert got["images"] == con.execute(
-        "SELECT COUNT(*) FROM run WHERE status='ok'").fetchone()[0] >= 2
+    assert got["images"] == [r[0] for r in con.execute(
+        "SELECT sensed_at FROM run WHERE status='ok' ORDER BY sensed_at")] and got["images"][1:]
     told = [r[0] for r in con.execute("SELECT DISTINCT sensed_at FROM alert")]
     assert got["now"] == {"events": 1, "confirmed": 1, "told": told}
     assert got["then"] == {"events": 0, "confirmed": 0, "told": []}
@@ -225,7 +233,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
                                  " WHERE score_raster_id IS NOT NULL").fetchall():
         os.unlink(artifacts.local_path(con, raster))
     gone = client.post(url, json={"params": {}}).json()
-    assert (gone["images"], gone["from"], gone["now"]["events"]) == (0, None, 0)
+    assert (gone["images"], gone["now"]["events"]) == ([], 0)
     assert counts == [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                       for t in ("run", "alert", "incident", "sighting", "job")]
 
@@ -233,8 +241,7 @@ def test_other_settings_can_be_tried_on_the_images_scored_so_far(env, client):
 def test_quiet_scene_records_why_no_alert(env):
     con, fake, pipeline = env
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     scene = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     out = pipeline.run_scene(con, None, {"project_id": p["id"],
                                          "scene_id": scene.scene_id, "adapter": "fake",
@@ -249,8 +256,7 @@ def test_quiet_scene_records_why_no_alert(env):
 def test_a_clouded_month_is_loud_and_produces_no_alert(env):
     con, fake, pipeline = env
     p = _project(con)
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     for i in range(3):
         d = datetime(2025, 6, 5 + i * 10, tzinfo=timezone.utc)
         fake.cloudy_date = d.isoformat()[:10]
@@ -272,8 +278,7 @@ def test_evidence_bundle_is_self_contained(env):
     from snitch.export import build
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     s = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
                                    "adapter": "fake", "item": s.item, "kind": "forward"})
@@ -300,8 +305,7 @@ def test_properties_hold(env):
     import rasterio, io
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     s = fake._scene(datetime(2025, 6, 15, tzinfo=timezone.utc))
     pipeline.run_scene(con, None, {"project_id": p["id"], "scene_id": s.scene_id,
                                    "adapter": "fake", "item": s.item, "kind": "forward"})
@@ -348,8 +352,7 @@ def test_baseline_from_another_adapter_flags_provenance_discontinuity(env, monke
     con, fake, pipeline = env
     p = _project(con)
     fake.event_date = "2025-06-01"
-    db.enqueue(con, "baseline", {"project_id": p["id"], "before": "2025-01-01"}, p["id"])
-    _drain(con)
+    _learn(con, p)
     other = FakeAdapter("other")
     other.event_date = fake.event_date
     monkeypatch.setattr(pipeline.adapters, "get_adapter", lambda name: other)

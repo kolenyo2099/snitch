@@ -27,6 +27,9 @@ RECENT = timedelta(days=90)
 #: Look through this many images at most, which is a year of them, and at this many events per
 #: job. For most of them one small file tells that the place is hidden.
 TRIES, EVENTS = 75, 10
+#: An image is listed some hours after it was taken, by the stand-in archive two days, and after
+#: trouble there later still. So the last days are asked for again, night after night.
+LATE = timedelta(days=10)
 RESOLUTION_M = 10.0
 #: The same radar satellite is back after this time, so at most that long passed unseen
 #: before the first image that showed a change.
@@ -158,15 +161,19 @@ def _photograph(con, project, alert) -> dict:
         latest = [news[0], *(a for a in news[1:] if a["sensed_at"] <= alert["sensed_at"]
                              and {"grew", "stronger"} & set((a["reason"] or "").split(",")))][-1]
         began = _at(max(incident["opened_at"], latest["sensed_at"]))
-        since = taken(max(began, _at(had["looked_until"])) if had.get("looked_until")
-                      else began, over := _over(con, incident["id"]))
+        start = max(began, _at(had["looked_until"])) if had.get("looked_until") else began
+        over, in_vain = _over(con, incident["id"]), had.get("in_vain", {})
+        since = [s for s in taken(start, over) if _files(s) not in in_vain]
         after = _first_clear(source, project, window, ground, since)
         if not after and dated_anew:        # nobody had been told yet, but there it was
             there = max(end, _at(dating.dated(con, latest)["by"]["t"]))
             after = _first_clear(source, project, window, ground, taken(there, began)[::-1])
         # What this job has not come to yet, the next one looks at.
-        until = since[TRIES - 1].at if len(since) > TRIES else over
+        until = min(since[TRIES - 1].at if len(since) > TRIES else over,
+                    datetime.now(timezone.utc) - LATE)
         had["looked_until"] = until.isoformat(timespec="seconds")
+        had["in_vain"] = {name: at for name, at in {
+            **in_vain, **{_files(s): s.datetime for s in since[:TRIES]}}.items() if _at(at) > until}
     if before or after:
         stretch = stretch or chips.stretch_from((before or after)[1], chips.RGB)
         data = (before or after)[1]
@@ -190,6 +197,11 @@ def _photograph(con, project, alert) -> dict:
                               "source": shown.get("_source") or source.name}
     return {"before": None, "after": None, "overlay": None, **had, **pictures,
             "stretch": stretch, "looked_at": db.now(), "normal_until": end.isoformat()}
+
+
+def _files(scene) -> str:
+    """Another tile of the same pass may be listed later, and show what this one does not."""
+    return "+".join([scene.scene_id, *(i["id"] for i in scene.item.get(adapters.MOSAIC, []))])
 
 
 def _last_normal(con, first) -> datetime:

@@ -267,16 +267,7 @@ def _turn(ground: _Ground, orbit: int, since: tuple, before: tuple) -> tuple:
 def _moved(ground: _Ground, orbit: int, looks: tuple) -> list[np.ndarray]:
     """For every image: how far the echo of this ground lies from before, both bands in a row."""
     import rasterio
-    planes = [n for n, name in enumerate(ground.names, 1)
-              if name.split(":")[0].endswith(f"@{orbit}")]
-    held = {"coef": {}, "sigma": {}}
-    for n, values in zip(planes, _read(ground.learned, ground.outline, tuple(planes))):
-        name, part = ground.names[n - 1].split(":")
-        held["sigma" if part == "sigma" else "coef"][name] = (
-            values if part == "sigma" else values[None])
-    before, out = pwtt.unpacked(held, orbit), []
-    with rasterio.open(ground.learned) as src:
-        grid = src.shape, src.transform
+    (before, grid), out = _usual(ground, orbit), []
     for echo, weather in looks:
         with rasterio.open(echo) as src:
             if (src.shape, src.transform) != grid:
@@ -285,6 +276,22 @@ def _moved(ground: _Ground, orbit: int, looks: tuple) -> list[np.ndarray]:
         moved = pwtt.moved(before, image, np.isfinite(image["VV"]), json.loads(weather))
         out.append(np.concatenate([moved[b] for b in pwtt.BANDS]))
     return out
+
+
+@lru_cache(16)
+def _usual(ground: _Ground, orbit: int) -> tuple:
+    """What this ground showed an orbit before, and the grid of the site. Every single image is
+    held against it, and there may be hundreds."""
+    import rasterio
+    planes = [n for n, name in enumerate(ground.names, 1)
+              if name.split(":")[0].endswith(f"@{orbit}")]
+    held = {"coef": {}, "sigma": {}}
+    for n, values in zip(planes, _read(ground.learned, ground.outline, tuple(planes))):
+        name, part = ground.names[n - 1].split(":")
+        held["sigma" if part == "sigma" else "coef"][name] = (
+            values if part == "sigma" else values[None])
+    with rasterio.open(ground.learned) as src:
+        return pwtt.unpacked(held, orbit), (src.shape, src.transform)
 
 
 def _in_common(images: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:

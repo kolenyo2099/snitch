@@ -130,11 +130,14 @@ def _fit(img: Image.Image) -> Image.Image:
 
 
 def _outline(img: Image.Image, mask: np.ndarray) -> Image.Image:
-    """Draw round the change, not over it: what matters is what is inside the line."""
-    from scipy.ndimage import binary_dilation
+    """Draw round the change, not over it: what matters is what is inside the line. A gap that
+    the line would fill is left out, or hundreds of red specks hide what they stand on."""
+    from scipy.ndimage import binary_dilation, label
     m = np.array(_fit(Image.fromarray((mask * 255).astype("uint8")))) > 127
     a = np.array(img)
     line = max(2, img.width // 256)
+    gaps = label(~m)[0]
+    m = ~np.isin(gaps, np.unique(gaps[~binary_dilation(m, iterations=line + 1)]))
     edge = binary_dilation(m, iterations=line) & ~m
     a[binary_dilation(edge, iterations=1) & ~m] = (20, 20, 20)
     a[edge] = OUTLINE

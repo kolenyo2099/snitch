@@ -66,3 +66,19 @@ def test_every_recipe_renders_before_after_overlay_pngs():
             w, h = facts["size"]
             size = Image.open(io.BytesIO(blob)).size
             assert size[0] == w and size[1] > h, "the caption lies below the picture"
+
+
+def test_gaps_too_small_to_be_seen_through_the_line_are_not_drawn():
+    """A clearing came with six hundred of them, and red specks hid the bare ground."""
+    def red(mask):
+        ground = Image.new("RGB", (512, 512), (120, 90, 60))
+        return (np.array(chips._outline(ground, mask)) == chips.OUTLINE).all(-1)
+    mask = np.zeros((128, 128), bool)
+    mask[20:100, 20:100] = True
+    plain, gaps = red(mask), mask.copy()
+    gaps[30, 30:90:4] = False                       # one pixel each: four by four when drawn
+    assert (red(gaps) == plain).all()
+    gaps[50:60, 50:60] = False
+    seen = red(gaps)
+    assert seen[200:240, 200:240].any() and not seen[210:230, 210:230].any(), "a real one is"
+    assert red(~mask).any() and not red(np.ones((128, 128), bool)).any()

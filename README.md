@@ -4,7 +4,7 @@ Draw an area on a map and say what kind of change you care about. Snitch looks a
 satellite image of it and sends you a message when the ground has changed. It also tells you when
 it could not see anything for a while, so that you never mistake silence for "all is well".
 
-<img src="docs/event.jpg" width="330" align="right" alt="An event in Snitch: a clearing of 446 hectares in a forest in Bolivia, before and after">
+<img src="docs/event.jpg" width="330" align="right" alt="An event in Snitch: forest cleared in Bolivia in December 2026, before and after. The outline does not take in all of it">
 
 It runs on your own computer or server, and uses the free images of the European satellites
 Sentinel-1 (radar, sees through cloud) and Sentinel-2 (photographs). You need no account for it: the

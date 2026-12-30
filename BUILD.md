@@ -974,7 +974,8 @@ have been, how many confirmed, and on which dates somebody would have been told.
   images that this method has scored, or learned from, are known to be from before. One that another
   method could read and this one could not yet may show the change already, and two pictures that
   look the same make a real change look like a false alarm.
-- The change is outlined, not covered.
+- The change is outlined, not covered. A gap that the line itself would fill is not drawn, and on the map
+  one shows up when it is seen from near enough. All of them stay in the numbers and in what is exported.
 - Every picture says which day it was taken.
 - What radar found is shown on photographs as well (`photographs.py`): the last clear one from
   before the change and the first clear one from after the alert, but none from after the change was

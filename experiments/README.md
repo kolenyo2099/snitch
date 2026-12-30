@@ -9,15 +9,17 @@ in the repository; `fetch.py` and `forest.py fetch` read them again.
 
 | | Question | Answer | What followed |
 |---|---|---|---|
-| [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 2 to 5 places a year for nothing instead of 11 to 21 | R2, version 2.0. The comparison changed nothing more |
+| [1](#1-does-forest-radar-find-clearings) | Does forest radar find clearings, and is it any better than the published method? | It used to report 120 to 145 places a year on 10 km² of forest that still stands. Rewritten, it finds as many clearings as the published method, most of them sooner, and reports 2 to 6 places a year for nothing instead of 11 to 24 | R2. What was just felled, and a shower over a part of a large site, no longer pass for the weather (version 2.1) |
 | [2](#2-does-battle-damage-see-a-shelled-town) | Does battle damage see a shelled town? | Hardly, as long as each image is judged by itself: 3 to 11 % of the ground | Averages of several images as well (R9, version 3.0): 37 to 95 % |
 | [3](#3-which-average-and-which-limit) | Which average, and which limit? | The last 3, 5 and 8 images of each orbit, over 150 m | In 3.0 |
 | [4](#4-on-which-day-did-it-happen) | On which day did it happen? | The result maps lag by weeks. The images themselves tell it to within about 6 weeks. Not for forest: a third of the clearings had been bare on photographs before the last radar image that clearly did not show them | In 3.0. For forest radar, photographs say until when the trees stood |
 | [5](#5-do-the-radar-images-lie-on-top-of-each-other) | Do the radar images of the archive lie on top of each other? | No. They are up to 50 m apart, for months, and then jump | Every image is moved into place first, in all radar methods |
 | [6](#6-a-damaged-image) | Can one damaged file raise a false alarm? | Yes, over a whole city | Echoes weaker than radar can measure count as no data |
-| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about three quarters |
+| [7](#7-how-much-of-a-large-flood-is-marked) | How much of a large flood is marked? | The larger it was, the less: a third where it covered a quarter of the site, nothing where it covered most of it | The land around tells the weather (R4, version 2.1): about two thirds to four fifths |
 | [8](#8-what-do-battle-damage-and-site-activity-mark-in-a-quiet-town) | What do battle damage and site activity mark in a quiet town? | Site activity: nearly always a building site. Battle damage: at about half of the places something new was built or cleared, at the others photographs show nothing | Nothing was changed. The methods say so |
 | [9](#9-does-an-image-show-the-site-at-all) | Does an image show the site at all? | Those of one satellite from three days in 2026 show ground 1.2 km away. In a quiet town that alone brought eight alerts for battle damage | They are left out, and Snitch recognises such an image by its picture |
+| [10](#10-does-the-wind-on-open-water-pass-for-the-weather) | Does the wind on open water pass for the weather? | Yes. Where half of what is in sight is sea, what the radar methods took out as weather was wrong by 1 to 2 dB. A flood on a calm day could stay unseen, and a storm looked like activity in a harbour | Open water is told by its echo and left out (all radar methods but battle damage): less than 0.4 dB |
+| [11](#11-is-it-a-cloud-or-has-the-ground-turned-white) | Is it a cloud, or has the ground turned white? | Where white ground covered more than two thirds of a small site, it was a cloud for good, and the site was never judged again | Images from fair days may vouch for it, however little they showed: of 572 sites 38 stay unjudged instead of 556 |
 
 They were made in the last days of December 2026. What is not settled says so.
 
@@ -519,6 +521,13 @@ banks. This is the usual difference from the average there, for each orbit (`in_
 - *Floods:* no difference at Oleshky, on any of four orbits (`flood-as-they-lie` and `flood-in-place` in
   [results/replays.json](results/replays.json), the middle 4 km of `oleshky8`).
 
+- *Where two slices meet.* A pass is stored in slices of 25 seconds, and Snitch lays them together before it
+  looks where the image belongs. If the two lay apart, one smooth shift could not put both right. At five of
+  21 places the edge of a slice runs through the square on some of the passes. 26 of them were read slice by
+  slice: at Valencia and Luleå, where the edge always lies in the same place, the two fit exactly, on single
+  images of Suceava, Popasna and Uzhhorod they lie 1.0 to 1.1 pixels apart. On invented images nothing was
+  marked for nothing up to a gap of 2 pixels. At 4 it was one speck in five images, at 8 nine on each.
+
 **Not settled.** Which of the positions is right. An outline on the map can lie some tens of metres beside
 the place. Indigo's archive on AWS does not seem to have the fault: in six American towns between 2017
 and 2020 no image had to be moved by more than 10 m.
@@ -529,6 +538,9 @@ One of about 3,100 images is broken:
 `S1A_IW_GRDH_1SDV_20241217T154058_20241217T154123_057034_070249_rtc` (Gaza, 17 December 2024). Its VV echo
 over the city is −51 dB instead of −6.5 dB. Averaged with others it marked the entire city as destroyed.
 Radar cannot measure an echo of −51 dB. Snitch now treats everything below −40 dB as no data.
+
+Calm water does not get that dark. In 1,280 images of seven places by the sea and by lagoons the darkest
+hundredth of the water lay at −31 dB at the least, and hardly a pixel below −35.
 
 ## 7. How much of a large flood is marked?
 
@@ -547,18 +559,21 @@ published rule marks if nothing is taken for weather. On the other days nothing 
 photograph shows the height of the flood below the dam: on 8 June there is nothing but cloud, and by
 the 18th most of the water had gone.
 
-**Result.** The share of the water that is marked ([results/floods.json](results/floods.json)):
+**Result.** The share of the water that is marked ([results/floods.json](results/floods.json)), with open
+water told apart as in section 10 ("2.1 both"):
 
 | Of the square under water | Squares | Kakhovka, 2.0 | 2.1 | Squares | Platte, 2.0 | 2.1 |
 |---|---|---|---|---|---|---|
-| 2 to 20 % | 43 | 66 % | 82 % | 127 | 74 % | 81 % |
-| 20 to 35 % | 35 | 31 % | 70 % | 30 | 31 % | 77 % |
+| 2 to 20 % | 42 | 66 % | 85 % | 116 | 74 % | 80 % |
+| 20 to 35 % | 36 | 31 % | 69 % | 40 | 31 % | 76 % |
 | 35 to 50 % | 18 | 13 % | 63 % | | | |
 | over 50 % | 15 | 1 % | 27 % | | | |
 
 On 12,484 squares without a flood, from eight towns and from the time before the two floods, something
-was marked on 208 with 2.0 and on 197 with 2.1, more than 1 % on 61 and 64. Two thirds of them are at
+was marked on 208 with 2.0 and on 187 with 2.1, more than 1 % on 61 and 62. Two thirds of them are at
 Suceava, the worst in March 2022.
+
+What follows was tried before section 10. The numbers then were within 3 of those above.
 
 **What was tried:**
 
@@ -597,7 +612,8 @@ The more ground was under water, the more the new version finds. On the first th
 was sent, about that image, and none about the 24 others that were judged.
 
 **Decision.** Version 2.1 of the flood method: the median of the site and 2 km around it, without what is
-under water, and at most 2.5 dB.
+under water, and at most 2.5 dB. Since section 10 it is asked of the land and of all ground, and what takes
+out less counts.
 
 **Not settled.** Where more than half of a site is under water, three quarters of it are still missed.
 The result says so when much was taken for the weather.
@@ -719,6 +735,210 @@ picture and the reason.
 **Not settled.** On 2 km of forest without fields, roads or rivers there is little to go by, and on frozen
 fields half of the displaced images were not recognised. Nor would one be that lies more than 1.7 km off.
 
+## 10. Does the wind on open water pass for the weather?
+
+**Why.** The radar methods take out what the weather did to all of the ground, and that is the middle of
+what changed in sight. By the sea, more than half of what is in sight can be water. The wind roughens it,
+and its echo rises and falls by several decibels from one image to the next. That says nothing about the
+land. A reviewer drew the consequences: on a calm day a flood by the sea is not seen, a wood by the sea
+seems to be felled when the wind gets up, and in a harbour a storm looks like activity on every quay.
+
+**Data.** 1,797 radar images of ten places. `ternopil`, `gaza`, `oleshky8` and `platte` are in the list
+above. Six coasts were added, squares of 5 km, `valencia8` of 8 km:
+
+| Name | Where | Centre | Learned until | Watched until | Images |
+|---|---|---|---|---|---|
+| `valencia8` | rice fields and a lagoon in Spain, flooded on 29 October 2024 | −0.330, 39.340 | 2024-10-29 | 2025-01-31 | 140 |
+| `ream` | a harbour being built, Cambodia | 103.612, 10.503 | 2022-06-08 | 2024-06-01 | 180 |
+| `odesa` | a port, Ukraine | 30.745, 46.487 | 2023-06-01 | 2024-06-01 | 234 |
+| `duqm` | a port in the desert, Oman | 57.705, 19.665 | 2024-06-01 | 2025-06-01 | 52 |
+| `lulea` | a port on a sea that freezes, Sweden | 22.200, 65.565 | 2024-06-01 | 2025-06-01 | 248 |
+| `ijmuiden` | a port on the North Sea, Netherlands | 4.575, 52.462 | 2023-06-01 | 2024-06-01 | 233 |
+
+The last two were read when the rule had been chosen.
+
+**Method.** `water.py` asks what the weather did in overlapping squares of 2.5 km (Gaza and Ternopil: 1.5 km),
+once of all ground and once of what a rule leaves of it. The truth is what the land alone did, which is
+known from the yearly land cover map. So far off was the answer in VV, in decibels, from all ground → with
+the rule that Snitch uses now ([results/water.json](results/water.json)):
+
+| Of the square, water | 2 to 20 % | 20 to 40 % | 40 to 50 % | 50 to 60 % | 60 to 70 % | 70 to 80 % | 80 to 98 % |
+|---|---|---|---|---|---|---|---|
+| `ternopil` |  | 0.3 → 0.0 | 0.6 → 0.0 |  | 1.2 → 0.1 | 1.5 → 0.1 |  |
+| `gaza` | 0.0 → 0.0 | 0.3 → 0.1 |  |  | 1.0 → 0.1 |  |  |
+| `oleshky8` | 0.5 → 0.3 | 2.0 → 0.5 |  |  |  |  |  |
+| `platte` | 0.2 → 0.3 | 0.1 → 0.1 | 0.2 → 0.1 |  |  |  |  |
+| `valencia8` | 0.6 → 0.3 | 1.2 → 0.6 | 0.8 → 0.1 | 2.0 → 0.2 | 1.8 → 0.3 | 5.2 → 1.2 | 3.1 → 1.2 |
+| `ream` | 0.2 → 0.0 | 0.4 → 0.0 | 0.6 → 0.0 | 1.1 → 0.0 | 1.2 → 0.0 | 1.3 → 0.1 | 1.9 → 0.1 |
+| `odesa` | 0.0 → 0.0 | 0.2 → 0.1 | 0.6 → 0.0 |  | 1.4 → 0.1 | 1.2 → 0.1 | 2.0 → 0.4 |
+| `duqm` |  | 0.3 → 0.2 | 0.4 → 0.1 |  | 1.1 → 0.2 | 1.0 → 0.2 | 1.2 → 0.2 |
+| `lulea` | 0.2 → 0.0 | 0.4 → 0.0 | 0.8 → 0.1 |  |  | 2.0 → 0.2 |  |
+| `ijmuiden` | 0.1 → 0.0 | 0.3 → 0.1 | 0.7 → 0.1 | 1.4 → 0.1 | 1.6 → 0.1 | 2.1 → 0.2 | 2.6 → 0.4 |
+
+**The rule.** Open water is ground whose usual echo in VH lies below −20 dB, and whose echo in VV has varied
+by more than 1 dB. If less than 4 ha are left without it, all ground counts after all.
+
+**What was tried**, as the mean of the places, in VV:
+
+| What is left out as water | 2 to 20 % | 20 to 40 % | 40 to 50 % | 50 to 60 % | 60 to 70 % | 70 to 80 % | 80 to 98 % |
+|---|---|---|---|---|---|---|---|
+| All ground | 0.21 | 0.55 | 0.59 | 1.51 | 1.33 | 2.06 | 2.17 |
+| **VH below −20 dB, VV varies by more than 1 dB** | 0.13 | 0.17 | 0.06 | 0.12 | 0.14 | 0.28 | 0.47 |
+| VH below −20 dB, however little it varies | 0.13 | 0.20 | 0.07 | 0.12 | 0.28 | 0.28 | 0.47 |
+| VH below −19 dB | 0.16 | 0.21 | 0.05 | 0.20 | 0.14 | 0.37 | 0.47 |
+| VH below −21 dB | 0.13 | 0.20 | 0.11 | 0.12 | 0.29 | 0.42 | 0.62 |
+| VV varies by more than 1.3 dB | 0.14 | 0.19 | 0.06 | 0.12 | 0.14 | 0.30 | 0.50 |
+| and usually below −14 dB in VV | 0.12 | 0.18 | 0.09 | 0.14 | 0.24 | 0.38 | 0.70 |
+| All ground, what is steady counts more | 0.76 | 0.66 | 0.18 | 0.78 | 0.51 | 1.18 | 1.72 |
+
+- *How dark it is* does not suffice. Desert sand is as dark as the sea, but no wind moves it.
+- *Dark in VV as well* misses water that is never quite calm.
+- *What is steady counts more*, without asking whether it is water. Where there is little water that is
+  worse than no rule at all: on the Dnipro and near Valencia, some water is steadier than the fields.
+- *The land cover map itself* was not tried. It shows a whole calendar year, and not where a river or a
+  lagoon lay while Snitch was learning.
+
+**Floods** need more than that. The land is what a flood darkens, and what a large flood leaves of it says too
+little about the weather. So the weather is asked for twice, of the land and of all ground, and the answer
+that takes out less counts. Around Valencia, five radar images of November and December 2024 were held
+against photographs of up to 60 hours before or after (`flood.py valencia8 --dry … --seen …`). So much of
+the new water was marked, and of the ground that had stayed dry:
+
+| Of what is in sight, always water | New water | from all ground | from the land alone | what takes out less | Dry ground marked as well |
+|---|---|---|---|---|---|
+| 20 to 40 % | 1,663 ha | 2 % | 0 % | 17 % | 1.0, 0.5, 1.1 % |
+| 40 to 60 % | 16,246 ha | 8 % | 12 % | 27 % | 0.1, 0.1, 0.1 % |
+| 60 to 80 % | 1,625 ha | 5 % | 1 % | 16 % | 0.0, 0.0, 0.0 % |
+
+It is still little. The water is dark on the radar images, 4 to 6 dB below what is usual there. But rice
+fields are under water for months of every year: their usual echo is low already, and ranges widely. Even if
+nothing were taken for weather, the published limits would mark only 17 to 56 % of it, depending on the image.
+
+In the images of all orbits, by how much of a square of 2 km the published ratio takes for water:
+
+| Of the square under water | 2 to 20 % | 20 to 35 % | 35 to 50 % | 50 to 100 % |
+|---|---|---|---|---|
+| Kakhovka, from all ground | 84 % | 68 % | 63 % | 27 % |
+| Kakhovka, from the land alone | 83 % | 62 % | 50 % | 18 % |
+| Kakhovka, what takes out less | 85 % | 69 % | 63 % | 27 % |
+| Platte, from all ground | 79 % | 76 % |  |  |
+| Platte, from the land alone | 78 % | 72 % |  |  |
+| Platte, what takes out less | 80 % | 76 % |  |  |
+| Valencia, from all ground | 50 % | 45 % |  |  |
+| Valencia, from the land alone | 28 % | 44 % | 32 % | 19 % |
+| Valencia, what takes out less | 61 % | 78 % | 75 % | 70 % |
+
+**What is marked where there was no flood.** Squares of 2 km in which something was marked, and those with
+more than 1 % ([results/floods.json](results/floods.json), "2.1 before", "2.1 water" for the land alone,
+"2.1 both"):
+
+| Place | Squares | from all ground | from the land alone | what takes out less |
+|---|---|---|---|---|
+| `ream` | 1,712 | 657 and 320 | 643 and 311 | 659 and 320 |
+| `odesa` | 1,872 | 251 and 4 | 249 and 5 | 249 and 5 |
+| `duqm` | 416 | 90 and 0 | 90 and 0 | 90 and 0 |
+| `lulea` | 2,160 | 369 and 71 | 316 and 92 | 385 and 110 |
+| `ijmuiden` | 1,888 | 147 and 1 | 137 and 1 | 141 and 1 |
+| `gaza` | 954 | 0 and 0 | 0 and 0 | 0 and 0 |
+| `oleshky8` | 539 | 14 and 0 | 14 and 0 | 14 and 0 |
+| `platte` | 245 | 13 and 5 | 11 and 3 | 15 and 5 |
+| `valencia8` | 588 | 166 and 107 | 117 and 68 | 229 and 150 |
+
+Not all of that is for nothing. At Ream about half of it is the harbour's building site, where some 20 ha were
+filled and levelled: smooth ground is as dark as water. The other half are bare plots inland, in the dry
+season. Around Valencia rice fields are put under water for the winter. In Luleå it is built-up ground in
+spring, and some wood around Christmas, both frozen.
+
+**Site activity** (`replay.py NAME … --recipe site_activity_radar`, `coast-before` and `coast-now` in
+[results/replays.json](results/replays.json)). Here water stays in, because ships and piers may be what
+somebody is looking for. So the wind is taken out of the water by itself, and the weather out of the land.
+
+| Place | Images | Confirmed places a year on 10 km² | Marked in the worst month, median of its images |
+|---|---|---|---|
+| `ream` | 55 | 7 → 7 | 3.7 → 2.4 % |
+| `odesa` | 30 | 8 → 6 | 1.3 → 1.2 % |
+| `duqm` | 27 | 14 → 13 | 1.8 → 1.9 % |
+| `lulea` | 36 | 14 → 10 | 3.3 → 1.3 % |
+| `ijmuiden` | 30 | 10 → 12 | 4.6 → 1.0 % |
+
+It confirms about as many places as before. What is gone are days like 9 April 2024 at IJmuiden, when the
+echo of the sea was 6 dB above usual and that of the land was not, and 4.6 % of the ground was marked; and
+the first three months of 2025 at Luleå, when the sea was frozen and returned 2 to 5 dB more.
+
+**Decision.** `_open_water` in `snitch/detectors.py`, for every method that takes the weather out: floods,
+forest radar, site activity, and the radar that construction asks. Battle damage compares means of many
+images, and only of built-up ground.
+
+**Not settled.** A lagoon and rice fields that are under water for a part of the year (Valencia) still leave
+up to 1.2 dB. Tidal flats were not among the places.
+
+## 11. Is it a cloud, or has the ground turned white?
+
+**Why.** What is suddenly white is taken for a cloud, until an earlier image shows the same: clouds move on,
+roofs stay. Asked were the last three images from the 60 days before that had shown at least 30 % of the
+site, because one that hid nearly everything says little. A reviewer drew the consequence: where white ground
+covers two thirds of a small site, every image hides those two thirds as a cloud. So none shows 30 %, and none
+can vouch for the next. That site was never judged again, on 37 clear images in a row.
+
+It is no invention. South-east of Berlin a wood became a car factory in 2020 and 2021. A site of 16 ha under
+the new hall was not judged on any of six cloudless days from May to September 2021.
+
+**Data.** Every photograph (Sentinel-2) of six squares of 3 km. In four of them large light halls were built,
+two are among the cloudiest places with a city. What a clear day looks like is learned from the two years
+before. The rest was gone through image by image as Snitch does it, in sites of 16 ha and of 1 km² side
+by side.
+
+| Name | Where | Centre | Gone through | Images |
+|---|---|---|---|---|
+| `gruenheide` | car factory, Germany | 13.800, 52.395 | February 2020 to September 2022 | 387 |
+| `arnstadt` | battery factory, Germany | 10.945, 50.868 | February 2020 to September 2022 | 388 |
+| `texas` | car factory near Austin | −97.617, 30.224 | June 2020 to May 2022 | 289 |
+| `shanghai` | car factory by the sea | 121.772, 30.878 | January 2019 to December 2020 | 285 |
+| `libreville` | city in Gabon | 9.415, 0.455 | January 2023 to June 2024 | 105 |
+| `manaus` | city in Brazil | −60.050, −3.020 | January 2023 to June 2024 | 211 |
+
+**Tried.** An earlier image is also asked if less than a certain share of its *whole tile* (110 km) was under
+cloud, however little it showed of the site. On such a day a cloud that covers just this site is unlikely.
+Three things were counted ([results/white_ground.json](results/white_ground.json)):
+
+- *Cloud shown as ground:* what was white and was shown, but looked as always on the clear days before and
+  after. In all sites of 16 ha, over all images.
+- *Never judged again:* white ground is laid over 70 or 100 % of 572 sites, under the real clouds of
+  200 days. On which day is it seen?
+- *Blind:* sites that were not judged on five clear days in a row, without any white ground added.
+
+| An earlier image is asked if | Cloud shown as ground | Never judged again, of 572 | Seen on day, median (Grünheide, Manaus, Shanghai, Libreville) | Blind, of 294 sites of 16 ha and 51 of 1 km² |
+|---|---|---|---|---|
+| It showed 30 % of the site | 1,932 ha | 556 | never, never, never, never | 15, 1 |
+| or less than 10 % of the tile were under cloud | 1,938 ha | 164 | 16, 91, 42, 186 | 14, 1 |
+| or less than 20 % | 1,939 ha | 41 | 16, 83, 42, 85 | 14, 1 |
+| or less than 40 % | 1,936 ha | 41 | 14, 42, 42, 54 | 13, 3 |
+| or less than 60 % | 1,944 ha | 47 | 14, 30, 22, 54 | 13, 2 |
+| always | 4,058 ha | 98 | 14, 92, 22, 76 | 21, 5 |
+| It showed 30 %, and besides those three the last one below 40 % | 1,981 ha | 43 | 14, 38, 42, 54 | 12, 1 |
+| **It showed 30 %, and besides those three the last three below 40 %** | 2,012 ha | 38 | 14, 40, 42, 54 | 11, 1 |
+
+**What it shows.**
+
+- With a limit of up to 40 % no more cloud gets through than before. If every earlier image were asked, it
+  would be twice as much.
+- Where it is always cloudy, fair days are rare: only 12 % of the images of Libreville come from a tile with
+  less than 40 % cloud, and 3 % from one below 20 %. That is what speaks for 40 rather than 20.
+- If the two kinds share three places, an image that showed nothing takes the place of one that did. Three
+  cloudy visits on fair days, and a roof that was known already was a cloud again. In Shanghai three sites
+  of 1 km² were blind for a while instead of one. So three of each kind are asked now. That lets 4 % more
+  cloud through than the old rule, which is 0.006 % of the ground looked at.
+- *Five* earlier images instead of three, all of the first kind, let 3 to 9 % more cloud through. That was not
+  followed up.
+
+**Decision.** Asked are the last three images that showed 30 % of the site, and besides them the last three
+that showed less although less than 40 % of their tile were under cloud (`snitch/clearsky.py`,
+`pipeline._looks_before`). Ground that turned white while Snitch was still learning is judged as well: of 36
+clear images 35 are, all but the first.
+
+**Not settled.** 38 sites are still never judged within 200 days, most of them in Shanghai. There haze
+often covers the site on days for which the archive notes 1 to 5 % of cloud.
+
 ## Running them
 
 ```bash
@@ -733,12 +953,24 @@ fields half of the displaced images were not recognised. Nor would one be that l
 .venv/bin/python experiments/fetch.py platte -95.8900 41.0600 2018-12-01 2019-06-30 --km 8
 .venv/bin/python experiments/flood.py platte --wet 2019-03-14 2019-06-30
 .venv/bin/python experiments/flood.py oleshky8 --wet 2023-06-06 2023-06-20
+.venv/bin/python experiments/flood.py valencia8 --dry 2024-09-16 2024-09-26 \
+    --seen 2024-11-10 2024-11-30 2024-12-15 2024-12-20                 # against photographs
+.venv/bin/python experiments/water.py try lulea ijmuiden
+.venv/bin/python experiments/water.py table
+.venv/bin/python experiments/white_ground.py fetch gruenheide 13.800 52.395 2018-01-01 2022-10-01
+.venv/bin/python experiments/white_ground.py cloud gruenheide 2020-01-31 2022-10-01
+.venv/bin/python experiments/white_ground.py hall gruenheide 2020-03-20 2021-05-15
+.venv/bin/python experiments/white_ground.py table
 .venv/bin/python experiments/other_ground.py search marinka
 .venv/bin/python experiments/other_ground.py try marinka               # needs bakhmut, K1 and platte
 .venv/bin/python experiments/other_ground.py table
 .venv/bin/python experiments/forest.py fetch L1 -65.3450 -9.1080       # about 3 minutes
 .venv/bin/python experiments/forest.py look L1                         # the photographs, to check the dates
 .venv/bin/python experiments/forest.py try L1 --rule snitch paper snitch,polar=max
+.venv/bin/python experiments/forest.py try V0+V1+V2 --rule snitch snitch,parts=0       # as one site
+.venv/bin/python experiments/forest.py fetch A15 -65.3450 -9.1080 --km 15              # 1 GB, 5 GB of memory
+.venv/bin/python experiments/forest.py when L1                         # section 4: since when is it bare?
+.venv/bin/python experiments/forest.py weather L1                      # what standing forest does as a whole
 .venv/bin/python experiments/forest.py table
 ```
 
@@ -746,5 +978,6 @@ fields half of the displaced images were not recognised. Nor would one be that l
 from `git worktree`. `replay.py` takes any of the methods (`--recipe`), and for those that keep to one
 radar orbit also `--orbit`.
 
-The trials of experiments 3 and 4 were quick scripts that are not kept, and so were the "other questions" of
-experiment 1. What they settled is in the methods themselves, and `replay.py` and `forest.py` test those.
+The trials of experiment 3 were quick scripts that are not kept. So were those of experiment 4, except for
+the forests, and the "other questions" of experiment 1. What they settled is in the methods themselves, and
+`replay.py` and `forest.py` test those.

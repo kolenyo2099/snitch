@@ -33,7 +33,7 @@ upgrade:
     note: "The published 1.25 divides decibels, and was applied to linear power by mistake: frozen or freshly ploughed fields were reported as floods. It is now read as published, after averaging over 50 m."
     reset: [threshold, exit_ratio]
   - to: "2.1"
-    note: "Part of a large flood used to be taken for the weather. Where water covered a quarter of a site, up to two thirds of it were not marked, and where it covered most of a small site, hardly any was. Now the land around tells what the weather did, and what is under water does not count for that. The archive also does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared, so that river banks and the edges of fields no longer look like water because of that."
+    note: "Part of a large flood used to be taken for the weather. Where water covered a quarter of a site, up to two thirds of it were not marked, and where it covered most of a small site, hardly any was. Now the land around tells what the weather did, and what is under water does not count for that. The archive also does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared, so that river banks and the edges of fields no longer look like water because of that. And the wind on open water no longer passes for the weather: by the sea, a flood on a calm day could stay unseen."
 default_provenance:
   threshold: literature
   threshold_mode: literature
@@ -52,7 +52,8 @@ limitations:
   - "It sees the site every six to twelve days. A flood that comes and goes in between leaves no trace."
   - "Water under trees and crops and between houses mostly stays hidden."
   - "Wind roughens open water, which then looks like land. On a stormy day a real flood can be missed."
-  - "Wet snow and freshly smoothed fields turn dark as water does, and can be reported as flooded."
-  - "When the site and the two kilometres around it get darker at once, that is taken for frost or drought. A flood over most of that ground therefore shows smaller than it is. On small sites below the broken Kakhovka dam, in June 2023, 63 to 82% of the water was marked where up to half of the site was flooded, and 27% where more was."
+  - "Fields that are under water for a part of every year, such as rice, are often dark. New water stands out less there: near Valencia, in the last months of 2024, a quarter of it was marked."
+  - "Wet snow, freshly smoothed fields and ground that is levelled for building turn dark as water does, and can be reported as flooded."
+  - "When the site and the two kilometres around it get darker at once, that is taken for frost or drought. A flood over most of that ground therefore shows smaller than it is. On small sites below the broken Kakhovka dam, in June 2023, 63 to 85% of the water was marked where up to half of the site was flooded, and 27% where more was."
   - "Slopes and ground high above the river are left out. In a narrow valley that includes the foot of the hillsides."
   - "The archive places its radar images only roughly. Snitch puts them on top of each other, but the outline of a change can still lie some tens of metres beside it."

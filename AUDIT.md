@@ -72,16 +72,16 @@ Paraguay, a flood in Nebraska, a fire in California, the building of a factory i
 
 At first the two catalogues could not be reached from where this was made. Once they could, three
 sites were watched live: a forest in Bolivia, once with photographs and once by radar, and the town of
-Bakhmut. They have about 1,000 images since 2022. What that turned up led to 4,400 radar images of
-twelve places: towns that were shelled, quiet ones, and two floods. Another 2,500 are of forests on three
-continents. What was tried on them, with the numbers and what did not work, is in
+Bakhmut. They have about 1,000 images since 2022. What that turned up led to 5,500 radar images of
+eighteen places: towns that were shelled, quiet ones, coasts and floods. Another 2,750 are of forests on
+three continents. What was tried on them, with the numbers and what did not work, is in
 [experiments/](experiments/README.md). Every fault below had passed all tests.
 
 | What was wrong | Now |
 |---|---|
 | Since 2022 ESA stores photographs with 1,000 added to every value. One archive has taken that off and notes so with each image. On about a million images the note is wrong, and Snitch took it off once more. The forest turned black: 1,800 to 2,400 hectares of "loss" on three dates. This fault came in with the rework described here | The note is held against the darkest ground in the image, and against the date and version of its processing |
 | Some entries of that catalogue lead to files that only paying customers can open, and the image counted as unreadable | The same image is taken from the other archive |
-| Forest disturbance by radar had been tried on invented images only. Held against 553 real clearings it did report the large ones, but also more than a hundred places a year on 10 km² of forest that still stands, nearly all of them "confirmed" | A new version reports two to five such places a year, and most of them are never confirmed. It was held against the published method on the same clearings, which found no more and reported about five times as many places for nothing. What it misses is said in its description |
+| Forest disturbance by radar had been tried on invented images only. Held against 553 real clearings it did report the large ones, but also more than a hundred places a year on 10 km² of forest that still stands, nearly all of them "confirmed" | A new version reports two to six such places a year, and most of them are never confirmed. It was held against the published method on the same clearings, which found no more and reported about four times as many places for nothing. What it misses is said in its description |
 | A tile of 110 km can be "0.4% cloud" with that cloud right over the site. On such days clouds passed for new roofs, and while the method learned, for normal ground | A patch of more than ten hectares is not a roof |
 | In the drought of 2024 the whole forest turned pale and red, and the smoke of its fires looked red too. On one day 313 hectares, most of them under smoke, passed for lost forest | What the drought did to the site as a whole is taken out before smoke is looked for |
 | ESA takes the haze off every photograph. On a day of dense smoke it took off more blue than there was, on two thirds of the site, and what was left counted as ground | Ground without any blue in the light of day was not seen. The same rule stands behind the note about the 1,000: should another wrong one slip through, the forest is "not visible" and not gone |
@@ -90,10 +90,34 @@ continents. What was tried on them, with the numbers and what did not work, is i
 | A shelled town goes down house by house, and no single image shows that. Of Bakhmut and Gaza City, which lie in ruins, 5% and 3% were ever reported | The average of the last images counts as well: 66% and 95%. The price is 9 instead of 6 places a year on 10 km² of a town where nothing happened (BUILD.md §8, R9) |
 | The archive puts its radar images up to 50 m beside each other. They stay there for months, and then every wall and every river bank looks changed | Each is moved to where the others lie before it is compared. A small site is read with two kilometres around it, or there is too little to go by |
 | From 29 May to 1 June 2026 the clock of one radar satellite was wrong by a fifth of a second, and its images show ground 1.2 km further on. ESA has written that down, but the images do not say so. With one of them, 1,369 hectares of quiet Uzhhorod were reported as destroyed | Images from those days are left out, and the site says why. Should it happen again, Snitch knows such an image by its picture: it only fits those before it if it is moved |
-| A large flood was taken for bad weather, the more so the larger it was. Three days after the Kakhovka dam broke, a site that was half under water had an eighth of that marked, and one that was mostly under water nothing | The hills and the land around tell what the weather did, and what is under water does not count for that. Up to half of a site under water, about three quarters of it are marked now |
+| A large flood was taken for bad weather, the more so the larger it was. Three days after the Kakhovka dam broke, a site that was half under water had an eighth of that marked, and one that was mostly under water nothing | The hills and the land around tell what the weather did, and what is under water does not count for that. Up to half of a site under water, two thirds to four fifths of it are marked now |
 | After that update a site in Bakhmut was "being watched" as before. But the version before had kept nothing that a new image could be averaged with, so for the first weeks shelling would not have been seen any better | The images of the last 100 days are read once more, as company for the next one |
 | The first alert after it said that "change has grown to 1,084 hectares", in a town that has been ruins for more than three years. On the chart the damage fell from 1,100 hectares to 20 and rose again. For another event one photograph was both the one from before and the one from after | Such an alert says that the new version of the method may be the reason. Results that cannot be compared are pale on the chart, and one version alone says when something happened |
 | One damaged radar file among 3,100 gave Gaza City an echo weaker than radar can measure. In an average that would have been a city destroyed overnight | What is weaker than radar can measure is no data |
+
+## What two more reviews of that code found
+
+The code that the live check had led to was read again, once for the calculation and once for what the
+worker does. What they found was proven with a script first, and what concerns the methods was measured on
+more real images: six coasts, two forests of 15 by 15 km, and all photographs of six places from up to five
+years.
+
+| What was wrong | Now |
+|---|---|
+| Open water passed for the weather. The wind moves its echo by several decibels. So by the sea a flood on a calm day was not seen, a wood seemed to be felled in a storm, and a harbour to be busy | Open water is told by its echo, and the land says what the weather did |
+| What had just been felled was part of the forest that the rest is held against, and hid itself. Where the forest around a small site went too, nothing on the site was ever reported | A second look leaves it out, and what was felled around the site is remembered. Of 100 clearings of half a hectare to two, 45 are reported on the first image instead of 37, for one more place a year on 10 km² that is reported for nothing. If all of a forest goes at once, radar cannot tell that from a drought, and the site says so |
+| On a large forest site a shower over one part of it looked like felling there: 41 places on one day | The weather is asked for in every kilometre. On the two large squares, which had no part in this, it reports 128 places for nothing in three and a half years instead of 251 |
+| A clearing had "happened between" two radar images, the first of which did not show it. But felled trees that lie there can return as much as standing ones. Of 425 clearings a third had been bare on photographs before that | The date starts at the last clear photograph on which the trees still stand. That was right for 97 of 100 |
+| A new white roof over more than two thirds of a small site was a cloud, on every image, and the site was never judged again | Images from fair days may show that it is none, however little they showed. South-east of Berlin a new factory hall is seen from the second clear image on |
+| If another radar orbit was chosen while a method was learning, every image after that was a change. After an update, images from two orbits could be compared with each other | What was learned from the other orbit is thrown away, and old images keep their old result |
+| An event on ground that its method had stopped judging stayed open for ever | It ends, and says why |
+| A look back at past images could send "now high severity" for a change that was no stronger than before: there were only more images to compare it with | That is no news, and is not sent |
+| Jobs that were waiting went on with a site after it had been paused or deleted | They leave it alone |
+| Photographs that the archive lists days late were never found | They are asked for again |
+| An outage longer than Snitch makes up for looked like quiet weeks, and one while images were read again left battle damage without them | The site says from when to when nobody watched. The images are asked for again |
+| A verdict given while past images were scored again was lost if the worker was restarted before the end | It is kept |
+| The new images of a site waited until its own look back was through, which can take hours | They come in between |
+| What is normal on a very large site could not be stored, and the first page took four seconds with many events | It can, and it takes a third of a second |
 
 ## Who gets in
 
@@ -124,7 +148,7 @@ opening it. What changed, is it real, and is anything being missed?
 
 ## How this was checked
 
-- More than 900 tests, without network, which give the same answer on every day of the year. The rules
+- More than 1,000 tests, without network, which give the same answer on every day of the year. The rules
   that matter were broken on purpose, one by one, to see a test fail.
 - The version without accounts was reviewed twice more, once for the settings and messages and once for
   the calculation and what the worker does. Each of the 24 findings was reproduced before it was fixed,
@@ -134,9 +158,9 @@ opening it. What changed, is it real, and is anything being missed?
 - Battle damage was replayed on real radar images: two towns that burnt down, five that were shelled, and
   nine towns and cities in which nothing happened. BUILD.md §8 has what it found, and what it marked for
   nothing.
-- Forest disturbance by radar was tried on 19 squares of forest in South America, Africa and Asia. The
-  published method was rebuilt from its two papers and followed through the same images, step by step, to
-  see what each step of Snitch's own is worth.
+- Forest disturbance by radar was tried on 19 squares of forest in South America, Africa and Asia, and on
+  two of 15 by 15 km. The published method was rebuilt from its two papers and followed through the same
+  images, step by step, to see what each step of Snitch's own is worth.
 - Alerts were sent to a real ntfy server, with pictures and without, and looked at in its web app.
 - Three installations that the first version had run itself were taken over: verdicts and notes are
   still there, old problems are closed, and the work it had queued up a dozen times over is done once.
@@ -157,7 +181,10 @@ opening it. What changed, is it real, and is anything being missed?
 - **Radar has one source.** If the Planetary Computer closed, five of the nine methods would have
   nothing to compare, or nothing to check their finds against. They would say so.
 - **Forest disturbance by radar** can miss a clearing for weeks, while the felled trees lie there or rain
-  has soaked the ground. Where the sky allows it, photographs should watch as well.
+  has soaked the ground. Where the sky allows it, photographs should watch as well. It has not been tried
+  where winters are cold: frozen conifers return several decibels less.
+- **Rain over a part of a large site:** only forest disturbance asks for the weather part by part. Floods and
+  site activity still take one number for the whole site.
 - **Browsers:** the page was used in Chromium only, not in Firefox or Safari, nor with a screen reader.
 - **Two methods, one clearing** makes two events.
 - **Looking back** with a radar method shows radar pictures only.

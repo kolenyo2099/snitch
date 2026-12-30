@@ -169,12 +169,14 @@ def _by_score(first, looks: list, polarity: str) -> tuple:
 
 @lru_cache(4096)
 def _shown(path: str, ground: str, changed_at: float, polarity: str) -> float | None:
-    """The share of some ground that stands above the threshold in a stored result. None if
-    less than half of it could be seen. A result never changes, so each is read once."""
+    """Of what could be seen of some ground, the share that stands above the threshold in a
+    stored result. None if less than half of it could be. A result never changes, so each is
+    read once."""
     score = _read(path, ground, (1,))[0]
-    if not score.size or np.isfinite(score).mean() < 0.5:
+    seen = np.isfinite(score)
+    if not score.size or seen.mean() < 0.5:
         return None
-    return float((alerting.strength(score, polarity) >= changed_at).mean())
+    return float((alerting.strength(score[seen], polarity) >= changed_at).mean())
 
 
 def _read(path: str, ground: str, planes: tuple[int, ...]) -> np.ndarray:

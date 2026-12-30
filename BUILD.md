@@ -465,17 +465,28 @@ nearest stream is left out. `otsu` derives the threshold from each image instead
 Frost and drought darken all ground, and a flood over a good part of a site moves its median as well.
 Told apart badly, the larger a flood is, the smaller it looks. So the weather is the median change of
 the site and two kilometres around it, with the hills that no flood reaches and without what is under
-water, and at most 2.5 dB are taken off for it. Tried on squares of 2 km below the Kakhovka dam that
+water, and at most 2.5 dB are taken off for it. The median is taken twice, with open water and without
+(see below), and what takes off less counts. Tried on squares of 2 km below the Kakhovka dam that
 broke in June 2023, and on the Platte River in Nebraska in spring 2019
 ([experiments/](experiments/README.md#7-how-much-of-a-large-flood-is-marked)). The share of the water
 that is marked, in version 2.0 and now:
 
 | Of the square under water | Kakhovka, 2.0 | now | Platte, 2.0 | now |
 |---|---|---|---|---|
-| 2 to 20 % | 66 % | 82 % | 74 % | 81 % |
-| 20 to 35 % | 31 % | 70 % | 31 % | 77 % |
+| 2 to 20 % | 66 % | 85 % | 74 % | 80 % |
+| 20 to 35 % | 31 % | 69 % | 31 % | 76 % |
 | 35 to 50 % | 13 % | 63 % | | |
 | over 50 % | 1 % | 27 % | | |
+
+*Open water tells nothing about the weather.* The wind roughens it, and its echo rises and falls by
+several decibels. By the sea a flood on a calm day stayed unseen, a wood seemed to be felled in a storm,
+and a harbour to be busy. So R2, R4 and R7, and the radar of R6, take the weather from the land. Open water
+is ground whose usual echo in VH lies below −20 dB and whose echo in VV has varied by more than 1 dB: dry
+sand is as dark, but no wind moves it. At ten places by water, where that covers 50 to 70 % of the
+ground, what was taken for weather had been wrong by 1 to 2 dB, and is now wrong by less than 0.4
+([measurements](experiments/README.md#10-does-the-wind-on-open-water-pass-for-the-weather)). Fields that
+are under water for a part of every year are hard for this method all the same: near Valencia, in the last
+months of 2024, it marked a quarter of the new water.
 
 **R5. Water extent** (`mndwi_extent`). Water is where MNDWI is positive (Xu 2006,
 [doi](https://doi.org/10.1080/01431160600589179)). The score is water gained minus water lost, as a
@@ -491,8 +502,9 @@ on unfiltered dual-pol radar (Conradsen et al. 2016,
 [doi](https://doi.org/10.1109/TGRS.2015.2510160)). The threshold is a false-alarm rate per pixel,
 0.01 by default, and every result states how many pixels should cross it by chance. Two corrections
 make this hold on real ground: the shift of the scene as a whole (frost, wet soil) is taken out
-first, and the statistic is divided by how much more than speckle a pixel varied during the
-baseline. In a town at peace (Uzhhorod, three periods) it confirmed 9 to 16 places a year on 10 km².
+first, that of open water apart from that of the land, and the statistic is divided by how much more than
+speckle a pixel varied during the baseline. In a town at peace (Uzhhorod, three periods) it confirmed 9 to
+16 places a year on 10 km², in five ports 6 to 13.
 Held against photographs, 37 of the 38 places of 2026 had changed more than four in five like patches
 of the town, most of them building sites (experiment 8).
 
@@ -605,7 +617,7 @@ and never makes a clear day look cloudy.
 
 | Mask | |
 |---|---|
-| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud and smoke brighten blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud. A drought turns a whole site pale and red, and the smoke of its fires with it, so what the site did as a whole is taken out first. Ground without any blue in the light of day was not seen either: under dense smoke, the correction for haze that comes with the images can take off more than there was |
+| `clear_sky` | Learned from the site: what each pixel looks like in clear weather. Cloud and smoke brighten blue at least as much as red, cleared ground turns red far more than blue. After Tmask (Zhu & Woodcock 2014) and Hagolle et al. 2010. It finds the thin cloud the classification misses, and gives back the bright roofs the classification takes for cloud. A drought turns a whole site pale and red, and the smoke of its fires with it, so what the site did as a whole is taken out first. Ground without any blue in the light of day was not seen either: under dense smoke, the correction for haze that comes with the images can take off more than there was. White ground is a cloud until an earlier image shows the same. The last three that showed 30 % of the site are asked, and besides them the last three from days with less than 40 % cloud on the whole tile, however little those showed: a white hall over most of a small site would hide it for good otherwise ([measurements](experiments/README.md#11-is-it-a-cloud-or-has-the-ground-turned-white)) |
 | `scl_shadow` | Cloud, cirrus and shadow from the classification that comes with Sentinel-2 |
 | `snow` | The snow class, or a snow index above 0.4 on ground that is bright |
 | `slope`, `hand` | Steep ground, and ground high above the nearest stream |
@@ -670,6 +682,7 @@ it: it is over when it is over. Titles and remedies are in `explain.DIAGNOSTICS`
 | `SERVER_DOWN` | The pages cannot be opened; the sites are still watched (§17) |
 | `SCHEDULE_INVALID` | The schedule cannot be read |
 | `AREA_EXCLUDED` | The method's terrain rule leaves part of the site out |
+| `WHOLE_FOREST` | On three images in a row the forest of a site as a whole returned 1.5 dB less than usual. That is a drought or frost, or all of it has been felled at once, and radar cannot tell which (R2) |
 | `METHOD_UPDATED`, `MASK_UNAVAILABLE` | Good to know |
 | `MISREGISTRATION`, `SATURATION`, `DETECTOR_ASSUMPTION`, `PROVENANCE_DISCONTINUITY`, `BASELINE_SPANS_CONSTELLATION_EVENT` | A result is less sure |
 

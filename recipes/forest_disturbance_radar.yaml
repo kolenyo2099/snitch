@@ -5,7 +5,7 @@ plain_question: "Has forest been cut or disturbed, even under cloud?"
 how: >-
   Forest sends more of a radar beam back than cleared ground does. For every 10 m square with trees
   it learns the usual echo of the 150 m around it. If the echo falls below that, by more than
-  that of the whole forest did that day, it becomes likelier with every image that the trees are
+  that of the forest around did that day, it becomes likelier with every image that the trees are
   gone. The place is reported once that is likely, and confirmed once it is nearly certain, which
   takes at least two images.
 sensor: S1
@@ -30,7 +30,7 @@ upgrade:
     note: "Held against real clearings, the earlier version reported more than a hundred places a year on 10 km² of forest that still stands. Now what the weather did to the whole forest is taken out first, ground without trees is left out, nothing under half a hectare is reported, and a change is confirmed by how certain it is instead of by counting images."
     reset: [min_mapping_unit_m2]
   - to: "2.1"
-    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared. For forest, which is judged over 150 m, that changes little."
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now every image is moved to where the others lie before it is compared. For forest, which is judged over 150 m, that changes little. What tells the weather has become better: ground that was just felled no longer passes for it, nor does a shower over one part of a large site pass for felling, nor the wind on open water for either. More clearings are reported on the first image."
 default_provenance:
   threshold: literature
   confirmation_probability: literature
@@ -40,10 +40,11 @@ default_provenance:
 reference:
   citation: "Reiche, J. et al. (2021). Forest disturbance alerts for the Congo Basin using Sentinel-1. Environmental Research Letters 16, 024005."
   url: "https://doi.org/10.1088/1748-9326/abd0a8"
-  note: "From this paper and the one before it (Reiche et al. 2018, doi 10.3390/rs10050777): comparing each pixel with its own past, taking out what moved the whole forest that day, adding up probabilities by Bayes' rule, and the limits. They flag a pixel from 0.75, show it as unconfirmed from 0.85 and as confirmed from 0.975. Snitch already reports from 0.75, because a single image never makes it likelier than 0.84 here. The mean over 150 m, adding up both polarisations, how far the echo of a clearing falls, and how much one image counts and for how long are Snitch's own. On the same clearings of known date this found as many as the published rule, most of them sooner, and reported about a fifth as many places for nothing."
+  note: "From this paper and the one before it (Reiche et al. 2018, doi 10.3390/rs10050777): comparing each pixel with its own past, taking out what moved the whole forest that day, adding up probabilities by Bayes' rule, and the limits. They flag a pixel from 0.75, show it as unconfirmed from 0.85 and as confirmed from 0.975. Snitch already reports from 0.75, because a single image never makes it likelier than 0.84 here. The mean over 150 m, adding up both polarisations, how far the echo of a clearing falls, and how much one image counts and for how long are Snitch's own. On the same clearings of known date this found as many as the published rule, most of them sooner, and reported about a quarter as many places for nothing."
 limitations:
-  - "It was held against 1,361 clearings in South America, Africa and Asia. Of those over 10 hectares it reported 88 in 100 on the first image after the trees went, of those from 2 to 10 hectares 61, and of smaller ones 37. In the end it had reported nearly all of the large ones, 86 in 100 of the medium and 71 of the small."
-  - "On 10 km² of forest that still stands it reports two to five places a year for nothing. Several can come with one image, when a shower has passed over part of the forest. Most of them are never confirmed."
+  - "It was held against 1,361 clearings in South America, Africa and Asia. Of those over 10 hectares it reported 94 in 100 on the first image after the trees went, of those from 2 to 10 hectares 70, and of smaller ones 46. In the end it had reported nearly all of the large ones, 90 in 100 of the medium and 76 of the small."
+  - "On 10 km² of forest that still stands it reports two to six places a year for nothing. Several can come with one image, when a shower has passed over part of the forest. Most of them are never confirmed."
+  - "If all of the forest here and for two kilometres around went at once, radar could not tell that from a drought or frost. The site then shows a warning instead of an alert."
   - "It can miss a clearing for weeks, while the felled trees lie there or rain has soaked the ground: both can return as much as the forest did. Of 410 hectares cleared in Bolivia at the end of 2026, radar had reported 14 by the end of the year, and photographs all. Where the sky allows it, let “Vegetation loss” watch as well."
   - "Grass, trunks and young trees bring the echo back after two to four months. That an event has ended does not mean that the forest is back."
   - "Only ground that is forest on a yearly land cover map is watched. That map took five sixths of a plantation in Sumatra for fields, but most of the rubber trees in Cambodia for forest. There the harvest counts as loss."

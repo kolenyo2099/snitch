@@ -34,7 +34,7 @@ upgrade:
   - to: "2.1"
     note: "Photographs whose brightness the archive describes wrongly are now read right. Before, nearly a whole site could count as changed on such a date, most often in 2022 and between November 2024 and March 2025."
   - to: "2.2"
-    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now each is moved to where the others lie before it is asked whether something solid has appeared."
+    note: "The archive does not always put its radar images in the same place: for months at a time they lie up to 50 m beside the earlier ones. Now each is moved to where the others lie before it is asked whether something solid has appeared. The wind on open water no longer passes for the weather there."
 default_provenance:
   threshold: heuristic
   optical_z_threshold: heuristic
